@@ -696,8 +696,8 @@
 
   function mountPanel() {
     var d = root.document;
-    if (!d || !d.body || d.getElementById('pq-social-fab')) return null;
-    /* 导出 / 导入 / 照料 / 外派都是软件功能：网页只留晒状态与留言，按钮收进软件设置页 */
+    if (!d || !d.body || d.getElementById('pq-social-panel')) return null;
+    /* 软件端不显示右下角仙人掌悬浮按钮；网页端保留晒状态入口 */
     var appMode = !!(root.PQCoreCompanion || (root.api && (typeof root.api.companionOp === 'function' || typeof root.api.aciAction === 'function')));
     var mgmtHTML = appMode ? (
       '<div class="pq-soc-actions">' +
@@ -729,12 +729,15 @@
     style.textContent = PANEL_CSS;
     d.head.appendChild(style);
 
-    var fab = d.createElement('button');
-    fab.id = 'pq-social-fab';
-    fab.className = 'pq-social-fab';
-    fab.title = '晒今天的阿刺';
-    fab.textContent = '🌵';
-    d.body.appendChild(fab);
+    var fab = null;
+    if (!appMode) {
+      fab = d.createElement('button');
+      fab.id = 'pq-social-fab';
+      fab.className = 'pq-social-fab';
+      fab.title = '晒今天的阿刺';
+      fab.textContent = '🌵';
+      d.body.appendChild(fab);
+    }
 
     var panel = d.createElement('div');
     panel.id = 'pq-social-panel';
@@ -782,7 +785,7 @@
       if (fb) fb.href = ISSUES_NEW;
     }
 
-    fab.addEventListener('click', function () { panel.hidden = !panel.hidden; if (!panel.hidden) snapshot(true).then(paint); });
+    if (fab) fab.addEventListener('click', function () { panel.hidden = !panel.hidden; if (!panel.hidden) snapshot(true).then(paint); });
     panel.querySelector('#pq-soc-refresh').addEventListener('click', function () { snapshot(true).then(function (s) { paint(s); say('状态刷新了。别指望它变好看。'); }); });
     panel.querySelector('#pq-soc-copy').addEventListener('click', function () { copyText(shareText(current)).then(function () { say('文案复制好了，去刺窝挨扎吧。'); }); });
     panel.querySelector('#pq-soc-png').addEventListener('click', function () { downloadCard(current).then(function (ok) { say(ok ? '形象图导出好了。' : '图片导出失败，试试复制文案。'); }); });
