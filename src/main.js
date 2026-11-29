@@ -41,6 +41,7 @@ const skinCore = require('./aci-skin');
 const planOverwrite = require('./plan-overwrite');
 /* 五套皮肤利弊倍率 + 阿刺自作主张的「顶罪」状态机（不暴露任何用户可配置入口） */
 const aciPerk = require('./aci-perk');
+const companion = require('./pq-companion');
 /* 契约罚金：只有「有任务可做且没做完」才扣钱，今日实时预估与结算共用同一算法 */
 const contractFine = require('./contract-fine');
 
@@ -91,6 +92,18 @@ let quitting = false;
 let funAllowUntil = 0; // 娱乐房期间灰名单放行截止时间
 let pickedDisplaySource = null; // 用户选定的屏幕共享源（一次性授权）
 let pendingOpenFile = null;     // 双击 .pqplan 启动时待处理的文件路径
+let pendingDeepLink = null;     // 刺窝深链接：窗口没就绪时先记下来
+function deepLinkFrom(argv) {
+  return (argv || []).map((a) => String(a || '')).find((a) => /^(planquest|pq):\/\//i.test(a)) || null;
+}
+function deliverDeepLink(url) {
+  if (!url) return;
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+    mainWindow.webContents.send('pq:deeplink', url);
+  } else {
+    pendingDeepLink = url;
+  }
+}
 /* .pqplan 处理函数定义在 registerIpc() 内部（依赖其局部函数），这里持有引用供启动流程调用 */
 let openPlanFileHook = null;
 let registerPlanFileAssocHook = null;
@@ -194,6 +207,8 @@ function defaultData() {
     overwrite: planOverwrite.defaultState(),
     /* 顶罪账本：周 3 / 月 10 次数、怒刺红摆烂锁。阿刺自己记，用户不能配置 */
     sin: aciPerk.defaultSin(),
+    /* 战友调度：唯一活跃战友 + 派遣 / 传承 / 纪念馆，随云同步 */
+    companion: companion.defaultState(),
   };
 }
 
@@ -260,6 +275,7 @@ function normalize(d) {
   out.aci = aciCore.normalizeAci(d?.aci); // 阿刺养成状态：缺字段补齐 + 数值兜底
   out.overwrite = planOverwrite.normalizeState(d?.overwrite); // 覆盖账本：老数据缺字段自动补齐
   out.sin = aciPerk.normalizeSin(d?.sin); // 顶罪账本：老数据缺字段自动补齐
+  out.companion = companion.normalize(d?.companion); // 战友调度状态：唯一活跃 + 派遣 / 纪念馆
   return out;
 }
 
@@ -2743,6 +2759,11 @@ function createMainWindow() {
       const f = pendingOpenFile; pendingOpenFile = null; openPlanFileHook(f);
     } else {
       bootLog('[pqplan] did-finish-load: pending=' + pendingOpenFile + ' hook=' + !!openPlanFileHook);
+    }
+    if (pendingDeepLink) {
+      const url = pendingDeepLink;
+      pendingDeepLink = null;
+      deliverDeepLink(url);
     }
   });
 
@@ -6296,13 +6317,50 @@ h1{font-size:22px}table{border-collapse:separate;border-spacing:6px}td{width:52p
   };
   ipcMain.handle('aci:state', () => aciView());
 
+  /* ---------------- 战友调度：派遣 / 传承 / 收礼（自习房·军团·云同步共用） ---------------- */
+  ipcMain.handle('companion:state', () => JSON.parse(JSON.stringify(data.companion)));
+  ipcMain.handle('companion:op', (_e, op, payload) => {
+    const p = payload || {};
+    let r;
+    switch (op) {
+      case 'activate': r = companion.activate(data.companion, p.companion, p); break;
+      case 'retire': r = companion.retire(data.companion, p.reason); break;
+      case 'deploy': r = companion.deploy(data.companion, p); break;
+      case 'status': return companion.deploymentStatus(data.companion, Date.now());
+      case 'finishDeploy': r = companion.finishDeploy(data.companion, p.report); break;
+      case 'handover': r = companion.handover(data.companion, p.to); break;
+      case 'receiveVisitor': r = companion.receiveVisitor(data.companion, p.visitor, p); break;
+      case 'visitorStatus': return companion.visitorStatus(data.companion, Date.now());
+      case 'finishVisit': r = companion.finishVisit(data.companion, p.report); break;
+      case 'banter': {
+        const r = companion.banterV2 ? companion.banterV2(data.companion, p) : companion.banter(data.companion);
+        if (r && r.state && r.state.banterState !== data.companion.banterState) { data.companion = r.state; saveNow(); }
+        return r;
+      }
+      case 'banterState': return (data.companion && data.companion.banterState) || null;
+      case 'vacancy': return companion.vacancyLine ? companion.vacancyLine(data.companion) : null;
+      case 'replacePreview': return companion.replacePreview ? companion.replacePreview(data.companion, p.incoming) : null;
+      case 'receiveGift': r = companion.receiveGift(data.companion, p.gift); break;
+      case 'resolveGift': r = companion.resolveGift(data.companion, p.choice); break;
+      default: return { ok: false, message: '未知调度操作：' + op };
+    }
+    if (r && r.state) {
+      data.companion = r.state;
+      saveNow();
+    }
+    return r;
+  });
+
   ipcMain.handle('aci:action', (_e, action, payload) => {
     const p = payload || {};
     const now = Date.now();
     /* 覆盖第 3 次起锁死换皮 / 养成 24 小时：主进程兜底，前端按钮拦不住也改不动 */
-    const GROW_ACTIONS = ['water', 'useSupply', 'redeemSupply', 'shouldAutoSupply', 'chooseSkin',
+    const GROW_ACTIONS = ['water', 'charge', 'useSupply', 'redeemSupply', 'shouldAutoSupply', 'chooseSkin',
       'resetIdentity', 'tryRename', 'requestSkinChange', 'buyTicket', 'skipCooldown',
       'toggleGuarantee', 'guardDeduct', 'createChallenge', 'acceptChallenge'];
+    /* 照料动作按皮肤分：植物浇水 / 动物充能。charge 与 water 走同一养成核心，
+     * 只是文案不同——对外语义是「充能」，内部仍是投喂协作能量。 */
+    if (action === 'charge') action = 'water';
     if (GROW_ACTIONS.includes(action) && planOverwrite.isFrozen(data.overwrite, now)) {
       const left = Math.max(1, Math.ceil(planOverwrite.frozenLeft(data.overwrite, now) / 3600000));
       return {
@@ -6326,6 +6384,16 @@ h1{font-size:22px}table{border-collapse:separate;border-spacing:6px}td{width:52p
           if (wm.energyCapMul > 1 && r.aci) r.aci.energy = Math.min(r.aci.energy, wm.energyCap);
           /* 投喂协作能量 = 主动互动：心情微量提升（核心模块自己节流） */
           try { moodEvent('interact', { kind: 'water' }, now); } catch (_) {}
+          /* 动物皮肤对外叫「充能」：文案替换，数值不变 */
+          try {
+            const skin = (data.aci.identity && data.aci.identity.skin) || 'cactus';
+            if (require('./aci-skin').kindOf(skin) === 'animal' && r.message) {
+              r.message = String(r.message).replace(/浇水/g, '充能');
+              r.careVerb = '充能';
+            } else if (r.message) {
+              r.careVerb = '浇水';
+            }
+          } catch (_) {}
         }
         break;
       }
@@ -6819,9 +6887,18 @@ function startWakeServer() {
     showMainWindow();
     const f = (argv || []).find((a) => /\.pqplan$/i.test(String(a)) && !String(a).startsWith('--'));
     if (f && openPlanFileHook) openPlanFileHook(f);
+    deliverDeepLink(deepLinkFrom(argv));
+  });
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    deliverDeepLink(url);
   });
 
   app.whenReady().then(() => {
+    /* 刺窝深链接：点社区帖子里的链接能唤起软件并带参数 */
+    try { app.setAsDefaultProtocolClient('planquest'); } catch (_) {}
+    const startupLink = deepLinkFrom(process.argv);
+    if (startupLink) pendingDeepLink = startupLink;
     loadData();
     /* 心情结算：连续两天未登录 −1 / 超 48h 不互动缓慢衰减 / 凌晨自动恢复（负值 +1） */
     try { settleMoodBoot(Date.now()); } catch (_) {}

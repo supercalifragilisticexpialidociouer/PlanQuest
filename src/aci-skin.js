@@ -27,6 +27,7 @@
   var SKINS = [
     {
       id: 'cactus',
+      kind: 'plant',
       name: '仙人掌',
       emoji: '🌵',
       tagline: '经典款，浑身是刺，嘴硬心软',
@@ -38,6 +39,7 @@
     },
     {
       id: 'rose',
+      kind: 'plant',
       name: '玫瑰',
       emoji: '🌹',
       tagline: '带刺的花，好看但不好惹',
@@ -49,6 +51,7 @@
     },
     {
       id: 'hedgehog',
+      kind: 'animal',
       name: '刺猬',
       emoji: '🦔',
       tagline: '外表扎手，熟了才露肚皮',
@@ -60,6 +63,7 @@
     },
     {
       id: 'chestnut',
+      kind: 'plant',
       name: '板栗',
       emoji: '🌰',
       tagline: '外壳坚硬，内心实在',
@@ -71,6 +75,7 @@
     },
     {
       id: 'porcupine',
+      kind: 'animal',
       name: '豪猪',
       emoji: '🐗',
       tagline: '生人勿近，独来独往',
@@ -383,6 +388,18 @@
     return pick(lines[s.id] || lines.cactus, rng);
   }
 
+  /* 照料动作：植物浇水 / 动物充能。对外只暴露一个语义化入口，动作 id 仍复用养成层 */
+  function kindOf(skinId) {
+    var s = get(skinId);
+    return s ? (s.kind || 'plant') : 'plant';
+  }
+  function careAction(skinId) {
+    var k = kindOf(skinId);
+    return k === 'animal'
+      ? { kind: 'animal', action: 'charge', verb: '充能', noun: '能量', line: '给它充点能，别拿嘴硬当饭吃。' }
+      : { kind: 'plant', action: 'water', verb: '浇水', noun: '水分', line: '浇点水，别把自己渴成干柴。' };
+  }
+
   function suggestNames(skinId) {
     var s = ensure(skinId);
     return s.names.slice(0, 3);
@@ -402,6 +419,8 @@
     requestSkinChange: requestSkinChange,
     resetCost: resetCost,
     resetLine: resetLine,
+    kindOf: kindOf,
+    careAction: careAction,
     suggestNames: suggestNames,
     voiceHint: voiceHint,
     BAD_WORDS: BAD_WORDS,

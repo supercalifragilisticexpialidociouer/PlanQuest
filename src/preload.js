@@ -11,8 +11,16 @@ contextBridge.exposeInMainWorld('api', {
   updateComponents: (ids) => ipcRenderer.invoke('update:components', ids),
   /* 阿刺养成 + 战友 PK */
   aciState: () => ipcRenderer.invoke('aci:state'),
+  companionState: () => ipcRenderer.invoke('companion:state'),
+  companionOp: (op, payload) => ipcRenderer.invoke('companion:op', op, payload),
   aciAction: (action, payload) => ipcRenderer.invoke('aci:action', action, payload),
   aciRoomSay: (text) => ipcRenderer.invoke('aci:roomSay', text),
+  /* 刺窝深链接：社区帖子里的 planquest:// 链接唤起软件后把参数送进页面 */
+  onDeepLink: (cb) => {
+    const h = (_e, url) => cb && cb(url);
+    ipcRenderer.on('pq:deeplink', h);
+    return () => ipcRenderer.removeListener('pq:deeplink', h);
+  },
   onUpdateStage: (cb) => {
     const h = (_e, t) => cb && cb(t);
     ipcRenderer.on('update:stage', h);
