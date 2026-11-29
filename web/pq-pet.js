@@ -1,5 +1,6 @@
-/* PlanQuest 阿刺宠物文件 .pqpet —— 二进制 + JSON 混合格式（桌面 / 网页 / 安卓同源）
- * 布局：PQPET(5B) | version(uint32 LE) | headerLen(uint32 LE) | JSON头 | 压缩Payload | PQPET_END(9B)
+/* PlanQuest Companion 文件 .pqc —— 二进制 + JSON 混合格式（桌面 / 网页 / 安卓同源）
+ * 布局：PQC(3B) | version(uint32 LE) | headerLen(uint32 LE) | JSON头 | 压缩Payload | PQC_END(7B)
+ * 旧版 .pqpet（PQPET / PQPET_END）仍可导入；新导出一律 .pqc。
  * 页面不展示实现细节；这里只管打包 / 解包 / 校验。
  */
 (function (root, factory) {
@@ -10,8 +11,10 @@
 })(typeof window !== 'undefined' ? window : this, function (root) {
   'use strict';
 
-  var MAGIC = 'PQPET';
-  var FOOTER = 'PQPET_END';
+  var MAGIC = 'PQC';
+  var FOOTER = 'PQC_END';
+  var OLD_MAGIC = 'PQPET';
+  var OLD_FOOTER = 'PQPET_END';
   var VERSION = 1;
   var enc = new TextEncoder();
   var dec = new TextDecoder();
@@ -119,18 +122,20 @@
   /* 解包：校验 magic / 尾 / 版本 / 长度 / 签名 */
   async function unpack(buf) {
     var u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-    if (u8.length < MAGIC.length + 8 + FOOTER.length) return { ok: false, error: '文件太短，不像阿刺宠物文件' };
     var dec8 = function (s, o) { var r = ''; for (var i = 0; i < s; i++) r += String.fromCharCode(u8[o + i]); return r; };
-    if (dec8(MAGIC.length, 0) !== MAGIC) return { ok: false, error: '文件头不对，这不是 .pqpet' };
+    var magicLen = MAGIC.length, footer = FOOTER;
+    if (u8.length >= OLD_MAGIC.length && dec8(OLD_MAGIC.length, 0) === OLD_MAGIC) { magicLen = OLD_MAGIC.length; footer = OLD_FOOTER; }
+    else if (u8.length < MAGIC.length || dec8(MAGIC.length, 0) !== MAGIC) return { ok: false, error: '文件头不对，这不是 .pqc' };
+    if (u8.length < magicLen + 8 + footer.length) return { ok: false, error: '文件太短，不像 PlanQuest Companion 文件' };
     var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-    var off = MAGIC.length;
+    var off = magicLen;
     var version = dv.getUint32(off, true); off += 4;
     var headerLen = dv.getUint32(off, true); off += 4;
     if (version !== VERSION) return { ok: false, error: '格式版本不支持（v' + version + '）' };
-    if (headerLen < 2 || off + headerLen + FOOTER.length > u8.length) return { ok: false, error: '文件头长度异常，可能被截断' };
-    if (dec8(FOOTER.length, u8.length - FOOTER.length) !== FOOTER) return { ok: false, error: '缺少文件尾，文件被截断或改坏了' };
+    if (headerLen < 2 || off + headerLen + footer.length > u8.length) return { ok: false, error: '文件头长度异常，可能被截断' };
+    if (dec8(footer.length, u8.length - footer.length) !== footer) return { ok: false, error: '缺少文件尾，文件被截断或改坏了' };
     var headerBytes = u8.slice(off, off + headerLen);
-    var compressed = u8.slice(off + headerLen, u8.length - FOOTER.length);
+    var compressed = u8.slice(off + headerLen, u8.length - footer.length);
     var header;
     try { header = JSON.parse(dec.decode(headerBytes)); }
     catch (e) { return { ok: false, error: '文件头不是有效 JSON' }; }
@@ -149,7 +154,7 @@
       var blob = new Blob([bytes], { type: 'application/octet-stream' });
       var url = URL.createObjectURL(blob);
       var a = root.document.createElement('a');
-      a.href = url; a.download = filename || 'PlanQuest.pqpet';
+      a.href = url; a.download = filename || 'PlanQuest.pqc';
       root.document.body.appendChild(a); a.click(); root.document.body.removeChild(a);
       setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 4000);
       return Promise.resolve(true);

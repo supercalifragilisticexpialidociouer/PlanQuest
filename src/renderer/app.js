@@ -3047,10 +3047,10 @@ function aciCompanionPanelHTML() {
       <div class="set-row" style="align-items:flex-start">
         <div class="set-info">
           <div class="st">导出阿刺</div>
-          <div class="sd">.pqpet 是能搬家 / 导入的完整数据；.html 是双击就能聊的离线快照；人格和配置是纯文本，方便给别人看。</div>
+          <div class="sd">.pqc（PlanQuest Companion）是能搬家 / 导入的完整数据；.html 是双击就能聊的离线快照；人格和配置是纯文本，方便给别人看。旧版 .pqpet 也能导入。</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;max-width:330px">
-          <button class="btn small" id="aci-export-pet">数据文件(.pqpet)</button>
+          <button class="btn small" id="aci-export-pet">数据文件(.pqc)</button>
           <button class="btn small" id="aci-export-html">互动快照(.html)</button>
           <button class="btn small ghost" id="aci-export-img">形象图</button>
           <button class="btn small ghost" id="aci-export-personality">人格</button>
@@ -3061,10 +3061,10 @@ function aciCompanionPanelHTML() {
       <div class="set-row">
         <div class="set-info">
           <div class="st">导入 / 照料</div>
-          <div class="sd">支持状态文案、配置、.pqpet 数据；植物浇水，动物充能，按皮肤自动切。</div>
+          <div class="sd">支持状态文案、配置、.pqc / .pqpet 数据；植物浇水，动物充能，按皮肤自动切。</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <input type="file" id="aci-import-file" accept=".json,.txt,.pqplan,.pqpet" style="max-width:150px;font-size:12px" />
+          <input type="file" id="aci-import-file" accept=".json,.txt,.pqplan,.pqc,.pqpet" style="max-width:150px;font-size:12px" />
           <button class="btn small ghost" id="aci-import">导入文件</button>
           <button class="btn small ghost" id="aci-clip">从剪贴板导入</button>
           <button class="btn small" id="aci-care">浇水</button>
@@ -3182,7 +3182,7 @@ function bindAciCompanionPanel() {
     const f = $('#aci-import-file');
     const file = f && f.files && f.files[0];
     if (!file) return say('先选个文件。');
-    if (/\.pqpet$/i.test(file.name)) {
+    if (/\.(pqc|pqpet)$/i.test(file.name)) {
       try {
         const buf = await new Promise((res, rej) => {
           const fr = new FileReader();

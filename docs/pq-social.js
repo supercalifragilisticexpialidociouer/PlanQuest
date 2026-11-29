@@ -388,7 +388,7 @@
     if (!P) return { ok: false, message: '宠物格式没加载，先用图片导出吧。' };
     var s = snap || cached || normalize(null);
     var buf = await P.pack(petHeader(s), petPayload(s));
-    var name = '阿刺-' + (s.skinName || '阿刺') + '-' + dateKey() + '.pqpet';
+    var name = '阿刺-' + (s.skinName || '阿刺') + '-' + dateKey() + '.pqc';
     var ok = await P.download(buf, name);
     return { ok: ok, message: ok ? '阿刺打包好了，带它搬家。' : '导出失败，换个浏览器再试。' };
   }
@@ -468,7 +468,7 @@
     return downloadText(html, '阿刺-互动快照-' + dateKey() + '.html', 'text/html;charset=utf-8');
   }
 
-  /* ---------------- 送阿刺：礼物 .pqpet + 阿刺蛋 HTML ---------------- */
+  /* ---------------- 送阿刺：礼物 .pqc + 阿刺蛋 HTML ---------------- */
   async function giftPet(opts) {
     var o = opts || {};
     var s = snapSafe();
@@ -482,7 +482,7 @@
     var payload = petPayload(s);
     payload.gift = { from: header.from, message: header.message, at: new Date().toISOString() };
     var buf = await P.pack(header, payload);
-    var name = '阿刺礼物-' + header.from + '-' + dateKey() + '.pqpet';
+    var name = '阿刺礼物-' + header.from + '-' + dateKey() + '.pqc';
     var ok = await P.download(buf, name);
     return { ok: ok, message: ok ? '礼物打包好了，寄出去吧。对方领养前得先装 PlanQuest。' : '打包失败，换个浏览器试试。' };
   }
@@ -531,7 +531,7 @@
       + '<script>var G=' + cfg + ';(function(){var stage=document.getElementById("stage"),msg=document.getElementById("msg"),adopt=document.getElementById("adopt"),opened=false;'
       + 'document.getElementById("egg").onclick=function(){if(opened)return;opened=true;stage.classList.add("open");msg.textContent="「"+G.message+"」";setTimeout(function(){adopt.style.display="inline-block"},700)};'
       + 'adopt.onclick=function(){if(!G.b64){msg.textContent="礼物数据没打包好，让对方重发一次。";return}try{var bin=atob(G.b64),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);'
-      + 'var a=document.createElement("a"),url=URL.createObjectURL(new Blob([u],{type:"application/octet-stream"}));a.href=url;a.download="阿刺礼物-"+G.from+".pqpet";document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url)},4000);'
+      + 'var a=document.createElement("a"),url=URL.createObjectURL(new Blob([u],{type:"application/octet-stream"}));a.href=url;a.download="阿刺礼物-"+G.from+".pqc";document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url)},4000);'
       + 'msg.textContent="领养包下载好了，装了 PlanQuest 就双击它。"}catch(e){msg.textContent="领养包解不开，让对方重发。"}}})();<\/script>'
       + '</body></html>';
     var r = downloadText(html, '阿刺蛋-来自-' + from + '.html', 'text/html;charset=utf-8');
@@ -701,7 +701,7 @@
     var appMode = !!(root.PQCoreCompanion || (root.api && (typeof root.api.companionOp === 'function' || typeof root.api.aciAction === 'function')));
     var mgmtHTML = appMode ? (
       '<div class="pq-soc-actions">' +
-      '<button type="button" id="pq-soc-pet">导出数据文件(.pqpet)</button>' +
+      '<button type="button" id="pq-soc-pet">导出数据文件(.pqc)</button>' +
       '<button type="button" id="pq-soc-story">导出互动快照(.html)</button>' +
       '<button type="button" id="pq-soc-personality">导出人格</button>' +
       '<button type="button" id="pq-soc-config">导出配置</button>' +
