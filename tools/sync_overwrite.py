@@ -98,12 +98,15 @@ def patch_index(path, label):
             return False
         return True
     tags = ['aci-perk.js', 'contract-fine.js', 'onboarding.js', 'plan-overwrite.js', 'pq-pet.js',
-            'pq-guestbook.js', 'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-companion.js', 'pq-social.js']
+            'pq-cloud-config.js', 'pq-cloud-guestbook.js', 'pq-guestbook.js',
+            'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-companion.js', 'pq-social.js']
     anchor = '<script src="core/pq-core.js"></script>'
     insert = ('<script src="aci-perk.js"></script>\n  <script src="contract-fine.js"></script>\n'
               '  <script src="onboarding.js"></script>\n'
               '  <script src="plan-overwrite.js"></script>\n'
               '  <script src="pq-pet.js"></script>\n'
+              '  <script src="pq-cloud-config.js"></script>\n'
+              '  <script src="pq-cloud-guestbook.js"></script>\n'
               '  <script src="pq-guestbook.js"></script>\n'
               '  <script src="pq-banter.js"></script>\n'
               '  <script src="pq-care.js"></script>\n'
@@ -113,7 +116,8 @@ def patch_index(path, label):
               '  <script src="pq-social.js"></script>\n  ')
     ordered = (anchor in s and
                s.find('aci-perk.js') < s.find('contract-fine.js') < s.find('onboarding.js')
-               < s.find('plan-overwrite.js') < s.find('pq-pet.js') < s.find('pq-guestbook.js')
+               < s.find('plan-overwrite.js') < s.find('pq-pet.js') < s.find('pq-cloud-config.js')
+               < s.find('pq-cloud-guestbook.js') < s.find('pq-guestbook.js')
                < s.find('pq-banter.js') < s.find('pq-care.js') < s.find('pq-memory.js') < s.find('pq-emotion.js')
                < s.find('pq-companion.js') < s.find('pq-social.js') < s.find('core/pq-core.js'))
     if CHECK:
@@ -171,8 +175,9 @@ RENDER_DIRS = [
 ]
 RENDER_FILES = ['app.js', 'styles.css', 'buddy.js', 'api-bridge.js', 'buddy3d.js',
                 'aci-skin.js', 'aci-perk.js', 'contract-fine.js', 'onboarding.js', 'msg-center.js',
-                'plan-overwrite.js', 'pq-pet.js', 'pq-guestbook.js', 'pq-companion.js',
-                'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-social.js',
+                'plan-overwrite.js', 'pq-pet.js', 'pq-cloud-config.js', 'pq-cloud-guestbook.js',
+                'pq-guestbook.js', 'pq-companion.js', 'pq-banter.js', 'pq-care.js',
+                'pq-memory.js', 'pq-emotion.js', 'pq-social.js', 'legion-chat.js',
                 'ala-llm.js', 'ala-act.js', 'index.html']
 
 MAIN_DIRS = [
@@ -206,8 +211,9 @@ CORE_DIRS = [
 # 下载站 / 刺窝（同源网页版入口）：工作区 → 桌面副本 → E 盘
 DOCS_DIRS = [p('docs'), os.path.join(DESKTOP, 'docs'), os.path.join(EDRIVE, 'docs')]
 DOCS_FILES = ['index.html', 'community.html', 'app.js', 'styles.css', 'icon.svg',
-              'manifest.webmanifest', 'sw.js', 'pq-pet.js', 'pq-guestbook.js',
-              'pq-companion.js', 'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-social.js',
+              'manifest.webmanifest', 'sw.js', 'pq-pet.js', 'pq-cloud-config.js',
+              'pq-cloud-guestbook.js', 'pq-guestbook.js', 'pq-companion.js',
+              'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-social.js',
               'pq-plans.js', 'community.js']
 
 EXTRA_FILES = [

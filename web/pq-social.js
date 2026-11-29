@@ -697,33 +697,10 @@
   function mountPanel() {
     var d = root.document;
     if (!d || !d.body || d.getElementById('pq-social-fab')) return null;
-    var style = d.createElement('style');
-    style.textContent = PANEL_CSS;
-    d.head.appendChild(style);
-
-    var fab = d.createElement('button');
-    fab.id = 'pq-social-fab';
-    fab.className = 'pq-social-fab';
-    fab.title = '晒今天的阿刺';
-    fab.textContent = '🌵';
-    d.body.appendChild(fab);
-
-    var panel = d.createElement('div');
-    panel.id = 'pq-social-panel';
-    panel.className = 'pq-social-panel';
-    panel.hidden = true;
-    panel.innerHTML = '<h3>晒今天的阿刺</h3>' +
-      '<div class="pq-soc-sub">傲娇归傲娇，晒还是要晒的。</div>' +
-      '<div id="pq-social-card"></div>' +
-      '<textarea id="pq-social-text" placeholder="写点什么，或粘贴配置片段。可直接 Ctrl+V 贴图。"></textarea>' +
-      '<div class="pq-soc-actions"><label class="pq-soc-link" for="pq-soc-image" style="cursor:pointer">🖼️ 添加图片</label>' +
-      '<input type="file" id="pq-soc-image" accept="image/*" multiple hidden>' +
-      '<span style="font-size:11px;color:#8f86a3">最多 9 张 · 匿名刺友</span></div>' +
-      '<div class="pq-soc-imgs" id="pq-soc-imgs"></div>' +
+    /* 导出 / 导入 / 照料 / 外派都是软件功能：网页只留晒状态与留言，按钮收进软件设置页 */
+    var appMode = !!(root.PQCoreCompanion || (root.api && (typeof root.api.companionOp === 'function' || typeof root.api.aciAction === 'function')));
+    var mgmtHTML = appMode ? (
       '<div class="pq-soc-actions">' +
-      '<button type="button" class="primary" id="pq-soc-refresh">刷新状态</button>' +
-      '<button type="button" id="pq-soc-copy">复制文案</button>' +
-      '<button type="button" id="pq-soc-png">导出形象</button>' +
       '<button type="button" id="pq-soc-pet">导出数据文件(.pqpet)</button>' +
       '<button type="button" id="pq-soc-story">导出互动快照(.html)</button>' +
       '<button type="button" id="pq-soc-personality">导出人格</button>' +
@@ -745,16 +722,39 @@
       '<button type="button" id="pq-soc-banter">让两只斗嘴</button>' +
       '<button type="button" id="pq-soc-visit-leave">访客到期返回</button>' +
       '<span id="pq-soc-companion-hint" style="font-size:11px;color:#8f86a3"></span></div>' +
-      '<div class="pq-soc-actions" id="pq-soc-gift-box">' +
-      '<span style="font-size:12px;color:#a99cff">送阿刺：</span>' +
-      '<input id="pq-soc-gift-from" placeholder="你的名字" style="flex:1;min-width:80px;padding:6px 8px;border-radius:8px;border:1px solid #564b74;background:#2b2640;color:#fff">' +
-      '<button type="button" id="pq-soc-gift-pet">送数据(.pqpet)</button>' +
-      '<button type="button" id="pq-soc-gift-egg">送阿刺蛋(.html)</button>' +
-      '</div>' +
-      '<input id="pq-soc-gift-msg" placeholder="赠言：这只阿刺送给你，替我盯着你别摆烂" style="width:100%;padding:6px 8px;border-radius:8px;border:1px solid #564b74;background:#2b2640;color:#fff">' +
       '<div class="pq-soc-actions"><input type="file" id="pq-soc-file" accept=".json,.txt,.pqplan">' +
-      '<button type="button" id="pq-soc-import">导入文件</button></div>' +
-      '<div style="font-size:12px;color:#a99cff;margin-top:12px">刺窝留言（匿名，不连账号，只存本机）</div>' +
+      '<button type="button" id="pq-soc-import">导入文件</button></div>'
+    ) : '';
+    var style = d.createElement('style');
+    style.textContent = PANEL_CSS;
+    d.head.appendChild(style);
+
+    var fab = d.createElement('button');
+    fab.id = 'pq-social-fab';
+    fab.className = 'pq-social-fab';
+    fab.title = '晒今天的阿刺';
+    fab.textContent = '🌵';
+    d.body.appendChild(fab);
+
+    var panel = d.createElement('div');
+    panel.id = 'pq-social-panel';
+    panel.className = 'pq-social-panel';
+    panel.hidden = true;
+    panel.innerHTML = '<h3>晒今天的阿刺</h3>' +
+      '<div class="pq-soc-sub">傲娇归傲娇，晒还是要晒的。</div>' +
+      '<div id="pq-social-card"></div>' +
+      '<textarea id="pq-social-text" placeholder="写点什么，或粘贴配置片段。可直接 Ctrl+V 贴图。"></textarea>' +
+      '<div class="pq-soc-actions"><label class="pq-soc-link" for="pq-soc-image" style="cursor:pointer">🖼️ 添加图片</label>' +
+      '<input type="file" id="pq-soc-image" accept="image/*" multiple hidden>' +
+      '<span style="font-size:11px;color:#8f86a3">最多 3 张 · 匿名刺友</span></div>' +
+      '<div class="pq-soc-imgs" id="pq-soc-imgs"></div>' +
+      '<div class="pq-soc-actions">' +
+      '<button type="button" class="primary" id="pq-soc-refresh">刷新状态</button>' +
+      '<button type="button" id="pq-soc-copy">复制文案</button>' +
+      '<button type="button" id="pq-soc-png">导出形象</button>' +
+      '</div>' +
+      mgmtHTML +
+      '<div style="font-size:12px;color:#a99cff;margin-top:12px">刺窝留言（匿名，不连账号，联网可互联）</div>' +
       '<div class="pq-soc-actions"><select id="pq-soc-gb-board" style="flex:1;padding:6px;border-radius:8px;background:#2b2640;color:#fff;border:1px solid #564b74">' +
       '<option>挨扎日记</option><option>驯刺补遗</option><option>发疯现场</option><option>晒晒阿刺</option></select>' +
       '<button type="button" id="pq-soc-gb-send">投进刺窝</button></div>' +
@@ -786,17 +786,11 @@
     panel.querySelector('#pq-soc-refresh').addEventListener('click', function () { snapshot(true).then(function (s) { paint(s); say('状态刷新了。别指望它变好看。'); }); });
     panel.querySelector('#pq-soc-copy').addEventListener('click', function () { copyText(shareText(current)).then(function () { say('文案复制好了，去刺窝挨扎吧。'); }); });
     panel.querySelector('#pq-soc-png').addEventListener('click', function () { downloadCard(current).then(function (ok) { say(ok ? '形象图导出好了。' : '图片导出失败，试试复制文案。'); }); });
-    panel.querySelector('#pq-soc-pet').addEventListener('click', function () { exportPet(current).then(function (r) { say(r.message); }); });
-    panel.querySelector('#pq-soc-story').addEventListener('click', function () { var r = exportStory(current); say(r.ok ? '互动快照导出好了，双击就能聊。' : '导出失败，换个浏览器再试。'); });
-    panel.querySelector('#pq-soc-personality').addEventListener('click', function () { var r = exportPersonality(current); say(r.ok ? '人格数据导出好了，别指望看懂就能驯服它。' : '导出失败。'); });
-    panel.querySelector('#pq-soc-config').addEventListener('click', function () { copyText(exportConfig(current)).then(function () { say('配置片段已复制，能贴给朋友。'); }); });
-    function giftOpts() {
-      var fromEl = panel.querySelector('#pq-soc-gift-from');
-      var msgEl = panel.querySelector('#pq-soc-gift-msg');
-      var opts = { from: fromEl && fromEl.value.trim() ? fromEl.value.trim() : current.name };
-      if (msgEl && msgEl.value.trim()) opts.message = msgEl.value.trim();
-      return opts;
-    }
+    var on = function (id, fn) { var el = panel.querySelector('#' + id); if (el) el.addEventListener('click', fn); };
+    on('pq-soc-pet', function () { exportPet(current).then(function (r) { say(r.message); }); });
+    on('pq-soc-story', function () { var r = exportStory(current); say(r.ok ? '互动快照导出好了，双击就能聊。' : '导出失败，换个浏览器再试。'); });
+    on('pq-soc-personality', function () { var r = exportPersonality(current); say(r.ok ? '人格数据导出好了，别指望看懂就能驯服它。' : '导出失败。'); });
+    on('pq-soc-config', function () { copyText(exportConfig(current)).then(function () { say('配置片段已复制，能贴给朋友。'); }); });
     /* 照料本命：植物浇水 / 动物充能（按皮肤自动切换文案与动作） */
     function careInfo() {
       var mod = root.PQSkin || root.PQAciSkin;
@@ -862,11 +856,7 @@
       });
     });
 
-    var giftPetBtn = panel.querySelector('#pq-soc-gift-pet');
-    if (giftPetBtn) giftPetBtn.addEventListener('click', function () { giftPet(giftOpts()).then(function (r) { say(r.message); }); });
-    var giftEggBtn = panel.querySelector('#pq-soc-gift-egg');
-    if (giftEggBtn) giftEggBtn.addEventListener('click', function () { say('正在孵蛋……'); giftEgg(giftOpts()).then(function (r) { say(r.message); }); });
-    panel.querySelector('#pq-soc-clip').addEventListener('click', function () {
+    on('pq-soc-clip', function () {
       if (!root.navigator.clipboard || !root.navigator.clipboard.readText) { say('这个浏览器不让读剪贴板，直接贴进上面的框吧。'); return; }
       root.navigator.clipboard.readText().then(function (t) {
         var r = importText(t);
@@ -874,7 +864,7 @@
         if (r.ok) paint(r.data);
       }).catch(function () { say('剪贴板读不到，手动贴进来也一样。'); });
     });
-    panel.querySelector('#pq-soc-import').addEventListener('click', function () {
+    on('pq-soc-import', function () {
       var input = panel.querySelector('#pq-soc-file');
       if (!input.files || !input.files[0]) { say('先选个文件。'); return; }
       var reader = new FileReader();
@@ -907,7 +897,7 @@
     }
     function addPanelImg(file) {
       if (!file || !/^image\//.test(file.type)) return;
-      if (panelImgs.length >= 9) { say('最多 9 张，阿刺眼睛也疼。'); return; }
+      if (panelImgs.length >= 3) { say('最多 3 张，阿刺眼睛也疼。'); return; }
       var fr = new FileReader();
       fr.onload = function () { panelImgs.push(String(fr.result)); paintPanelImgs(); };
       fr.readAsDataURL(file);
@@ -942,9 +932,10 @@
     if (gbSend) gbSend.addEventListener('click', function () {
       if (!G) { say('留言板没加载，先更新到最新版。'); return; }
       var text = textBox.value.trim();
-      var r = G.post(gbBoard ? gbBoard.value : '挨扎日记', text, panelImgs);
-      say(r.message);
-      if (r.ok) { panelImgs = []; paintPanelImgs(); paintGb(); }
+      G.postAsync(gbBoard ? gbBoard.value : '挨扎日记', text, panelImgs).then(function (r) {
+        say(r.message);
+        if (r.ok) { panelImgs = []; paintPanelImgs(); paintGb(); }
+      });
     });
     var gbExport = panel.querySelector('#pq-soc-gb-export');
     if (gbExport) gbExport.addEventListener('click', function () {

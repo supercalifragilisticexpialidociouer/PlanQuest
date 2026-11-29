@@ -1,0 +1,12 @@
+本目录包含的第三方组件（均为 Apache License 2.0，许可全文见 LICENSE-Apache-2.0.txt）：
+
+1. vosk.js
+   - 来源：vosk-browser（npm 包，Alpha Cephei 官方发行）
+   - 许可：Apache-2.0
+   - 修改：未修改，原样嵌入（内含 rollup web-worker-loader 打包的 worker 与 wasm）
+   - 主页：https://github.com/alphacep/vosk-browser
+
+2. vosk-model-small-cn-0.22.zip
+   - 来源：Alpha Cephei 官方模型库 https://alphacephei.com/vosk/models
+   - 许可：Apache-2.0
+   - 用途：本地中文语音识别（约 42 MB），音频不出设备

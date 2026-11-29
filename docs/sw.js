@@ -1,11 +1,13 @@
 /* 极简离线壳：断网也能撑一会儿（阿刺不管你有没有网） */
-const CACHE = 'planquest-site-v1';
+const CACHE = 'planquest-site-v2';
 const SHELL = [
   './',
   './index.html',
   './community.html',
   './styles.css',
   './app.js',
+  './pq-social.js',
+  './community.js',
   './icon.svg',
   './manifest.webmanifest',
 ];
@@ -24,10 +26,12 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.includes('giscus') || url.pathname.includes('api.github')) return;
   e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
+    fetch(e.request).then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+      }
       return res;
-    }).catch(() => caches.match('./index.html')))
+    }).catch(() => caches.match(e.request).then((hit) => hit || caches.match('./index.html')))
   );
 });

@@ -3,7 +3,7 @@
   "version": "2.9.11",
   "channel": "stable",
   "releasedAt": "2026-11-29",
-  "notes": "刺窝匿名留言墙（不连账号、只存本机）+ 小红书式计划展示 + 分享卡片；阿刺双格式导出（.pqpet 数据 / .html 互动快照）+ 送礼；照料按皮肤分植物浇水 / 动物充能（水分·能量三档 + 心情联动）；三维加权情绪评分决定骂人强度；本命唯一·导入即覆盖（荣誉退役+遗言）；外派出差/驻军 + 双阿刺性格斗嘴（防重复/精选集/战报）；接受 PK 挑战需持有挑战券；安装助手全中文 + ZIP 初始无用户数据",
+  "notes": "设置 → 阿刺战友：刷新/复制文案/复制短链接、导出形象图/.pqpet/.html/人格/配置、导入文件/剪贴板、浇水充能、限时外派/一直外派、斗嘴、留言墙、反馈全部收进按钮；刺窝匿名留言支持匿名互联上传，不连账号不留身份；送礼入口已删除；好友/军团/自习房可转发阿刺 pq://aci 短链接，点一下认领状态；三维加权情绪评分决定骂人强度；本命唯一·导入即覆盖（荣誉退役+遗言）；外派出差/驻军 + 双阿刺性格斗嘴（防重复/精选集/战报）；接受 PK 挑战需持有挑战券；安装助手全中文 + ZIP 初始无用户数据",
   "base": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11",
   "installer": {
     "admin": false,
@@ -26,14 +26,14 @@
   "portable": {
     "file": "PlanQuest-win64-portable.zip",
     "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11/PlanQuest-win64-portable.zip",
-    "size": 203700435,
-    "sha256": "79aa719b9bcbaab0a14166e71e7378a7d7117830fe0db920839be01bf08112b0"
+    "size": 203711120,
+    "sha256": "ccc86dd11ed59bd84488d6dd60c1fb797192a19397a5a424c18b44170c64fd10"
   },
   "portableBackup": {
     "file": "releases/PlanQuest-win64-portable-backup.zip",
     "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11/PlanQuest-win64-portable-backup.zip",
-    "size": 203700435,
-    "sha256": "79aa719b9bcbaab0a14166e71e7378a7d7117830fe0db920839be01bf08112b0"
+    "size": 203711120,
+    "sha256": "ccc86dd11ed59bd84488d6dd60c1fb797192a19397a5a424c18b44170c64fd10"
   },
   "data": {
     "path": "%APPDATA%\\PlanQuest\\data.json",

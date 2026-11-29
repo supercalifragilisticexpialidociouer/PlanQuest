@@ -404,7 +404,7 @@
    *         pq://legion?net=p2p&invite=<urlencoded 邀请码>
    * 计划文件太大，不走文本，走结构化附件 entry.link（见 cleanLink）。
    */
-  const LINK_RE = /pq:\/\/(room|legion|pk)\?[^\s"'<>]{3,4000}/gi;
+  const LINK_RE = /pq:\/\/(room|legion|pk|aci)\?[^\s"'<>]{3,4000}/gi;
 
   function buildLink(kind, info) {
     const i = info || {};
@@ -433,11 +433,20 @@
       if (!m) return '';
       return `pq://pk?m=${encodeURIComponent(m)}&t=${Number(i.t) || Date.now()}&n=${encodeURIComponent(i.name || i.n || '搭档')}&d=${Number(i.days || i.d) || 3}&r=${Number(i.rate || i.r) || 0}`;
     }
+    if (kind === 'aci') {
+      /* 阿刺状态链接：短字段，好友 / 军团 / 自习房共用一条 pq:// 文本 */
+      const n = String(i.name || '阿刺').slice(0, 16);
+      const s = String(i.skinId || i.skin || 'cactus').slice(0, 20);
+      const sn = String(i.skinName || '仙人掌').slice(0, 12);
+      const m = String(i.mood || 'idle').slice(0, 20);
+      const t = String(i.line || '').slice(0, 40);
+      return `pq://aci?n=${encodeURIComponent(n)}&s=${encodeURIComponent(s)}&sn=${encodeURIComponent(sn)}&m=${encodeURIComponent(m)}&c=${Math.max(0, Number(i.streak || i.combo) || 0)}&l=${Math.max(0, Number(i.level) || 0)}&p=${Number(i.points) || 0}&t=${encodeURIComponent(t)}`;
+    }
     return '';
   }
 
   function parseLink(url) {
-    const m = /^pq:\/\/(room|legion|pk)\?([^\s"'<>]{3,4000})$/i.exec(String(url || '').trim());
+    const m = /^pq:\/\/(room|legion|pk|aci)\?([^\s"'<>]{3,4000})$/i.exec(String(url || '').trim());
     if (!m) return null;
     const kind = m[1].toLowerCase();
     const q = {};
@@ -461,6 +470,19 @@
         name: String(q.n || '搭档').slice(0, 16),
         days: Math.min(7, Math.max(1, Number(q.d) || 3)),
         rate: Math.min(100, Math.max(0, Number(q.r) || 0)),
+      };
+    }
+    if (kind === 'aci') {
+      return {
+        kind: 'aci',
+        name: String(q.n || '阿刺').slice(0, 16),
+        skinId: String(q.s || 'cactus').slice(0, 20),
+        skinName: String(q.sn || '仙人掌').slice(0, 12),
+        mood: String(q.m || 'idle').slice(0, 20),
+        streak: Math.max(0, Number(q.c) || 0),
+        level: Math.max(0, Number(q.l) || 0),
+        points: Number(q.p) || 0,
+        line: String(q.t || '').slice(0, 40),
       };
     }
     const code = String(q.code || '').slice(0, 8);

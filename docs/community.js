@@ -132,7 +132,7 @@
     say('已经在网页版 / 手机里同步过状态的话，文案会自动填好。');
   }).catch(function () { say('状态还没准备好，先贴文案也行。'); });
 
-  /* ---------------- 匿名留言墙：不连账号、只存本机 ---------------- */
+  /* ---------------- 匿名留言墙：不连账号，匿名互联上传 ---------------- */
   (function mountGuestbook() {
     var G = window.PQGuestbook;
     var textEl = document.getElementById('pq-guestbook-text');
@@ -154,14 +154,14 @@
     }
     function addImg(file) {
       if (!file || !/^image\//.test(file.type)) return;
-      if (imgs.length >= 9) return;
+      if (imgs.length >= 3) return;
       var fr = new FileReader();
       fr.onload = function () { imgs.push(String(fr.result)); paintImgs(); };
       fr.readAsDataURL(file);
     }
-    /* 供晒状态区把图片搬进留言墙（不连账号，纯本机） */
+    /* 供晒状态区把图片搬进留言墙（不连账号，图片压缩后匿名上传） */
     window.__pqGbInject = function (srcs) {
-      (srcs || []).forEach(function (s) { if (imgs.length < 9) imgs.push(s); });
+      (srcs || []).forEach(function (s) { if (imgs.length < 3) imgs.push(s); });
       paintImgs();
     };
     if (imgInput) imgInput.addEventListener('change', function () {

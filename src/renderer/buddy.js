@@ -3145,7 +3145,14 @@
     var box = document.getElementById('pqb-view-grow');
     if (!box) return;
     var d = await aciFetch();
-    if (!d) { box.innerHTML = '<div class="pqb-card pqb-muted">桌面版才能查看养成数据。</div>'; return; }
+    if (!d) {
+      box.innerHTML = '<div class="pqb-card pqb-muted">这台设备没有养成数值，战友工具照用。</div>';
+      if (window.PQAciTools && typeof window.PQAciTools.html === 'function') {
+        box.insertAdjacentHTML('beforeend', window.PQAciTools.html());
+        if (typeof window.PQAciTools.bind === 'function') { try { window.PQAciTools.bind(); } catch (e) {} }
+      }
+      return;
+    }
     aciCache = d;
     var a = d.aci, r = d.rules || {}, dv = d.derived || {};
     var need = dv.expNeeded || ((a.level + 1) * (r.EXP_PER_LEVEL || 10));
@@ -3213,6 +3220,10 @@
       + '  <div class="pqb-kv"><span>信用担保</span>'
       + '  <button class="pqb-btn" data-priv="guarantee">' + (((a.privileges && a.privileges.creditGuarantee && a.privileges.creditGuarantee.active)) ? '关闭' : '开启') + '</button></div>'
       + '</div>';
+    /* 阿刺战友工具：导出 / 导入 / 照料 / 外派 / 斗嘴 / 留言，走 app.js 的同一套逻辑 */
+    if (window.PQAciTools && typeof window.PQAciTools.html === 'function') {
+      box.insertAdjacentHTML('beforeend', window.PQAciTools.html());
+    }
     var w = box.querySelector('#pqb-water'); if (w) w.onclick = function () { aciDo('water').then(function (r) { if (r && r.ok) refreshAciGrow(); }); };
     var bt = box.querySelector('#pqb-buyticket'); if (bt) bt.onclick = function () { aciDo('buyTicket').then(function (r) { if (r && r.ok) { refreshAciGrow(); refreshAciPk(); } }); };
     /* ---- 身份卡：三个按钮都只是「帮你在聊天里开口」，绝不直接改数据 ---- */
@@ -3253,6 +3264,9 @@
         }
       };
     });
+    if (window.PQAciTools && typeof window.PQAciTools.bind === 'function') {
+      try { window.PQAciTools.bind(); } catch (e) { /* 养成页刷新时不拖垮原有卡片 */ }
+    }
   }
   async function refreshAciPk() {
     var box = document.getElementById('pqb-view-pk');

@@ -1793,7 +1793,8 @@ function renderStudy() {
             <button class="lgc-attach-item" data-rattach="plan-contract">📋 只要契约计划</button>
             <button class="lgc-attach-item" data-rattach="room">🏠 我的房间链接</button>
             <button class="lgc-attach-item" data-rattach="legion">🛡 我的军团链接</button>
-            <div class="lgc-attach-note">计划里有备注，转发前会再问一次。房间里的链接贴到微信也能被人打开。</div>
+            <button class="lgc-attach-item" data-rattach="aci">🌵 我的阿刺状态</button>
+            <div class="lgc-attach-note">计划里有备注，转发前会再问一次。阿刺状态是 pq:// 短链接，不连账号、不带你的积分明细以外的数据。</div>
           </div>
         </div>`
           : `
@@ -3021,6 +3022,309 @@ function bindAlaEnginePanel() {
   syncBoxes();
 }
 
+/* 设置页：阿刺战友工具箱（原来浮窗里的功能全部收进这里）
+ * 不含「送阿刺」：礼物选项已删。所有按钮都走三端同源模块。 */
+function aciCompanionPanelHTML() {
+  const S = window.PQSocial;
+  if (!S) return '';
+  return `
+    <div class="panel" id="pq-aci-tools">
+      <h3>阿刺战友 <span class="tag">本机 · 匿名</span></h3>
+      <div class="sd" style="margin:4px 0 12px" id="aci-tools-status">正在认领本机阿刺……</div>
+
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">今日状态</div>
+          <div class="sd">刷新看它现在什么心情；文案和短链接可以拿去好友、军团、自习房转发。</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn small" id="aci-refresh">刷新状态</button>
+          <button class="btn small ghost" id="aci-copy">复制文案</button>
+          <button class="btn small ghost" id="aci-link">复制阿刺链接</button>
+        </div>
+      </div>
+
+      <div class="set-row" style="align-items:flex-start">
+        <div class="set-info">
+          <div class="st">导出阿刺</div>
+          <div class="sd">.pqpet 是能搬家 / 导入的完整数据；.html 是双击就能聊的离线快照；人格和配置是纯文本，方便给别人看。</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;max-width:330px">
+          <button class="btn small" id="aci-export-pet">数据文件(.pqpet)</button>
+          <button class="btn small" id="aci-export-html">互动快照(.html)</button>
+          <button class="btn small ghost" id="aci-export-img">形象图</button>
+          <button class="btn small ghost" id="aci-export-personality">人格</button>
+          <button class="btn small ghost" id="aci-export-config">配置</button>
+        </div>
+      </div>
+
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">导入 / 照料</div>
+          <div class="sd">支持状态文案、配置、.pqpet 数据；植物浇水，动物充能，按皮肤自动切。</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input type="file" id="aci-import-file" accept=".json,.txt,.pqplan,.pqpet" style="max-width:150px;font-size:12px" />
+          <button class="btn small ghost" id="aci-import">导入文件</button>
+          <button class="btn small ghost" id="aci-clip">从剪贴板导入</button>
+          <button class="btn small" id="aci-care">浇水</button>
+        </div>
+      </div>
+
+      <div class="set-row" style="align-items:flex-start">
+        <div class="set-info">
+          <div class="st">外派与访客</div>
+          <div class="sd">限时出差到期带战报回来；一直外派等于永久移交，本命进纪念馆。接收外派来的战友后，两只可以斗嘴。</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;max-width:360px">
+          <input class="input" id="aci-deploy-to" placeholder="派给谁" style="max-width:110px" />
+          <input class="input" id="aci-deploy-days" type="number" min="1" max="30" value="7" style="max-width:64px" />
+          <button class="btn small" id="aci-deploy-timed">限时外派</button>
+          <button class="btn small ghost" id="aci-deploy-perm">一直外派</button>
+          <button class="btn small ghost" id="aci-banter">让两只斗嘴</button>
+          <button class="btn small ghost" id="aci-visit-leave">访客到期返回</button>
+        </div>
+      </div>
+
+      <div class="set-row" style="align-items:flex-start;display:block">
+        <div class="set-info">
+          <div class="st">刺窝留言（匿名互联）</div>
+          <div class="sd">不连账号。留言匿名上传，换台设备能看见；图片压缩后最多 3 张。删掉的是本机的那份，已上传的不会被追溯删除。</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <select class="select" id="aci-gb-board">
+            ${(window.PQGuestbook ? PQGuestbook.BOARDS : ['挨扎日记', '驯刺补遗', '发疯现场', '晒晒阿刺', '计划分享']).map((b) => `<option>${esc(b)}</option>`).join('')}
+          </select>
+          <input class="input" id="aci-gb-text" maxlength="2000" placeholder="匿名骂两句，不用留名" style="flex:1;min-width:180px" />
+          <button class="btn small" id="aci-gb-send">投进刺窝</button>
+          <button class="btn small ghost" id="aci-gb-sync">刷新互联</button>
+          <button class="btn small ghost" id="aci-gb-export">导出留言</button>
+          <button class="btn small ghost" id="aci-gb-import">导入留言</button>
+          <input type="file" id="aci-gb-file" accept=".json" hidden />
+        </div>
+        <div id="aci-gb-list" style="max-height:180px;overflow:auto;margin-top:8px;font-size:12px;line-height:1.6"></div>
+      </div>
+
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">反馈</div>
+          <div class="sd">只打开反馈页，不自动带版本、系统和阿刺状态——想写什么自己决定。</div>
+        </div>
+        <button class="btn small ghost" id="aci-feedback">反馈问题</button>
+      </div>
+      <div class="chat-tip" id="aci-tools-msg" style="margin-top:8px;min-height:18px"></div>
+    </div>`;
+}
+
+function bindAciCompanionPanel() {
+  const S = window.PQSocial;
+  const G = window.PQGuestbook;
+  if (!S) return;
+  let current = null;
+  const say = (t) => { const el = $('#aci-tools-msg'); if (el) el.textContent = t || ''; };
+  const status = (t) => { const el = $('#aci-tools-status'); if (el) el.textContent = t || ''; };
+  const click = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
+
+  async function refresh() {
+    try {
+      current = await S.snapshot(true);
+      status(`${skinEmoji(current.skinId)} ${esc(current.skinName)} · ${esc(current.name)} ｜ 心情：${esc(current.mood)} ｜ 🔥 ${current.streak} 天`);
+      return current;
+    } catch (_) { status('阿刺状态还没就绪，先导出本机数据也行。'); return null; }
+  }
+  function skinEmoji(id) {
+    return { cactus: '🌵', rose: '🌹', hedgehog: '🦔', chestnut: '🌰', porcupine: '🦡' }[id] || '🌵';
+  }
+  async function snap() { return current || await refresh(); }
+  async function companionOp(op, payload) {
+    const a = window.api || {};
+    if (typeof a.companionOp === 'function') return a.companionOp(op, payload || {});
+    if (window.PQCoreCompanion && typeof window.PQCoreCompanion.op === 'function') return window.PQCoreCompanion.op(op, payload || {});
+    return { ok: false, message: '当前端没开战友调度' };
+  }
+  function careInfo(s) {
+    const M = window.PQSkin || window.PQAciSkin;
+    if (M && typeof M.careAction === 'function') return M.careAction((s || current || {}).skinId);
+    return /hedgehog|porcupine/.test((s || current || {}).skinId || '')
+      ? { action: 'charge', verb: '充能', kind: 'animal' }
+      : { action: 'water', verb: '浇水', kind: 'plant' };
+  }
+
+  refresh();
+  click('aci-refresh', async () => { await refresh(); say('状态刷新了。别指望它变好看。'); });
+  click('aci-copy', async () => {
+    const r = await S.copyText(S.shareText(await snap()));
+    say(r ? '文案复制好了，去刺窝挨扎吧。' : '复制失败，换个浏览器试试。');
+  });
+  click('aci-link', async () => {
+    const link = await aciShareLink();
+    if (!link) return say('链接没生成，等状态刷新一下。');
+    const r = await S.copyText(link);
+    say(r ? '阿刺链接已复制，好友 / 军团 / 自习房都能发。' : '复制失败，手动选一下文字。');
+  });
+  click('aci-export-pet', async () => { const r = await S.exportPet(await snap()); say(r.message); });
+  click('aci-export-html', async () => { const r = S.exportStory(await snap()); say(r.ok ? '互动快照导出好了，双击就能聊。' : '导出失败。'); });
+  click('aci-export-img', async () => { const r = await S.downloadCard(await snap()); say(r ? '形象图导出好了。' : '图片导出失败。'); });
+  click('aci-export-personality', async () => { const r = S.exportPersonality((await snap()).skinId); say(r.ok ? '人格数据导出好了，别指望看懂就能驯服它。' : '导出失败。'); });
+  click('aci-export-config', async () => {
+    const r = await S.copyText(S.exportConfig(await snap()));
+    say(r ? '配置片段已复制，能贴给朋友。' : '复制失败。');
+  });
+  click('aci-clip', async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      const r = S.importText(t);
+      say(r.message || '');
+      if (r.ok) refresh();
+    } catch (_) { say('剪贴板读不到，把文案贴到刺窝里也一样。'); }
+  });
+  click('aci-import', async () => {
+    const f = $('#aci-import-file');
+    const file = f && f.files && f.files[0];
+    if (!file) return say('先选个文件。');
+    if (/\.pqpet$/i.test(file.name)) {
+      try {
+        const buf = await new Promise((res, rej) => {
+          const fr = new FileReader();
+          fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsArrayBuffer(file);
+        });
+        const P = window.PQPet;
+        if (!P) return say('宠物格式没加载，先更新软件。');
+        const r = await P.unpack(buf);
+        if (!r.ok) return say(r.error || '这个文件打不开。');
+        if (!r.verify) return say('签名不对，不敢让它进门。');
+        const s = (r.payload && r.payload.snapshot) || {};
+        const companion = {
+          skin: s.skinId || 'cactus', skinName: s.skinName || '阿刺', name: s.name || '阿刺',
+          from: (r.header && r.header.from) || '刺友',
+          memory: { combo: s.streak || 0, level: s.level || 0, note: s.line || '' },
+        };
+        const yes = await confirmDialog('导入并覆盖本命？', '按规矩一个用户只有一只活跃战友。现有本命会进纪念馆，不会被删。');
+        if (!yes) return say('没导入。它继续陪你挨骂。');
+        const op = await companionOp('activate', { companion }, { reason: '导入覆盖' });
+        say(op && op.ok ? op.message : ((op && op.message) || '导入失败。'));
+        refresh();
+      } catch (_) { say('文件读不开，换一个试试。'); }
+      return;
+    }
+    try {
+      const text = await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result || '')); fr.onerror = rej; fr.readAsText(file);
+      });
+      const r = S.importText(text);
+      say(r.message || '');
+      if (r.ok) refresh();
+    } catch (_) { say('文件读不开。'); }
+  });
+  const careBtn = $('#aci-care');
+  if (careBtn) {
+    const c = careInfo();
+    careBtn.textContent = c.verb;
+    careBtn.onclick = async () => {
+      const a = window.api || {};
+      if (typeof a.aciAction !== 'function') return say('照料要在本机软件里用。');
+      const r = await a.aciAction(c.action, { fromChat: true });
+      say(r && r.ok ? ((r.message || c.verb + '成功') + ' 它大人赏脸了。') : ((r && r.message) || '它不领情。'));
+      if (r && r.ok) refresh();
+    };
+  }
+  async function deploy(mode) {
+    const to = (($('#aci-deploy-to') || {}).value || '').trim() || '朋友';
+    const days = Number(($('#aci-deploy-days') || {}).value) || 7;
+    if (mode === 'permanent') {
+      const yes = await confirmDialog('一直外派＝永久移交？', '本机本命会进纪念馆，之后只剩外派来的访客。想清楚再点。');
+      if (!yes) return say('没外派。它还在。');
+    }
+    const r = await companionOp('deploy', { mode, to, days });
+    say(r && r.ok ? r.message : ((r && r.message) || '外派没成功。'));
+    if (r && r.ok) refresh();
+  }
+  click('aci-deploy-timed', () => deploy('timed'));
+  click('aci-deploy-perm', () => deploy('permanent'));
+  click('aci-banter', async () => {
+    const r = await companionOp('banter');
+    say(r && r.ok && r.lines && r.lines.length
+      ? r.lines.map((l) => (l.name || '阿刺') + '：' + l.text).join('\n')
+      : ((r && r.message) || '本机没有两只阿刺，吵不起来。'));
+  });
+  click('aci-visit-leave', async () => {
+    const r = await companionOp('finishVisit', { report: { rate: '访客帮着盯了几天，战报已封存' } });
+    say(r && r.ok ? r.message : ((r && r.message) || '没有到期的访客。'));
+    if (r && r.ok) refresh();
+  });
+  click('aci-feedback', () => {
+    const url = S.issueNewUrl ? S.issueNewUrl('[反馈] 阿刺有点不对劲', '') : 'https://github.com/supercalifragilisticexpialidociouer/PlanQuest/issues/new';
+    try {
+      if (window.api && typeof window.api.openExternal === 'function') window.api.openExternal(url);
+      else window.open(url, '_blank', 'noreferrer');
+    } catch (_) { window.open(url, '_blank', 'noreferrer'); }
+  });
+
+  /* 刺窝留言：本机读写 + 匿名互联上传，和社区页同一套数据 */
+  function paintGb() {
+    const box = $('#aci-gb-list');
+    if (!box || !G) return;
+    const board = (($('#aci-gb-board') || {}).value || '');
+    const list = G.read().filter((p) => !board || p.board === board).slice(0, 30);
+    if (!list.length) { box.innerHTML = '<div class="chat-tip">还没有留言。第一个骂的，是你。</div>'; return; }
+    box.innerHTML = list.map((p) => {
+      const imgs = (p.images || []).slice(0, 2).map((src) => `<img src="${esc(src)}" style="max-width:70px;max-height:70px;border-radius:6px;margin:4px 4px 0 0">`).join('');
+      const where = p.synced ? '匿名互联' : '本机';
+      return `<div style="border-bottom:1px solid var(--border);padding:6px 0"><span class="chat-tip">${esc(p.board)} · ${where} · 匿名刺友</span><div>${esc(p.text)}</div>${imgs}
+        <button class="btn small ghost gb-r" data-id="${esc(p.id)}" style="margin-top:4px">回</button>
+        <button class="btn small ghost gb-d" data-id="${esc(p.id)}" style="margin-top:4px">删</button></div>`;
+    }).join('');
+    box.querySelectorAll('.gb-r').forEach((b) => {
+      b.onclick = async () => {
+        const t = prompt('匿名回一句（不连账号）：', '');
+        if (!t || !t.trim()) return;
+        const r = await G.replyAsync(b.dataset.id, t.trim());
+        say(r.message || '回了一句。');
+        paintGb();
+      };
+    });
+    box.querySelectorAll('.gb-d').forEach((b) => {
+      b.onclick = () => { const r = G.remove(b.dataset.id); say(r.message); paintGb(); };
+    });
+  }
+  if (G) {
+    click('aci-gb-send', async () => {
+      const board = (($('#aci-gb-board') || {}).value || '挨扎日记');
+      const el = $('#aci-gb-text');
+      const r = await G.postAsync(board, el ? el.value : '', []);
+      if (r.ok && el) el.value = '';
+      say(r.message); paintGb();
+    });
+    click('aci-gb-sync', async () => { const r = await G.sync(); say(r.message); paintGb(); });
+    click('aci-gb-board', paintGb);
+    const gbSel = $('#aci-gb-board');
+    if (gbSel) gbSel.onchange = paintGb;
+    click('aci-gb-export', () => {
+      try {
+        const blob = new Blob([G.exportText()], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = '刺窝留言-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        say('留言导出好了。');
+      } catch (_) { say('导出失败。'); }
+    });
+    click('aci-gb-import', () => { const f = $('#aci-gb-file'); if (f) f.click(); });
+    const gbf = $('#aci-gb-file');
+    if (gbf) gbf.onchange = () => {
+      const file = gbf.files && gbf.files[0];
+      if (!file) return;
+      const fr = new FileReader();
+      fr.onload = () => { const r = G.importText(String(fr.result)); say(r.message); paintGb(); };
+      fr.readAsText(file); gbf.value = '';
+    };
+    G.sync().then(paintGb);
+    paintGb();
+  }
+}
+
 /* 毒舌提醒钩子：被警告/禁言/拦截时叫阿刺补一句（同类 2 分钟内不重复） */
 function alaScold(kind, detail) {
   try { if (window.PQBuddy && PQBuddy.scold) PQBuddy.scold(kind, detail); } catch (_) {}
@@ -3475,6 +3779,7 @@ function roomChatText(m, roster) {
           const rawPk = encodeURIComponent(JSON.stringify(seg.link));
           return `<button class="btn small pk-challenge" data-pk="${esc(rawPk)}">⚔️ 应战 ${esc(seg.link.name)}（战力 ${Number(seg.link.rate) || 0}）</button>`;
         }
+        if (seg.link.kind === 'aci') return aciLinkButton(seg.link);
         const raw = encodeURIComponent(JSON.stringify(seg.link));
         return `<button class="btn small ghost" data-legion="${esc(raw)}">🛡 加入军团 ${esc(seg.link.code)}</button>`;
       })
@@ -7160,6 +7465,10 @@ function lgcLinkCard(link) {
     return `<div class="lgc-link pk-challenge-card"><span class="lgc-link-t">⚔️ PK 挑战 · 来自 <b>${esc(link.name)}</b> · 战力 ${Number(link.rate) || 0} · ${Number(link.days) || 3} 天有效</span>
       <button class="btn small" data-pk="${esc(rawPk)}">应战</button></div>`;
   }
+  if (link.kind === 'aci') {
+    return `<div class="lgc-link"><span class="lgc-link-t">🌵 阿刺状态 · <b>${esc(link.name || '阿刺')}</b> · ${esc(link.skinName || '')} · 🔥 ${Number(link.streak) || 0} 天</span>
+      ${aciLinkButton(link)}</div>`;
+  }
   return '';
 }
 
@@ -7325,7 +7634,8 @@ function lgChatHTML() {
         <button class="lgc-attach-item" data-attach="plan-contract">📋 只要契约计划</button>
         <button class="lgc-attach-item" data-attach="room">🏠 我的房间链接</button>
         <button class="lgc-attach-item" data-attach="legion">🛡 我的军团链接</button>
-        <div class="lgc-attach-note">计划里有备注，转发前会再问一次。链接是 pq:// 文本，贴到微信也能被人打开。</div>
+        <button class="lgc-attach-item" data-attach="aci">🌵 我的阿刺状态</button>
+        <div class="lgc-attach-note">计划里有备注，转发前会再问一次。阿刺状态是 pq:// 短链接，不连账号。</div>
       </div>
       <div class="lgc-hint" id="lgc-hint">${esc(
         s.canSend
@@ -7488,11 +7798,56 @@ function hideRoomAtBox() {
   if (b) b.hidden = true;
 }
 
-/* 房间聊天里转发：计划 / 房间 / 军团 —— 素材和军团频道同一套，只是终点不同 */
+/* 阿刺状态短链接：好友 / 军团 / 自习房三处共用，短到能塞进 200 字消息 */
+async function aciShareLink() {
+  const S = window.PQSocial;
+  const lib = window.PQLegionChat;
+  if (!S || !lib || typeof lib.buildLink !== 'function') return '';
+  try {
+    const snap = await S.snapshot(true);
+    return lib.buildLink('aci', {
+      name: snap.name, skinId: snap.skinId, skinName: snap.skinName,
+      mood: snap.mood, streak: snap.streak, level: snap.level,
+      points: snap.points, line: snap.line || '',
+    });
+  } catch (_) { return ''; }
+}
+function aciLinkButton(link) {
+  const raw = encodeURIComponent(JSON.stringify(link));
+  return `<button class="btn small ghost" data-aci-link="${esc(raw)}">🌵 认领 ${esc(link.name || '阿刺')}</button>`;
+}
+async function claimAciFromLink(raw) {
+  let link = null;
+  try { link = JSON.parse(decodeURIComponent(raw)); } catch (_) {}
+  if (!link || link.kind !== 'aci') return toast('链接坏了', '这不是阿刺状态链接', true);
+  const S = window.PQSocial;
+  if (!S || typeof S.importText !== 'function') return toast('认领失败', '新版软件才认得这条链接', true);
+  const snap = S.normalize({
+    name: link.name, skinId: link.skinId, skinName: link.skinName,
+    mood: link.mood, streak: link.streak, level: link.level,
+    points: link.points, line: link.line, source: '刺友',
+  });
+  const r = S.importText(S.shareText(snap));
+  toast(r && r.ok ? '阿刺状态已认领' : '认领失败',
+    r && r.ok ? '对方的状态放进刺窝卡片了；没带账号信息' : ((r && r.message) || ''), !(r && r.ok));
+}
+/* 三处聊天共用：消息里的 pq://aci 点一下就认领 */
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-aci-link]');
+  if (b) { e.preventDefault(); claimAciFromLink(b.getAttribute('data-aci-link')); }
+});
+
+/* 房间聊天里转发：计划 / 房间 / 军团 / 阿刺 —— 素材和军团频道同一套，只是终点不同 */
 async function forwardToRoom(what, send) {
   const lib = window.PQLegionChat;
   if (!lib || typeof send !== 'function') return;
   try {
+    if (what === 'aci') {
+      const link = await aciShareLink();
+      if (!link) return toast('发不了阿刺链接', '阿刺状态还没准备好', true);
+      const r = await send('🌵 我的阿刺状态：' + link);
+      return r && r.ok ? toast('阿刺状态已发到房间', '') : toast('没发出去', (r && r.message) || '', true);
+    }
     if (what === 'room') {
       const info = await api.roomInviteInfo();
       if (!info || !info.ok) return toast('发不了房间链接', (info && info.message) || '先开一个自习房', true);
@@ -7704,6 +8059,12 @@ async function acceptPkFromLink(raw) {
 async function forwardToChannel(C, L, what) {
   const lib = window.PQLegionChat;
   try {
+    if (what === 'aci') {
+      const link = await aciShareLink();
+      if (!link) return toast('发不了阿刺链接', '阿刺状态还没准备好', true);
+      const r = await C.send('🌵 我的阿刺状态：' + link);
+      return r && r.ok ? toast('阿刺状态已发到频道', '') : toast('没发出去', (r && r.message) || '', true);
+    }
     if (what === 'room') {
       const info = await api.roomInviteInfo();
       if (!info || !info.ok) return toast('发不了房间链接', (info && info.message) || '先开一个自习房', true);
@@ -9007,6 +9368,7 @@ function renderFriends() {
                     if (seg.link.kind === 'pk') {
                       return `<button class="btn small pk-challenge" data-pk="${esc(encodeURIComponent(JSON.stringify(seg.link)))}">⚔️ 应战 ${esc(seg.link.name)}（战力 ${Number(seg.link.rate) || 0}）</button>`;
                     }
+                    if (seg.link.kind === 'aci') return aciLinkButton(seg.link);
                     return esc(seg.text); // 好友区不解析 room/legion 链接，避免误入
                   }).join('')
                 : esc(m.text || '');
@@ -9017,6 +9379,7 @@ function renderFriends() {
         <div class="lg-fields" style="margin-top:8px">
           <input class="input" id="fb-text" maxlength="200" placeholder="${gateMsg && !gateMsg.ok ? esc(gateMsg.reason) : '说点正事（纯文本）'}" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} />
           <button class="btn" id="fb-send" ${gateMsg && !gateMsg.ok ? 'disabled' : ''}>发</button>
+          <button class="btn small ghost" id="fb-aci" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} title="转发阿刺状态（pq:// 链接，不连账号）">🌵 阿刺</button>
           ${
             Number(f.tier) === 2
               ? `<button class="btn small ghost" id="fb-shot" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} title="打卡截图互证（F2）">📸 截图</button>
@@ -9169,6 +9532,19 @@ function bindFriendControls() {
       alaScold('friend', (r && r.message) || '门槛没过');
     }
     if (inp) inp.value = '';
+      await friendRefresh();
+    };
+
+  const aciBtn = $('#fb-aci');
+  if (aciBtn)
+    aciBtn.onclick = async () => {
+      const link = await aciShareLink();
+      if (!link) return toast('发不了阿刺链接', '阿刺状态还没准备好', true);
+      const r = await api.friendSend({ uid: friendChatUid, text: '🌵 我的阿刺状态：' + link, kind: 'text' });
+      if (!r || !r.ok) {
+        toast('没发出去', (r && r.message) || '', true);
+        alaScold('friend', (r && r.message) || '门槛没过');
+      }
       await friendRefresh();
     };
 
@@ -9867,6 +10243,12 @@ const Guide = (() => {
 
   return { start: start, isActive: () => active };
 })();
+
+/* 阿刺战友工具：按钮实际落在「阿刺 → 养成」页，供 buddy.js 复用同一套逻辑 */
+window.PQAciTools = {
+  html: aciCompanionPanelHTML,
+  bind: bindAciCompanionPanel,
+};
 
 /* 双击 .pqplan（桌面版文件关联）：主进程导入/填充完成后通知这里刷新界面 */
 if (window.api && typeof api.onPlanDataChanged === 'function') {

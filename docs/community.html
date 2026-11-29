@@ -97,8 +97,8 @@
 
   <section class="card section" id="guestbook">
     <div class="feed-head">
-      <div><h2>匿名留言墙</h2><p class="note">不连账号、不上传、不留身份。骂完就跑，刺窝不记你名字。</p></div>
-      <span class="tag">只存本机 · 可导出分享</span>
+      <div><h2>匿名留言墙</h2><p class="note">不连账号、不留身份。留言匿名上传到刺窝，换台设备也看得见。</p></div>
+      <span class="tag">匿名互联 · 不连账号</span>
     </div>
     <div class="share-grid" style="grid-template-columns:1fr 1fr">
       <div>
@@ -114,6 +114,7 @@
         <div class="img-strip" id="pq-guestbook-imgs"></div>
         <div class="btn-row">
           <button type="button" class="btn btn-primary" id="pq-guestbook-send">投进刺窝</button>
+          <button type="button" class="btn btn-ghost" id="pq-guestbook-sync">刷新互联</button>
           <button type="button" class="btn btn-ghost" id="pq-guestbook-export">导出留言</button>
           <label class="btn btn-ghost" for="pq-guestbook-import">导入留言</label>
           <input type="file" id="pq-guestbook-import" accept=".json" hidden>
@@ -123,7 +124,7 @@
         <div class="pq-gb-wall" id="pq-guestbook-list"><div class="empty">还没人留言。第一个骂的，是你。</div></div>
       </div>
     </div>
-    <p class="note" style="margin-top:14px">讨论完全匿名，不连 GitHub、不显示用户名。想跟全世界说？导出留言文件发给朋友，或自己决定去哪发。</p>
+    <p class="note" style="margin-top:14px">讨论完全匿名：不连 GitHub、不显示用户名、不带设备信息。留言会匿名上传到刺窝，朋友和别的设备都能看到；图片会压缩后一起上传，最多 3 张。你依然可以导出留言文件自己留着。</p>
   </section>
 
   <section id="boards" class="card section">
@@ -209,6 +210,9 @@
   <div class="footer-bottom">Powered by 阿刺 © 2024-2026（简体中文）</div>
 </footer>
 
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="pq-cloud-config.js"></script>
+<script src="pq-cloud-guestbook.js"></script>
 <script src="pq-pet.js"></script>
 <script src="pq-guestbook.js"></script>
 <script src="pq-banter.js"></script>
