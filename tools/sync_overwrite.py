@@ -99,7 +99,8 @@ def patch_index(path, label):
         return True
     tags = ['aci-perk.js', 'contract-fine.js', 'onboarding.js', 'plan-overwrite.js', 'pq-pet.js',
             'pq-cloud-config.js', 'pq-cloud-guestbook.js', 'pq-guestbook.js',
-            'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-companion.js', 'pq-social.js']
+            'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-companion.js',
+            'pq-social.js', 'pq-3d-inline.js']
     anchor = '<script src="core/pq-core.js"></script>'
     insert = ('<script src="aci-perk.js"></script>\n  <script src="contract-fine.js"></script>\n'
               '  <script src="onboarding.js"></script>\n'
@@ -113,13 +114,15 @@ def patch_index(path, label):
               '  <script src="pq-memory.js"></script>\n'
               '  <script src="pq-emotion.js"></script>\n'
               '  <script src="pq-companion.js"></script>\n'
-              '  <script src="pq-social.js"></script>\n  ')
+              '  <script src="pq-social.js"></script>\n'
+              '  <script src="pq-3d-inline.js"></script>\n  ')
     ordered = (anchor in s and
                s.find('aci-perk.js') < s.find('contract-fine.js') < s.find('onboarding.js')
                < s.find('plan-overwrite.js') < s.find('pq-pet.js') < s.find('pq-cloud-config.js')
                < s.find('pq-cloud-guestbook.js') < s.find('pq-guestbook.js')
                < s.find('pq-banter.js') < s.find('pq-care.js') < s.find('pq-memory.js') < s.find('pq-emotion.js')
-               < s.find('pq-companion.js') < s.find('pq-social.js') < s.find('core/pq-core.js'))
+               < s.find('pq-companion.js') < s.find('pq-social.js') < s.find('pq-3d-inline.js')
+               < s.find('core/pq-core.js'))
     if CHECK:
         print(('  OK    ' if ordered else '  MISS  ') + label + ' (script order)')
         return ordered
@@ -145,8 +148,10 @@ def mirror_index(path, label):
             s = fh.read()
     except OSError:
         return True
-    has = 'aci-perk.js' in s and 'plan-overwrite.js' in s and 'pq-social.js' in s
-    good = has and s.find('aci-perk.js') < s.find('buddy.js') and s.find('pq-social.js') < s.find('app.js')
+    has = ('aci-perk.js' in s and 'plan-overwrite.js' in s and 'pq-social.js' in s
+           and 'pq-3d-inline.js' in s)
+    good = (has and s.find('aci-perk.js') < s.find('buddy.js')
+            and s.find('pq-social.js') < s.find('pq-3d-inline.js') < s.find('app.js'))
     if CHECK:
         print(('  OK    ' if good else '  MISS  ') + label + ' (aci-perk 前置)')
         return good
@@ -174,7 +179,7 @@ RENDER_DIRS = [
     os.path.join(EDRIVE, 'src', 'renderer'),
 ]
 RENDER_FILES = ['app.js', 'styles.css', 'buddy.js', 'api-bridge.js', 'buddy3d.js',
-                'aci-skin.js', 'aci-perk.js', 'contract-fine.js', 'onboarding.js', 'msg-center.js',
+                'pq-3d-inline.js', 'aci-skin.js', 'aci-perk.js', 'contract-fine.js', 'onboarding.js', 'msg-center.js',
                 'plan-overwrite.js', 'pq-pet.js', 'pq-cloud-config.js', 'pq-cloud-guestbook.js',
                 'pq-guestbook.js', 'pq-companion.js', 'pq-banter.js', 'pq-care.js',
                 'pq-memory.js', 'pq-emotion.js', 'pq-social.js', 'legion-chat.js',
@@ -229,6 +234,7 @@ EXTRA_FILES = [
     ('dev-tests/overwrite-punish-card.html', 'dev-tests/overwrite-punish-card.html'),
     ('tools/sync_overwrite.py', 'tools/sync_overwrite.py'),
     ('tools/repack_portable.py', 'tools/repack_portable.py'),
+    ('tools/build-pq-3d-inline.js', 'tools/build-pq-3d-inline.js'),
 ]
 
 
