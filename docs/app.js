@@ -6,22 +6,46 @@ const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES_URL = `https://github.com/${REPO}/releases`;
 const ISSUES_URL = `https://github.com/${REPO}/issues`;
 const SOURCE_URL = `https://github.com/${REPO}`;
+const REPO_URL_FOR_COMMUNITY = `${SOURCE_URL}/discussions`;
 const MAIL = 'zirc0656@agent.qq.com';
-/* 网页版地址：发布 Pages 后指向 /web/；本地预览可在控制台改 window.PQ_WEB_URL */
-const WEB_APP_URL = `https://supercalifragilisticexpialidociouer.github.io/PlanQuest/web/`;
+/* 网页版与下载站同域：网页版就在 web/ 下，打开即同源共享状态 */
+const WEB_APP_URL = location.protocol === 'file:' ? '../web/index.html' : 'web/index.html';
 
 const state = {
   version: '2.9.11',
+  channel: 'stable',
   releaseUrl: RELEASES_URL,
   assets: new Map(),
   online: false,
-  platform: 'web',
+  manifest: null,
+  releases: [],
+  archiveVersion: null,
+  selectedComponents: new Set(),
 };
 
 const app = document.getElementById('app');
 
 /* ---------------- 数据层：仓库 Release ---------------- */
+/* 离线也有一张能用的清单：所有数字来自 dist/version.json 的构建结果 */
+function fallbackManifest() {
+  const v = state.version;
+  return {
+    version: v, channel: 'stable', releasedAt: '2026-11-28',
+    notes: '安装助手全中文向导；GitHub API 资产源优先 + 主包/备份 ZIP 双源；支持 Pixeldrain / GoFile / MediaFire 链接解析（含 GoFile 密码）；ZIP 原样完整解压、快捷方式指向真实 exe 与软件图标；ZIP 无用户数据（初始状态）',
+    installer: { size: 168751402, sha256: '8534708fea978a90' },
+    assistant: { size: 2124763, sha256: '9ca9a2e002ad065f' },
+    portable: { size: 203648782, sha256: '2f918852059f4c86' },
+    portableBackup: { size: 203648782, sha256: '2f918852059f4c86' },
+    components: [
+      { id: 'ollama', name: 'Ollama 绿色版 + Qwen2.5 3B', size: 1618522644, official: 'https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-windows-amd64.zip', note: '本地 AI 推理，无独显 CPU 推理较慢（几十秒）' },
+      { id: 'melotts', name: 'MeloTTS 本地语音合成', size: null, official: 'https://github.com/myshell-ai/MeloTTS/archive/refs/heads/main.zip', note: '仅源码包，需自备 Python 3.10 环境，当前版本不支持一键运行' },
+    ],
+    policy: { defaultSelected: [] },
+  };
+}
+
 async function loadRelease() {
+  state.manifest = fallbackManifest();
   try {
     const res = await fetch(API_LATEST, { headers: { Accept: 'application/vnd.github+json' } });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -30,11 +54,21 @@ async function loadRelease() {
     state.releaseUrl = data.html_url || RELEASES_URL;
     state.assets = new Map((data.assets || []).map((a) => [a.name, a.browser_download_url]));
     state.online = true;
+    const mfUrl = assetUrl('version.json');
+    if (mfUrl) {
+      const mf = await fetch(mfUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (mf && mf.version && mf.notes) state.manifest = mf;
+    }
   } catch (err) {
-    /* 仓库接口不通时仍保留静态兜底，不让页面白屏 */
     state.online = false;
     console.warn('[PlanQuest] Release 接口不可用，使用内置版本信息：', err.message);
   }
+  try {
+    const list = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    state.releases = Array.isArray(list) ? list : [];
+  } catch (e) {}
 }
 
 function assetUrl(name) {
@@ -54,54 +88,51 @@ function hasAsset(name) {
   return state.online ? state.assets.has(name) : true;
 }
 
-/* ---------------- 平台定义 ---------------- */
-function platforms() {
-  const setupName = `PlanQuest-${state.version}-setup.exe`;
+/* ---------------- 版本通道 / 下载数据 ---------------- */
+function fmtSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (!n) return '待发布';
+  return n >= 1024 * 1024 * 1024
+    ? (n / 1024 / 1024 / 1024).toFixed(2) + ' GB'
+    : (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function assetOf(info, name) {
+  const exact = info.assets && info.assets.get(name);
+  if (exact) return exact;
+  return `${RELEASES_URL}/download/v${info.version}/${encodeURIComponent(name)}`;
+}
+
+function releaseInfo() {
+  const base = state.manifest || fallbackManifest();
+  let version = state.version;
+  let releasedAt = base.releasedAt || '';
+  let notes = base.notes || '';
+  let assets = state.assets || new Map();
+  if (state.channel === 'archive') {
+    const rel = state.releases.find((r) => String(r.tag_name || '').replace(/^v/, '') === state.archiveVersion) || state.releases[0];
+    if (rel) {
+      version = String(rel.tag_name || '').replace(/^v/, '') || version;
+      releasedAt = String(rel.published_at || '').slice(0, 10) || releasedAt;
+      notes = String(rel.body || '这版挺老的，阿刺当年还没这么毒。').slice(0, 800);
+      assets = new Map((rel.assets || []).map((a) => [a.name, a.browser_download_url]));
+    }
+  } else if (state.channel === 'beta') {
+    const rel = state.releases.find((r) => r.prerelease);
+    if (rel) {
+      version = String(rel.tag_name || '').replace(/^v/, '') || version;
+      releasedAt = String(rel.published_at || '').slice(0, 10) || releasedAt;
+      notes = String(rel.body || '测试版，阿刺可能不稳定，扎得更疼。').slice(0, 800);
+      assets = new Map((rel.assets || []).map((a) => [a.name, a.browser_download_url]));
+    } else {
+      notes = '阿刺还在憋大招，预览版暂时没放出来。等不及就用稳定版，被扎也别抱怨。';
+    }
+  }
   return {
-    web: {
-      tab: '网页版（免安装）',
-      title: '网页版客户端 / 网页版直连',
-      desc: '网页版，免安装，打开就干。阿刺在浏览器里照样记你黑账，别以为换个地方就能糊弄。支持 PWA 添加到桌面，假装是个 App。',
-      req: '现代浏览器（Chrome / Edge / Firefox），断网也能撑一会儿。',
-      buttons: [{ label: '打开网页版（阿刺在线盯梢）', url: WEB_APP_URL, primary: true, external: true }],
-      assets: [],
-    },
-    windows: {
-      tab: 'Windows',
-      title: `Windows 版客户端 / 最新版 v${state.version}`,
-      desc: '下载 Windows 版。阿刺深度驻留，删计划文件它真会生气。',
-      req: `Win10 / 11（x64 / ARM64），最新版 v${state.version}。`,
-      buttons: [
-        { label: '下载 Windows 版（别删文件）', name: 'PlanQuest-install-assistant.exe', primary: true },
-        { label: '离线安装包（内嵌整包）', name: setupName, primary: false },
-      ],
-      assets: ['PlanQuest-install-assistant.exe', setupName],
-    },
-    macos: {
-      tab: 'macOS',
-      title: 'macOS 版客户端',
-      desc: '下载 macOS 版。豪猪在 Mac 里照样扎你，别想用闭源系统逃避。',
-      req: 'macOS 11+。',
-      buttons: [{ label: '下载 macOS 版（dmg）', name: 'PlanQuest-macos.dmg', primary: true }],
-      assets: ['PlanQuest-macos.dmg'],
-    },
-    linux: {
-      tab: 'Linux',
-      title: 'Linux 版客户端',
-      desc: '下载 Linux 版。极客标配，阿刺用命令行冷眼看你摆烂。',
-      req: 'x86_64。',
-      buttons: [{ label: '下载 Linux 版（AppImage）', name: 'PlanQuest-linux-x86_64.AppImage', primary: true }],
-      assets: ['PlanQuest-linux-x86_64.AppImage'],
-    },
-    android: {
-      tab: 'Android（安卓）',
-      title: 'Android 版客户端',
-      desc: '安卓版，手机端自律。锁屏也没用，阿刺知道你划走了。官方不负责你手机发烫，越老机器越卡正好治拖延。',
-      req: 'Android 8+。没上架商店（豪猪不伺候审核），APK 直装，提示风险那是阿刺在扎你，放心装（我们没毒，真的）。',
-      buttons: [{ label: '下载 APK（阿刺扎手警告）', name: 'PlanQuest.apk', primary: true }],
-      assets: ['PlanQuest.apk'],
-      qr: true,
-    },
+    version, releasedAt, channel: state.channel, notes, assets,
+    installer: base.installer || {}, assistant: base.assistant || {},
+    portable: base.portable || {}, portableBackup: base.portableBackup || {},
+    components: base.components || [], policy: base.policy || { defaultSelected: [] },
   };
 }
 
@@ -130,7 +161,7 @@ function homeView() {
     <h1>别找鼓励机器了，<br>这儿只有阿刺。</h1>
     <p class="lead">PlanQuest 不是又一个待办清单。它是一个会跟你较劲、会骂你、偶尔还会替你背锅的自律搭子。</p>
     <div class="hero-actions btn-row">
-      <a class="btn btn-primary" href="#/download">下载，挑一只 →</a>
+      <a class="btn btn-primary" href="#/download">下载，领你的战友 →</a>
       <a class="btn btn-ghost" href="#/guide">先看驯刺手册</a>
     </div>
   </section>
@@ -143,72 +174,183 @@ function homeView() {
     <p>它们的脾气完全不同。选定之后不能换——所以挑的时候，想清楚你想要个什么样的搭子。</p>
     <h3 style="margin-top:26px">它怎么管你？很简单。</h3>
     <p>你写下计划，它盯着你执行。你完成，它心情好一点；你糊弄，它记你一笔。连续打卡会积累连击，阿刺对你的态度会慢慢变好。计划写崩了、文件被误删了？它可能替你扛一次扣分——也可能冷眼看着你自食其果。这套东西不讲道理，但它会让你真的动起来。</p>
-    <p><strong>免费、开源、不用注册。</strong>全平台打通（网页 / Win / Mac / Linux / 安卓），.pqplan 文件在哪，阿刺跟到哪。下载，挑一只，然后开始（别指望它哄你）。</p>
+    <p><strong>免费、开源、不用注册。</strong>全平台打通（网页 / Win / 安卓），.pqplan 文件在哪，阿刺跟到哪。下载，认领你的战友，然后开始服役（别指望它哄你）。</p>
+  </section>
+  <section class="card section" id="community-entry">
+    <h2>去刺窝（吐槽 / 求援）</h2>
+    <p>阿刺的窝建在 GitHub，不用注册新账号，拿你常用的 GitHub 号就能骂（发帖）。分类名我们偷偷汉化了，但窝的地址没变，老刺友直接进，新刺友别迷路。</p>
+    <div class="btn-row">
+      <a class="btn btn-primary" href="community.html">去刺窝告状</a>
+      <a class="btn btn-ghost" href="community.html#boards">进窝看攻略</a>
+    </div>
   </section>`;
 }
 
 function downloadView() {
-  const P = platforms();
-  const key = P[state.platform] ? state.platform : 'web';
-  const item = P[key];
-  const buttons = item.buttons.map((b) => {
-    let url, extra = '';
-    if (b.name) {
-      const exists = hasAsset(b.name);
-      url = exists ? downloadTarget(b.name) : state.releaseUrl;
-      extra = exists ? '' : ' <span class="tag">仓库暂无该平台构建 · 先去 Releases 看看</span>';
-    } else {
-      url = b.url;
-      extra = b.external ? ' <span class="tag">↗ 外链</span>' : '';
-    }
-    return `<a class="btn ${b.primary ? 'btn-primary' : 'btn-ghost'}" href="${url}" ${b.external ? 'target="_blank" rel="noopener"' : ''}>${b.label}${extra}</a>`;
-  }).join('');
-
-  const tabs = Object.entries(P).map(([id, v]) =>
-    `<button type="button" data-platform="${id}" class="${id === key ? 'active' : ''}" aria-pressed="${id === key}">${v.tab}</button>`).join('');
-
-  const status = state.online
-    ? `<span class="status">● 已连接仓库 Release · v${state.version}</span>`
-    : `<span class="status off">● 仓库接口暂不可达 · 显示内置版本 v${state.version}</span>`;
-
-  const qr = item.qr ? `
-    <div>
-      <img class="qr" alt="扫码下载（扫完别跑）" src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(item.buttons[0].name ? downloadTarget(item.buttons[0].name) : WEB_APP_URL)}">
-      <div class="qr-wrap">扫码下载（扫完别跑）</div>
-    </div>` : '';
-
   return `
   <section class="hero" style="padding-bottom:12px">
-    <span class="eyebrow">下载</span>
-    <h1>挑个平台，开始挨扎</h1>
-    <p class="lead">安装器从仓库 Release 直接下载。没有中间商，也没有温柔的拥抱。</p>
+    <span class="eyebrow">下载中心</span>
+    <h1>选一个姿势，让阿刺扎你</h1>
+    <p class="lead">版本可以换，皮肤选了就别反悔。别指望它聪明到识别你的系统——自己挑。</p>
   </section>
-  <div class="platform-tabs" role="tablist" aria-label="平台切换">${tabs}</div>
-  <section class="card download-card">
-    <div>
-      <h2 id="platform-title">${item.title}</h2>
-      <p class="lead">${item.desc}</p>
-      <div class="btn-row">${buttons}</div>
-      <p class="note">要求：${item.req}</p>
+  <div id="pq-download-root"></div>`;
+}
+
+function downloadRootHtml() {
+  const info = releaseInfo();
+  const channels = [
+    ['stable', '稳定版（Stable）'],
+    ['beta', '预览版（Beta）'],
+    ['archive', '历史版本（Archive）'],
+  ].map(([id, label]) => `<button type="button" data-channel="${id}" class="${state.channel === id ? 'active' : ''}" aria-pressed="${state.channel === id}">${state.channel === id ? '✓ ' : ''}${label}</button>`).join('');
+
+  const channelNote = state.channel === 'beta'
+    ? '阿刺可能不稳定，扎得更疼。'
+    : state.channel === 'archive' ? '老版本，怀旧可以，出问题别找阿刺哭。' : '默认就是它，稳。';
+
+  const archiveList = state.channel === 'archive' && state.releases.length
+    ? `<div class="archive-list">${state.releases.slice(0, 12).map((r) => {
+      const v = String(r.tag_name || '').replace(/^v/, '');
+      return `<button type="button" data-archive-version="${v}" class="${v === info.version ? 'active' : ''}">v${v}</button>`;
+    }).join('')}</div>` : '';
+
+  const setupName = `PlanQuest-${info.version}-setup.exe`;
+  const status = state.online
+    ? `<span class="status">● 已连上仓库，阿刺自己会盯更新</span>`
+    : `<span class="status off">● 仓库暂时没连上，先显示本地记住的版本</span>`;
+
+  const components = (info.components || []).map((c) => `
+    <label class="component-row">
+      <input type="checkbox" data-component="${c.id}">
+      <span><strong>${c.name}</strong> <em>${fmtSize(c.size)}</em><br><small>${c.note || ''}</small></span>
+    </label>`).join('');
+
+  const hashes = [
+    ['安装助手', (info.assistant || {}).sha256],
+    ['安装包', (info.installer || {}).sha256],
+    ['便携版', (info.portable || {}).sha256],
+  ].filter((x) => x[1]).map(([label, sha]) => `<div class="hash-row"><b>${label}</b><code>${sha}</code></div>`).join('');
+
+  const apkUrl = assetOf(info, 'PlanQuest.apk');
+
+  return `
+  <div class="channel-tabs" role="tablist" aria-label="版本通道">${channels}</div>
+  <p class="channel-note">${channelNote}</p>
+  ${archiveList}
+  <section class="card version-card">
+    <div class="version-head">
+      <div><h2>PlanQuest v${info.version}（${state.channel === 'stable' ? '稳定版' : state.channel === 'beta' ? '预览版' : '历史版本'}）</h2>
+      <p class="note">发布日期：${info.releasedAt || '未记录'}</p></div>
+      ${status}
     </div>
-    <div>
-      <div class="release-meta">
-        <dl>
-          <dt>版本</dt><dd>v${state.version}</dd>
-          <dt>后端</dt><dd>GitHub Releases</dd>
-          <dt>许可</dt><dd>免费 / 开源 / 免注册</dd>
-        </dl>
-        ${status}
+    <div class="notes-box"><b>更新内容</b><ul>${String(info.notes || '').split(/[；;]/).map((x) => `<li>${x.trim()}</li>`).join('')}</ul></div>
+  </section>
+
+  <div class="download-title-row">
+    <h2 class="download-title">下载选项</h2>
+    <button type="button" class="btn btn-ghost" id="pq-components-download">下载所选组件</button>
+  </div>
+  <div class="download-cards">
+    <div class="download-option">
+      <span class="pill">新手推荐</span><h3>下载安装助手</h3>
+      <p>PlanQuest-install-assistant.exe · ${fmtSize((info.assistant || {}).size)}</p>
+      <p class="note">全中文向导，自动下载主程序，无需管理员权限。</p>
+      <a class="btn btn-primary" href="${assetOf(info, 'PlanQuest-install-assistant.exe')}">下载</a>
+    </div>
+    <div class="download-option">
+      <span class="pill">离线部署</span><h3>下载安装包</h3>
+      <p>${setupName} · ${fmtSize((info.installer || {}).size)}</p>
+      <p class="note">解包即用，适合离线安装或重复部署。</p>
+      <a class="btn btn-ghost" href="${assetOf(info, setupName)}">下载</a>
+    </div>
+    <div class="download-option">
+      <span class="pill">绿色携带</span><h3>下载便携版</h3>
+      <p>PlanQuest-win64-portable.zip · ${fmtSize((info.portable || {}).size)}</p>
+      <p class="note">解压即用，数据存 %APPDATA%，换目录自动沿用。</p>
+      <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-win64-portable.zip')}">下载</a>
+      <a class="mirror" href="${assetOf(info, 'PlanQuest-win64-portable-backup.zip')}">便携版备用镜像（双源冗余，SHA256 一致）</a>
+    </div>
+  </div>
+
+  <details class="components-box">
+    <summary>可选组件（勾选后一并下载，默认一个都不选）</summary>
+    ${components || '<p class="note">这个版本没有可选组件。</p>'}
+    <p class="note" id="pq-components-msg"></p>
+  </details>
+
+  <section class="card compare-card">
+    <h2>选哪个？别纠结太久</h2>
+    <table class="compare-table">
+      <thead><tr><th>特性</th><th>安装助手</th><th>安装包</th><th>便携版</th></tr></thead>
+      <tbody>
+        <tr><td>适合人群</td><td>新手 / 怕麻烦</td><td>批量部署 / 离线</td><td>U 盘携带 / 绿色党</td></tr>
+        <tr><td>是否需要管理员</td><td>❌ 不需要</td><td>❌ 不需要</td><td>❌ 不需要</td></tr>
+        <tr><td>下载大小</td><td>${fmtSize((info.assistant || {}).size)}</td><td>${fmtSize((info.installer || {}).size)}</td><td>${fmtSize((info.portable || {}).size)}</td></tr>
+        <tr><td>是否写注册表</td><td>❌</td><td>❌</td><td>❌</td></tr>
+        <tr><td>数据目录</td><td>%APPDATA%</td><td>%APPDATA%</td><td>%APPDATA%（换目录沿用）</td></tr>
+        <tr><td>自动更新</td><td>通过安装助手</td><td>手动</td><td>手动</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card mobile-card">
+    <div><h2>手机党别走错</h2>
+      <p class="note">安卓 APK 直装，提示风险那是阿刺在扎你。不想装？直接开网页版，同一只阿刺盯着你。</p>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="${apkUrl}">下载 APK</a>
+        <a class="btn btn-ghost" href="${WEB_APP_URL}" target="_blank" rel="noopener">打开网页版（免安装）</a>
       </div>
-      ${qr}
     </div>
+    <img class="qr" alt="扫码打开网页版" src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(new URL(WEB_APP_URL, location.href).href)}">
   </section>
+
+  <section class="card hash-card">
+    <h2>文件校验</h2>
+    <p class="note">下载完怀疑文件坏了？先比对下面的 SHA256，别让阿刺替你背锅。</p>
+    ${hashes || '<p class="note">这个版本还没留下校验值。</p>'}
+  </section>
+
   <div class="helper-links">
-    <a href="${RELEASES_URL}" target="_blank" rel="noopener">历史版本</a> /
-    <a href="${RELEASES_URL}" target="_blank" rel="noopener">更新日志</a> /
-    <a href="${RELEASES_URL}/download/v${state.version}/assistant-sources.txt" target="_blank" rel="noopener">双源镜像</a>
-    &nbsp;|&nbsp; <a href="#/guide#faq">阿刺不理我怎么办？（安装 / 使用坑）</a>
-  </div>`;
+    <a href="${REPO_URL_FOR_COMMUNITY}" target="_blank" rel="noopener">去刺窝告状（吐槽 / 求援）</a>
+    <a href="community.html">进窝看攻略</a>
+    <a href="${RELEASES_URL}" target="_blank" rel="noopener">全部历史版本</a>
+    <a href="#/guide#faq">阿刺不理我怎么办？</a>
+  </div>
+  <div class="download-msg" id="pq-download-msg"></div>`;
+}
+
+function renderDownload() {
+  const root = document.getElementById('pq-download-root');
+  if (!root) return;
+  root.innerHTML = downloadRootHtml();
+  root.querySelectorAll('[data-channel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.channel = btn.dataset.channel;
+      renderDownload();
+    });
+  });
+  root.querySelectorAll('[data-archive-version]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.archiveVersion = btn.dataset.archiveVersion;
+      renderDownload();
+    });
+  });
+  root.querySelectorAll('[data-component]').forEach((box) => {
+    box.checked = state.selectedComponents.has(box.dataset.component);
+    box.addEventListener('change', () => {
+      if (box.checked) state.selectedComponents.add(box.dataset.component);
+      else state.selectedComponents.delete(box.dataset.component);
+    });
+  });
+  const compBtn = root.querySelector('#pq-components-download');
+  if (compBtn) compBtn.addEventListener('click', () => {
+    const info = releaseInfo();
+    const chosen = (info.components || []).filter((c) => state.selectedComponents.has(c.id));
+    const msg = root.querySelector('#pq-components-msg');
+    if (!chosen.length) { msg.textContent = '一个都没勾，阿刺冷笑：那你点它干嘛？'; return; }
+    chosen.forEach((c) => window.open(c.official || c.url || '#', '_blank', 'noopener'));
+    msg.textContent = '选中的组件官网页面已打开，下载前记得看说明。';
+  });
 }
 
 function guideView() {
@@ -243,8 +385,9 @@ function guideView() {
     <details><summary>Q：皮肤选错了能换吗？</summary><p>A：不能。重装也没用。数据在本地，删了重来才会重置，你舍得断连击吗？</p></details>
     <details><summary>Q：阿刺为什么不理我？</summary><p>A：看它心情。有的天生冷淡（比如豪猪），有的要养熟。多打卡，少摆烂，别问废话。</p></details>
     <details><summary>Q：.pqplan 文件能同步吗？网页版和安卓能打通吗？</summary><p>A：能。文件就是普通本地文件，网盘 / U 盘 / 手机全平台认账。阿刺跟文件走，你换设备它照样记你黑账。</p></details>
-    <details><summary>Q：网页版能离线吗？安卓为啥没上架商店？</summary><p>A：网页版支持 PWA，断网能撑一会儿；安卓没上架（豪猪不伺候审核），APK 直装，提示风险是阿刺在扎你，真没毒。</p></details>
-    <details><summary>Q：支持哪些系统？收费吗？</summary><p>A：网页版（现代浏览器）、Win10+、macOS 11+、Linux x86_64、Android 8+。免费、开源、不注册。</p></details>
+    <details><summary>Q：网页版能离线吗？安卓为啥没上架商店？</summary><p>A：网页版支持 PWA，断网能撑一会儿；安卓没上架，APK 直装，提示风险是阿刺在扎你，真没毒。</p></details>
+    <details><summary>Q：刺窝分类名咋是中文？能改不？</summary><p>A：我们顺手给你汉化了，看着不费劲。你非想改？那是你 GitHub 仓库的事，阿刺不管（建议别折腾，用着顺手就行）。</p></details>
+    <details><summary>Q：支持哪些系统？收费吗？</summary><p>A：网页版（现代浏览器）、Windows、安卓。免费、开源、不注册。</p></details>
   </section>`;
 }
 
@@ -275,14 +418,7 @@ function route() {
   app.innerHTML = ({ home: homeView, download: downloadView, guide: guideView, about: aboutView })[page]();
   document.title = `PlanQuest · ${{ home: '带刺、记仇、偶尔背锅', download: '下载', guide: '驯刺手册', about: '关于' }[page]}`;
 
-  if (page === 'download') {
-    app.querySelectorAll('[data-platform]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.platform = btn.dataset.platform;
-        route();
-      });
-    });
-  }
+  if (page === 'download') renderDownload();
   if (raw.startsWith('community')) { location.href = 'community.html'; return; }
   if (anchor) {
     requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' }));
