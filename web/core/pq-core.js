@@ -10,6 +10,7 @@
 function PO() { return (typeof window !== 'undefined' && window.PQPlanOverwrite) || null; }
 /* 五套皮肤利弊 + 顶罪核心（页面须在 pq-core.js 之前加载 aci-perk.js） */
 function PK() { return (typeof window !== 'undefined' && window.PQPerk) || null; }
+function PC() { return (typeof window !== 'undefined' && window.PQCompanion) || null; }
 /* 契约罚金核心（与桌面 src/contract-fine.js 同源，页面须在 pq-core.js 之前加载 contract-fine.js）。
    模块缺失时用等价兜底，避免旧页面漏算当日罚金。 */
 function CF() { return (typeof window !== 'undefined' && window.PQContractFine) || null; }
@@ -137,6 +138,8 @@ function defaultData() {
     overwrite: (PO() ? PO().defaultState() : { v: 1, count: 0, lastAt: 0, lockUntil: 0, deserter: false, tags: [], vault: [], pendingBoot: null }),
     /* 顶罪账本：周 3 / 月 10，网页端没有 aci 对象，能量与好感记在这里 */
     sin: (PK() ? PK().defaultSin() : { v: 1, week: '', month: '', weekUsed: 0, monthUsed: 0, total: 0, energy: 100, favor: 0 }),
+    /* 战友调度：本命 / 访客 / 派遣 / 纪念馆，随云同步一起走 */
+    companion: (PC() ? PC().defaultState() : { active: null, visitor: null, deployment: null, museum: [], pendingGift: null }),
   };
 }
 
@@ -160,6 +163,7 @@ function normalize(d) {
   out.discipline.flags = Array.isArray(out.discipline.flags) ? out.discipline.flags : [];
   out.overwrite = PO() ? PO().normalizeState(d?.overwrite) : (out.overwrite || { v: 1, count: 0, lastAt: 0, lockUntil: 0, deserter: false, tags: [], vault: [], pendingBoot: null });
   out.sin = PK() ? PK().normalizeSin(d?.sin) : (out.sin || { v: 1, week: '', month: '', weekUsed: 0, monthUsed: 0, total: 0, energy: 100, favor: 0 });
+  out.companion = PC() ? PC().normalize(d?.companion) : (out.companion || base.companion);
   return out;
 }
 
@@ -1780,6 +1784,38 @@ function discThaw() {
   saveNow();
   return { ok: true, state: disciplineState() };
 }
+
+/* ---------------- 战友调度（外派 / 访客 / 斗嘴）：直接改内存 data，随云同步 ---------------- */
+window.PQCoreCompanion = {
+  state: function () { return JSON.parse(JSON.stringify(data.companion || (PC() ? PC().defaultState() : {}))); },
+  op: function (operation, payload) {
+    var C = PC();
+    if (!C) return { ok: false, message: '调度模块没加载' };
+    var p = payload || {};
+    data.companion = C.normalize(data.companion);
+    var r;
+    switch (operation) {
+      case 'activate': r = C.activate(data.companion, p.companion, p); break;
+      case 'retire': r = C.retire(data.companion, p.reason); break;
+      case 'deploy': r = C.deploy(data.companion, p); break;
+      case 'status': return C.deploymentStatus(data.companion, Date.now());
+      case 'finishDeploy': r = C.finishDeploy(data.companion, p.report); break;
+      case 'handover': r = C.handover(data.companion, p.to); break;
+      case 'receiveVisitor': r = C.receiveVisitor(data.companion, p.visitor, p); break;
+      case 'visitorStatus': return C.visitorStatus(data.companion, Date.now());
+      case 'finishVisit': r = C.finishVisit(data.companion, p.report); break;
+      case 'banter': return C.banterV2 ? C.banterV2(data.companion, p) : C.banter(data.companion);
+      case 'banterState': return (data.companion && data.companion.banterState) || null;
+      case 'vacancy': return C.vacancyLine ? C.vacancyLine(data.companion) : null;
+      case 'replacePreview': return C.replacePreview ? C.replacePreview(data.companion, p.incoming) : null;
+      case 'receiveGift': r = C.receiveGift(data.companion, p.gift); break;
+      case 'resolveGift': r = C.resolveGift(data.companion, p.choice); break;
+      default: return { ok: false, message: '未知调度操作：' + operation };
+    }
+    if (r && r.state) { data.companion = r.state; saveNow(); emitState(); }
+    return r;
+  },
+};
 
 /* ---------------- 初始化 ---------------- */
 loadData();

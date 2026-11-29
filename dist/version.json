@@ -2,8 +2,8 @@
   "schema": 1,
   "version": "2.9.11",
   "channel": "stable",
-  "releasedAt": "2026-11-28",
-  "notes": "安装助手全中文向导；GitHub API 资产源优先 + 主包/备份 ZIP 双源；支持 Pixeldrain / GoFile / MediaFire 链接解析（含 GoFile 密码）；ZIP 原样完整解压、快捷方式指向真实 exe 与软件图标；ZIP 无用户数据（初始状态）",
+  "releasedAt": "2026-11-29",
+  "notes": "刺窝匿名留言墙（不连账号、只存本机）+ 小红书式计划展示 + 分享卡片；阿刺双格式导出（.pqpet 数据 / .html 互动快照）+ 送礼；照料按皮肤分植物浇水 / 动物充能（水分·能量三档 + 心情联动）；三维加权情绪评分决定骂人强度；本命唯一·导入即覆盖（荣誉退役+遗言）；外派出差/驻军 + 双阿刺性格斗嘴（防重复/精选集/战报）；接受 PK 挑战需持有挑战券；安装助手全中文 + ZIP 初始无用户数据",
   "base": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11",
   "installer": {
     "admin": false,
@@ -26,14 +26,14 @@
   "portable": {
     "file": "PlanQuest-win64-portable.zip",
     "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11/PlanQuest-win64-portable.zip",
-    "size": 203648782,
-    "sha256": "2f918852059f4c868aeb7ef303e5baf8a367c3f617d3427bfcac79680538b9b5"
+    "size": 203700435,
+    "sha256": "79aa719b9bcbaab0a14166e71e7378a7d7117830fe0db920839be01bf08112b0"
   },
   "portableBackup": {
     "file": "releases/PlanQuest-win64-portable-backup.zip",
     "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11/PlanQuest-win64-portable-backup.zip",
-    "size": 203648782,
-    "sha256": "2f918852059f4c868aeb7ef303e5baf8a367c3f617d3427bfcac79680538b9b5"
+    "size": 203700435,
+    "sha256": "79aa719b9bcbaab0a14166e71e7378a7d7117830fe0db920839be01bf08112b0"
   },
   "data": {
     "path": "%APPDATA%\\PlanQuest\\data.json",

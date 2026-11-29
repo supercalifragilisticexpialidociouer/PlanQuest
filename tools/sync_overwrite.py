@@ -97,14 +97,25 @@ def patch_index(path, label):
             print('  MISS  ' + label + ' (文件不存在)')
             return False
         return True
-    tags = ['aci-perk.js', 'contract-fine.js', 'onboarding.js', 'plan-overwrite.js']
+    tags = ['aci-perk.js', 'contract-fine.js', 'onboarding.js', 'plan-overwrite.js', 'pq-pet.js',
+            'pq-guestbook.js', 'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-companion.js', 'pq-social.js']
     anchor = '<script src="core/pq-core.js"></script>'
     insert = ('<script src="aci-perk.js"></script>\n  <script src="contract-fine.js"></script>\n'
               '  <script src="onboarding.js"></script>\n'
-              '  <script src="plan-overwrite.js"></script>\n  ')
+              '  <script src="plan-overwrite.js"></script>\n'
+              '  <script src="pq-pet.js"></script>\n'
+              '  <script src="pq-guestbook.js"></script>\n'
+              '  <script src="pq-banter.js"></script>\n'
+              '  <script src="pq-care.js"></script>\n'
+              '  <script src="pq-memory.js"></script>\n'
+              '  <script src="pq-emotion.js"></script>\n'
+              '  <script src="pq-companion.js"></script>\n'
+              '  <script src="pq-social.js"></script>\n  ')
     ordered = (anchor in s and
                s.find('aci-perk.js') < s.find('contract-fine.js') < s.find('onboarding.js')
-               < s.find('plan-overwrite.js') < s.find('core/pq-core.js'))
+               < s.find('plan-overwrite.js') < s.find('pq-pet.js') < s.find('pq-guestbook.js')
+               < s.find('pq-banter.js') < s.find('pq-care.js') < s.find('pq-memory.js') < s.find('pq-emotion.js')
+               < s.find('pq-companion.js') < s.find('pq-social.js') < s.find('core/pq-core.js'))
     if CHECK:
         print(('  OK    ' if ordered else '  MISS  ') + label + ' (script order)')
         return ordered
@@ -130,8 +141,8 @@ def mirror_index(path, label):
             s = fh.read()
     except OSError:
         return True
-    has = 'aci-perk.js' in s and 'plan-overwrite.js' in s
-    good = has and s.find('aci-perk.js') < s.find('buddy.js') and s.find('aci-perk.js') < s.find('app.js')
+    has = 'aci-perk.js' in s and 'plan-overwrite.js' in s and 'pq-social.js' in s
+    good = has and s.find('aci-perk.js') < s.find('buddy.js') and s.find('pq-social.js') < s.find('app.js')
     if CHECK:
         print(('  OK    ' if good else '  MISS  ') + label + ' (aci-perk 前置)')
         return good
@@ -160,7 +171,9 @@ RENDER_DIRS = [
 ]
 RENDER_FILES = ['app.js', 'styles.css', 'buddy.js', 'api-bridge.js', 'buddy3d.js',
                 'aci-skin.js', 'aci-perk.js', 'contract-fine.js', 'onboarding.js', 'msg-center.js',
-                'plan-overwrite.js', 'ala-llm.js', 'ala-act.js', 'index.html']
+                'plan-overwrite.js', 'pq-pet.js', 'pq-guestbook.js', 'pq-companion.js',
+                'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-social.js',
+                'ala-llm.js', 'ala-act.js', 'index.html']
 
 MAIN_DIRS = [
     p('dist', 'PlanQuest-win64', 'resources', 'app', 'src'),
@@ -170,7 +183,7 @@ MAIN_DIRS = [
     os.path.join(EDRIVE, 'src'),
 ]
 MAIN_FILES = ['main.js', 'preload.js', 'aci-core.js', 'aci-skin.js', 'aci-perk.js',
-              'contract-fine.js', 'plan-overwrite.js', 'plan-guard.js',
+              'contract-fine.js', 'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
               'version-hash.js', 'ala-llm.js']
 
 CORE_DIRS = [
@@ -189,6 +202,13 @@ CORE_DIRS = [
     os.path.join(EDRIVE, 'dist', 'PlanQuest-win64', 'resources', 'app', 'src', 'renderer', 'core'),
     os.path.join(EDRIVE, 'web', 'core'),
 ]
+
+# 下载站 / 刺窝（同源网页版入口）：工作区 → 桌面副本 → E 盘
+DOCS_DIRS = [p('docs'), os.path.join(DESKTOP, 'docs'), os.path.join(EDRIVE, 'docs')]
+DOCS_FILES = ['index.html', 'community.html', 'app.js', 'styles.css', 'icon.svg',
+              'manifest.webmanifest', 'sw.js', 'pq-pet.js', 'pq-guestbook.js',
+              'pq-companion.js', 'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-social.js',
+              'pq-plans.js', 'community.js']
 
 EXTRA_FILES = [
     ('dev-tests/test-plan-overwrite.js', 'dev-tests/test-plan-overwrite.js'),
@@ -259,6 +279,13 @@ def main():
     for src_rel, dst_rel in EXTRA_FILES:
         all_ok &= copy(p(*src_rel.split('/')), os.path.join(DESKTOP, *dst_rel.split('/')),
                        'DESKTOP/' + dst_rel)
+
+    print('=== 4a. 下载站 / 刺窝 → 桌面 + E 盘 ===')
+    src_docs = p('docs')
+    for d in DOCS_DIRS[1:]:
+        rel = label_of(d)
+        for f in DOCS_FILES:
+            all_ok &= copy(os.path.join(src_docs, f), os.path.join(d, f), rel + '/' + f)
 
     print('=== 4b. 安装助手 / 更新清单 / 说明 → 桌面 + E 盘 ===')
     for target_root, tag in [(DESKTOP, 'DESKTOP'), (EDRIVE, 'E')]:

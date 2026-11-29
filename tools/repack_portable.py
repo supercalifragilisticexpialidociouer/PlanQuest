@@ -67,8 +67,13 @@ def main():
     vj = os.path.join(DIST, 'version.json')
     with open(vj, encoding='utf-8') as f:
         v = json.load(f)
-    v['releasedAt'] = '2026-11-25'
-    v['notes'] = '安装助手全中文向导 + ZIP 原样完整解压 + 快捷方式指向真实 exe 并使用软件图标；新手引导浅色主题按钮修复；ZIP 无用户数据（初始状态）；阿刺五套皮肤心情/顶罪；.pqplan 覆盖审讯与阶梯扣刺'
+    v['releasedAt'] = '2026-11-29'
+    v['notes'] = ('刺窝匿名留言墙（不连账号、只存本机）+ 小红书式计划展示 + 分享卡片；'
+                  '阿刺双格式导出（.pqpet 数据 / .html 互动快照）+ 送礼；'
+                  '照料按皮肤分植物浇水 / 动物充能（水分·能量三档 + 心情联动）；'
+                  '三维加权情绪评分决定骂人强度；本命唯一·导入即覆盖（荣誉退役+遗言）；'
+                  '外派出差/驻军 + 双阿刺性格斗嘴（防重复/精选集/战报）；'
+                  '接受 PK 挑战需持有挑战券；安装助手全中文 + ZIP 初始无用户数据')
     v['portable']['size'] = size
     v['portable']['sha256'] = sha
     with open(vj, 'w', encoding='utf-8') as f:

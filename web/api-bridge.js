@@ -609,6 +609,39 @@ window.api = (() => {
     updateInstall: async () => ({ ok: false, message: DESKTOP_ONLY }),
     updateComponents: async () => ({ ok: false, message: DESKTOP_ONLY }),
     /* 阿刺养成/PK 只在桌面版有（数据落本地 data.json），网页/安卓优雅降级 */
+    /* 战友调度（外派 / 访客 / 斗嘴）：纯本地状态机，三端都可用（不连账号、不依赖桌面） */
+    companionState: async () => {
+      if (window.PQCoreCompanion && typeof window.PQCoreCompanion.state === 'function') return window.PQCoreCompanion.state();
+      try { return JSON.parse(localStorage.getItem('pq-companion-v1') || 'null') || (window.PQCompanion ? window.PQCompanion.defaultState() : {}); }
+      catch (e) { return window.PQCompanion ? window.PQCompanion.defaultState() : {}; }
+    },
+    companionOp: async (op, payload) => {
+      if (window.PQCoreCompanion && typeof window.PQCoreCompanion.op === 'function') return window.PQCoreCompanion.op(op, payload);
+      const C = window.PQCompanion;
+      if (!C) return { ok: false, message: '调度模块没加载' };
+      const p = payload || {};
+      let st;
+      try { st = C.normalize(JSON.parse(localStorage.getItem('pq-companion-v1') || 'null')); }
+      catch (e) { st = C.defaultState(); }
+      let r;
+      switch (op) {
+        case 'activate': r = C.activate(st, p.companion, p); break;
+        case 'retire': r = C.retire(st, p.reason); break;
+        case 'deploy': r = C.deploy(st, p); break;
+        case 'status': return C.deploymentStatus(st, Date.now());
+        case 'finishDeploy': r = C.finishDeploy(st, p.report); break;
+        case 'handover': r = C.handover(st, p.to); break;
+        case 'receiveVisitor': r = C.receiveVisitor(st, p.visitor, p); break;
+        case 'visitorStatus': return C.visitorStatus(st, Date.now());
+        case 'finishVisit': r = C.finishVisit(st, p.report); break;
+        case 'banter': return C.banter(st);
+        case 'receiveGift': r = C.receiveGift(st, p.gift); break;
+        case 'resolveGift': r = C.resolveGift(st, p.choice); break;
+        default: return { ok: false, message: '未知调度操作：' + op };
+      }
+      if (r && r.state) { try { localStorage.setItem('pq-companion-v1', JSON.stringify(r.state)); } catch (e) {} }
+      return r;
+    },
     aciState: async () => ({ ok: false, message: DESKTOP_ONLY }),
     aciAction: async () => ({ ok: false, message: DESKTOP_ONLY }),
     aciRoomSay: async () => ({ ok: false, message: DESKTOP_ONLY }),

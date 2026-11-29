@@ -7664,9 +7664,20 @@ async function acceptPkFromLink(raw) {
   const ageDays = link.t ? (Date.now() - Number(link.t)) / 86400000 : 0;
   if (ageDays > (Number(link.days) || 3)) return toast('这张挑战券已过期', '', true);
   if (!api || typeof api.aciAction !== 'function') return toast('PK 需桌面版', '', true);
+  /* 应战前置：自己得有挑战券（核心层也会再校验一次，这里只提早提示） */
+  let myTickets = null;
+  try {
+    const av = await api.aciState();
+    if (av && av.ok && av.aci) myTickets = Number(av.aci.tickets || 0);
+  } catch (_) {}
+  if (myTickets != null && myTickets < 1) {
+    try { if (window.PQBuddy && window.PQBuddy.say) window.PQBuddy.say('没券还想应战？先去换一张，阿刺不打白工。'); } catch (_) {}
+    return toast('没有挑战券', '积分商城换一张，或做满 5 条计划', true);
+  }
+  const ticketHint = myTickets != null ? `你现有 ${myTickets} 张挑战券，应战消耗 1 张。` : '应战消耗 1 张挑战券。';
   const yes = await confirmDialog(
     '是否应战？',
-    `${link.name || '对手'} 发来 PK 挑战：对方战力 ${Number(link.rate) || 0}，有效期 ${Number(link.days) || 3} 天。应战消耗 1 张挑战券。`
+    `${link.name || '对手'} 发来 PK 挑战：对方战力 ${Number(link.rate) || 0}，有效期 ${Number(link.days) || 3} 天。${ticketHint}`
   );
   if (!yes) return;
   const r = await api.aciAction('acceptPkInvite', {
