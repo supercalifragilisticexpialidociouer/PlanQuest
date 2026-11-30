@@ -144,6 +144,12 @@ window.api = (() => {
 
   const refresh = () => { try { emitState(); } catch (e) {} };
 
+  /* 堡垒模式数据存取（本体在 pq-fortress.js 全局 PQFortress，脚本先于本文件加载） */
+  function fortressData() {
+    if (!data.fortress || typeof data.fortress !== 'object') data.fortress = {};
+    return typeof PQFortress !== 'undefined' ? PQFortress.ensure(data.fortress) : data.fortress;
+  }
+
   return {
     /* 状态 */
     getState: async () => {
@@ -227,6 +233,49 @@ window.api = (() => {
     guardInfo: async () => guardian.publicInfo(),
     guardSetup: (info) => guardSetup(info || {}),
     guardSetLists: (p) => guardSetLists(p || {}),
+
+    /* ---------- 堡垒模式（手机/网页软约束：页面内遮罩 + 状态卡，无进程级拦截） ---------- */
+    fortressGet: async () => {
+      return PQFortress.uiView(fortressData());
+    },
+    fortressSetup: async (opts) => {
+      const r = PQFortress.setup(fortressData(), opts || {});
+      if (r.ok) saveNow();
+      return r;
+    },
+    fortressCoolingCancel: async () => {
+      const r = PQFortress.coolingCancel(fortressData());
+      if (r.ok) saveNow();
+      return r;
+    },
+    fortressRelease: async (pw) => {
+      const v = PQFortress.verify(fortressData(), pw);
+      if (!v.ok) { saveNow(); return { ok: false, ...v }; }
+      const r = PQFortress.release(fortressData());
+      if (r.ok) saveNow();
+      return r;
+    },
+    fortressRecover: async (code) => {
+      const r = PQFortress.recover(fortressData(), code);
+      if (r.ok) saveNow();
+      return r;
+    },
+    fortressMeltdownStart: async (answer) => {
+      const r = PQFortress.meltdownStart(fortressData(), answer);
+      if (r.ok) saveNow();
+      return r;
+    },
+    fortressVerifyGuest: async (code) => PQFortress.verifyGuest(fortressData(), code),
+    fortressTick: async () => {
+      const d = fortressData();
+      const t = PQFortress.meltdownTick(d);
+      if (t.message || t.released) saveNow();
+      return { view: PQFortress.uiView(d), tick: { state: t.state, message: t.message || null, hoursLeft: t.hoursLeft, released: !!t.released } };
+    },
+    fortressAllowCloseOnce: async () => ({ ok: true }),
+    fortressQuitNow: async () => ({ ok: true }),
+    onFortressLockPrompt: (cb) => cb,
+    onFortressNotice: (cb) => cb,
     guardToggle: (p) => guardToggle(p || {}),
     guardProcesses: () => guardProcesses(),
     guardAdminRestart: async () => ({ ok: true, alreadyAdmin: true }),

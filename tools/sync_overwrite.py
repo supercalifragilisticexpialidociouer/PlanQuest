@@ -97,12 +97,13 @@ def patch_index(path, label):
             print('  MISS  ' + label + ' (文件不存在)')
             return False
         return True
-    tags = ['aci-perk.js', 'contract-fine.js', 'onboarding.js', 'plan-overwrite.js', 'pq-pet.js',
+    tags = ['aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'onboarding.js', 'plan-overwrite.js', 'pq-pet.js',
             'pq-cloud-config.js', 'pq-cloud-guestbook.js', 'pq-guestbook.js',
             'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-companion.js',
             'pq-social.js', 'pq-3d-inline.js']
     anchor = '<script src="core/pq-core.js"></script>'
     insert = ('<script src="aci-perk.js"></script>\n  <script src="contract-fine.js"></script>\n'
+              '  <script src="pq-fortress.js"></script>\n'
               '  <script src="onboarding.js"></script>\n'
               '  <script src="plan-overwrite.js"></script>\n'
               '  <script src="pq-pet.js"></script>\n'
@@ -117,7 +118,7 @@ def patch_index(path, label):
               '  <script src="pq-social.js"></script>\n'
               '  <script src="pq-3d-inline.js"></script>\n  ')
     ordered = (anchor in s and
-               s.find('aci-perk.js') < s.find('contract-fine.js') < s.find('onboarding.js')
+               s.find('aci-perk.js') < s.find('contract-fine.js') < s.find('pq-fortress.js') < s.find('onboarding.js')
                < s.find('plan-overwrite.js') < s.find('pq-pet.js') < s.find('pq-cloud-config.js')
                < s.find('pq-cloud-guestbook.js') < s.find('pq-guestbook.js')
                < s.find('pq-banter.js') < s.find('pq-care.js') < s.find('pq-memory.js') < s.find('pq-emotion.js')
@@ -179,7 +180,7 @@ RENDER_DIRS = [
     os.path.join(EDRIVE, 'src', 'renderer'),
 ]
 RENDER_FILES = ['app.js', 'styles.css', 'buddy.js', 'api-bridge.js', 'buddy3d.js',
-                'pq-3d-inline.js', 'aci-skin.js', 'aci-perk.js', 'contract-fine.js', 'onboarding.js', 'msg-center.js',
+                'pq-3d-inline.js', 'aci-skin.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'onboarding.js', 'msg-center.js',
                 'plan-overwrite.js', 'pq-pet.js', 'pq-cloud-config.js', 'pq-cloud-guestbook.js',
                 'pq-guestbook.js', 'pq-companion.js', 'pq-banter.js', 'pq-care.js',
                 'pq-memory.js', 'pq-emotion.js', 'pq-social.js', 'legion-chat.js',
@@ -193,7 +194,7 @@ MAIN_DIRS = [
     os.path.join(EDRIVE, 'src'),
 ]
 MAIN_FILES = ['main.js', 'preload.js', 'aci-core.js', 'aci-skin.js', 'aci-perk.js',
-              'contract-fine.js', 'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
+              'contract-fine.js', 'pq-fortress.js', 'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
               'version-hash.js', 'ala-llm.js']
 
 CORE_DIRS = [
@@ -226,6 +227,7 @@ EXTRA_FILES = [
     ('dev-tests/test-aci-perk.js', 'dev-tests/test-aci-perk.js'),
     ('dev-tests/test-skin-mood.js', 'dev-tests/test-skin-mood.js'),
     ('dev-tests/test-contract-fine.js', 'dev-tests/test-contract-fine.js'),
+    ('dev-tests/test-fortress.js', 'dev-tests/test-fortress.js'),
     ('dev-tests/skin-mood-card.html', 'dev-tests/skin-mood-card.html'),
     ('dev-tests/test-aci-voice.js', 'dev-tests/test-aci-voice.js'),
     ('dev-tests/test-msg-center.js', 'dev-tests/test-msg-center.js'),
@@ -261,7 +263,7 @@ SHARED_FILES = [
 def main():
     all_ok = True
     print('=== 0. 生成渲染层 UMD 副本（src/*.js → src/renderer/*.js） ===')
-    for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'onboarding.js', 'ala-llm.js']:
+    for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'onboarding.js', 'ala-llm.js']:
         all_ok &= copy(p('src', f), p('src', 'renderer', f), 'src/renderer/' + f)
 
     print('=== 1. 渲染层镜像（含桌面运行副本） ===')

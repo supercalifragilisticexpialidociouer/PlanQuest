@@ -5578,6 +5578,7 @@ function renderSettings() {
     ${updatePanelHTML()}
     ${renderCloudPanel()}
     ${lkPanelHTML()}
+    ${fortressPanelHTML()}
   `;
 
   const replayBtn = $('#replay-guide');
@@ -5838,6 +5839,7 @@ function renderSettings() {
   bindLkPanel();
   bindAiTrainPanel();
   bindAlaEnginePanel();
+  bindFortressPanel();
 }
 
 /* ================= 计划文件（.pqplan）：顶栏常驻 [新建][导入][导出] =================
@@ -10260,3 +10262,372 @@ if (window.api && typeof api.onPlanDataChanged === 'function') {
     } catch (_) {}
   });
 }
+
+/* ================= 堡垒模式（自愿开启 · 守护密码锁定 · 恢复码 · 身份熔断） =================
+ * 逻辑全部在主进程 / pq-core（PQFortress），这里只做 UI：
+ * 开启（设守护密码+提示+密保+访客码 → 展示一次性恢复码）、状态卡、解除、忘记密码三路、
+ * 解锁遮罩（桌面 × / 托盘退出 / before-quit 全部被主进程拦到这里）。
+ */
+
+let fortressView = null;
+let fortressGuestMode = false;
+
+function fortressFmtLeft(ms) {
+  if (!(ms > 0)) return '';
+  const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
+  return h > 0 ? `${h} 小时 ${m} 分` : `${m} 分钟`;
+}
+
+async function fortressRefresh() {
+  const prevState = fortressView ? fortressView.state : null;
+  try {
+    if (!window.api || typeof api.fortressTick !== 'function') return null;
+    const r = await api.fortressTick();
+    fortressView = (r && r.view) || r || null;
+    if (r && r.tick && r.tick.message) toast('🏰 熔断等待中', r.tick.message, true);
+    if (fortressView && fortressView.released && fortressView.releaseLine) {
+      toast('🏰 堡垒已解除', fortressView.releaseLine, true);
+    }
+  } catch (_) {}
+  const on = !!(fortressView && fortressView.state && fortressView.state !== 'off');
+  document.body.classList.toggle('fortress-on', on && !fortressGuestMode);
+  document.body.classList.toggle('fortress-guest', on && fortressGuestMode);
+  /* 访客模式只读横幅 */
+  let bar = document.getElementById('fortress-guest-bar');
+  if (on && fortressGuestMode) {
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'fortress-guest-bar';
+      bar.innerHTML = '<span>👤 访客模式：只能查看任务与记录，不能改动任何东西</span><button id="fg-exit">退出访客</button>';
+      document.body.appendChild(bar);
+      const ex = bar.querySelector('#fg-exit');
+      if (ex) ex.onclick = () => { fortressGuestMode = false; fortressRefresh(); };
+    }
+  } else if (bar) {
+    bar.remove();
+  }
+  /* 状态流转（冷静期→生效 / 熔断→解除）时刷新设置页，让按钮和倒计时跟上 */
+  if (on && fortressView.state !== prevState && typeof currentView !== 'undefined' && currentView === 'settings') {
+    try { renderSettings(); } catch (_) {}
+  }
+  return fortressView;
+}
+
+function fortressPanelHTML() {
+  const v = fortressView;
+  const head = `<div class="panel fortress-panel"><h3>🏰 堡垒模式</h3>`;
+  if (!v || v.state === 'off') {
+    return `${head}
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">把自己锁进堡垒，把钥匙交给自己的决心</div>
+          <div class="sd">自愿开启。开启后窗口置顶、无法直接关闭或退出，退出需输入你设的守护密码。
+          忘记密码有三层救援：密码提示 → 一次性恢复码 → 身份验证熔断（48 小时等待期，解除会记入堡垒档案）。开启后有 24 小时冷静期，可无条件取消（仅一次）。</div>
+        </div>
+        <button class="btn small" id="ft-open">开启</button>
+      </div>
+    </div>`;
+  }
+  const badge = v.state === 'cooling' ? `🟡 冷静期（${fortressFmtLeft(v.coolingEndsAt - Date.now())}后正式生效）`
+    : v.state === 'meltdown' ? `🔴 熔断等待中（${fortressFmtLeft(v.meltdownEndsAt - Date.now())}后自动解除）`
+    : `🟢 守护中 · 已坚守 ${v.days} 天`;
+  const archive = (v.archive || []).slice(-5).reverse().map((a) =>
+    `<div class="ft-archive-row"><span class="ft-date">${esc(a.date)}</span>${esc(a.note)}</div>`).join('');
+  return `${head}
+    <div class="ft-badge">${badge}</div>
+    ${v.state === 'cooling' ? `
+      <div class="set-row">
+        <div class="set-info"><div class="st">冷静期内可无条件取消</div>
+        <div class="sd">正式生效后就没有这个按钮了——取消机会只有这一次，想清楚再点。</div></div>
+        <button class="btn small ghost" id="ft-cooling-cancel">取消堡垒</button>
+      </div>` : ''}
+    ${v.state === 'meltdown' ? `
+      <div class="set-row">
+        <div class="set-info"><div class="st">熔断等待期：每天会收到一条提醒</div>
+        <div class="sd">48 小时后堡垒自动解除，并在档案里记一笔违约。如果中途想起密码，从这里解除不算违约。</div></div>
+        <button class="btn small" id="ft-recall">我想起密码了</button>
+      </div>` : ''}
+    ${v.state !== 'meltdown' ? `
+      <div class="set-row">
+        <div class="set-info"><div class="st">解除堡垒模式</div>
+        <div class="sd">需要守护密码。连续输错 5 次会锁 30 分钟。</div></div>
+        <button class="btn small ghost" id="ft-release">解除</button>
+      </div>` : ''}
+    <div class="set-row">
+      <div class="set-info"><div class="st">忘记密码？</div>
+      <div class="sd">密码提示${v.hasHint ? '已设置' : '未设置'} · 恢复码${v.hasRecovery ? '可用（仅一次）' : '已用掉或未生成'} · 身份熔断（密保${v.hasQuestion ? '已设置' : '未设置，可直接发起'}）</div></div>
+      <button class="btn small ghost" id="ft-forgot">救援通道</button>
+    </div>
+    ${v.hasGuest ? `<div class="set-row"><div class="set-info"><div class="st">访客模式</div>
+      <div class="sd">只能查看任务与记录，不能改动任何东西。电脑要借给别人时用。</div></div>
+      <button class="btn small ghost" id="ft-guest">进入访客</button></div>` : ''}
+    <div class="ft-archive"><div class="ft-archive-head">堡垒档案（${v.violations} 次违约记录，永久留存）</div>${archive || '<div class="ft-archive-row">干干净净。继续保持。</div>'}</div>
+  </div>`;
+}
+
+function bindFortressPanel() {
+  const open = $('#ft-open');
+  if (open) open.onclick = () => openFortressSetup();
+  const cc = $('#ft-cooling-cancel');
+  if (cc) cc.onclick = async () => {
+    const okGo = await confirmDialog('取消堡垒模式？', '冷静期取消仅此一次，不留违约记录。取消后再开启，就没有回头路了。');
+    if (!okGo) return;
+    const r = await api.fortressCoolingCancel();
+    toast(r.ok ? '🏰 堡垒已拆除' : '取消失败', r.ok ? (r.line || '') : (r.reason || ''), !r.ok);
+    await fortressRefresh();
+    renderSettings();
+  };
+  const rel = $('#ft-release');
+  if (rel) rel.onclick = () => openFortressRelease();
+  const forgot = $('#ft-forgot');
+  if (forgot) forgot.onclick = () => openFortressForgot();
+  const recall = $('#ft-recall');
+  if (recall) recall.onclick = () => openFortressRelease(true);
+  const guest = $('#ft-guest');
+  if (guest) guest.onclick = () => openFortressGuest();
+}
+
+/* 开启流程：确认 → 设密码/提示/密保/访客码 → 展示一次性恢复码 */
+async function openFortressSetup() {
+  const okGo = await confirmDialog('开启堡垒模式？',
+    '开启后：窗口置顶、无法直接关闭或退出，退出需输入守护密码。\n你确定要把退路堵死吗？');
+  if (!okGo) return;
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:440px">
+      <h3>🏰 设置你的守护密码</h3>
+      <p class="modal-sub">不少于 8 位，建议字母 + 数字。密码提示、密保问题、访客码都是忘记密码时的救援通道，强烈建议填写。</p>
+      <input class="input" id="ft-pw" type="password" placeholder="守护密码（不少于 8 位）">
+      <input class="input" id="ft-pw2" type="password" placeholder="确认密码">
+      <input class="input" id="ft-hint" type="text" maxlength="60" placeholder="密码提示（可选）：如「第一次全马完赛时间」">
+      <input class="input" id="ft-q" type="text" maxlength="60" placeholder="密保问题（可选）：如「我大学宿舍的门牌号」">
+      <input class="input" id="ft-a" type="text" maxlength="60" placeholder="密保答案（可选）">
+      <input class="input" id="ft-guest" type="text" maxlength="30" placeholder="访客码（可选）：借电脑给别人时用">
+      <p class="ft-err" id="ft-err"></p>
+      <div class="modal-btns">
+        <button class="btn ghost" id="ft-cancel">取消</button>
+        <button class="btn" id="ft-ok">落成堡垒</button>
+      </div>
+    </div>`;
+  document.body.appendChild(mask);
+  $('#ft-cancel', mask).onclick = () => mask.remove();
+  $('#ft-ok', mask).onclick = async () => {
+    const pw = $('#ft-pw', mask).value;
+    const pw2 = $('#ft-pw2', mask).value;
+    const err = $('#ft-err', mask);
+    if (pw.length < 8) { err.textContent = '守护密码至少 8 位——太短的密码是对堡垒的侮辱。'; return; }
+    if (pw !== pw2) { err.textContent = '两次输入的密码不一致。'; return; }
+    const r = await api.fortressSetup({
+      password: pw,
+      hint: $('#ft-hint', mask).value.trim(),
+      question: $('#ft-q', mask).value.trim(),
+      answer: $('#ft-a', mask).value.trim(),
+      guestCode: $('#ft-guest', mask).value.trim(),
+    });
+    if (!r.ok) { err.textContent = r.reason || '开启失败'; return; }
+    mask.remove();
+    fortressShowRecoveryCode(r.code, r.line || '');
+    await fortressRefresh();
+    renderSettings();
+  };
+}
+
+function fortressShowRecoveryCode(code, line) {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:440px">
+      <h3>🔑 你的备用恢复码</h3>
+      ${line ? `<p class="modal-sub">${esc(line)}</p>` : ''}
+      <div class="ft-code">${esc(code)}</div>
+      <p class="modal-sub">此码仅可使用一次，使用后堡垒模式立即解除。请打印 / 截图 / 抄下来——弄丢了，下一层救援就是 48 小时熔断。</p>
+      <div class="modal-btns"><button class="btn" id="ft-saved">我已保存</button></div>
+    </div>`;
+  mask.addEventListener('click', (e) => {
+    if (e.target.closest('#ft-saved') || e.target === mask) { mask.remove(); toast('🏰 堡垒落成', '从现在开始，你没有退路了。'); }
+  });
+  document.body.appendChild(mask);
+}
+
+/* 输密码解除（meltdown 期走「想起密码」口径：不记违约） */
+function openFortressRelease(isRecall) {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:400px">
+      <h3>${isRecall ? '🔑 想起密码了？' : '🏰 解除堡垒模式'}</h3>
+      <p class="modal-sub">${isRecall
+        ? '等待期内自己输对密码解除，不算违约。'
+        : '你已坚守一段时间了，确定要放弃吗？密码连错 5 次会锁 30 分钟。'}</p>
+      <input class="input" id="ft-r-pw" type="password" placeholder="守护密码">
+      <p class="ft-err" id="ft-r-err"></p>
+      <div class="modal-btns">
+        <button class="btn ghost" id="ft-r-cancel">再想想</button>
+        <button class="btn" id="ft-r-ok">解除</button>
+      </div>
+    </div>`;
+  document.body.appendChild(mask);
+  $('#ft-r-cancel', mask).onclick = () => mask.remove();
+  $('#ft-r-ok', mask).onclick = async () => {
+    const r = await api.fortressRelease($('#ft-r-pw', mask).value);
+    if (!r.ok) {
+      $('#ft-r-err', mask).textContent = r.locked
+        ? `${r.line}（剩 ${fortressFmtLeft(r.lockRemain)}）`
+        : `${r.line}${r.attemptsLeft != null ? `（还剩 ${r.attemptsLeft} 次机会）` : ''}`;
+      return;
+    }
+    mask.remove();
+    toast('🏰', r.line || '', true);
+    await fortressRefresh();
+    renderSettings();
+  };
+}
+
+/* 救援通道：密码提示 → 恢复码 → 身份熔断 */
+async function openFortressForgot() {
+  await fortressRefresh();
+  const v = fortressView || {};
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:460px">
+      <h3>🛟 救援通道</h3>
+      <div class="ft-rescue">
+        <div class="ft-rescue-row">
+          <div class="ft-step-t">① 密码提示${v.hasHint ? '' : '（未设置）'}</div>
+          ${v.hasHint
+            ? `<div class="ft-hint-line">提示：<b>${esc(v.hint)}</b></div>
+               <input class="input" id="ft-f-pw" type="password" placeholder="想起来就直接输密码解除">
+               <button class="btn small" id="ft-f-try">用密码解除</button>
+               <p class="ft-err" id="ft-f-err1"></p>`
+            : '<div class="sd">当初没设提示。下次记得设一个。</div>'}
+        </div>
+        <div class="ft-rescue-row">
+          <div class="ft-step-t">② 备用恢复码${v.hasRecovery ? '（可用，仅一次）' : '（已用掉或未生成）'}</div>
+          ${v.hasRecovery ? `
+            <input class="input" id="ft-f-code" type="text" placeholder="PQRS-XXXX-XXXX-XXXX">
+            <button class="btn small" id="ft-f-rec">用恢复码解除</button>
+            <p class="ft-err" id="ft-f-err2"></p>` : ''}
+        </div>
+        <div class="ft-rescue-row">
+          <div class="ft-step-t">③ 身份验证熔断（48 小时等待期）</div>
+          <div class="sd">既忘了密码又丢了恢复码的最后手段。验证密保后进入 48 小时等待期，期间每天提醒一次；到点自动解除，档案记一笔违约。</div>
+          ${v.hasQuestion ? `<div class="ft-hint-line">密保问题：<b>${esc(v.question)}</b></div>
+            <input class="input" id="ft-f-ans" type="text" placeholder="密保答案">` : ''}
+          <button class="btn small" id="ft-f-melt">${v.state === 'meltdown' ? '已在熔断等待中' : '发起熔断'}</button>
+          <p class="ft-err" id="ft-f-err3"></p>
+        </div>
+      </div>
+      <div class="modal-btns"><button class="btn ghost" id="ft-f-close">关闭</button></div>
+    </div>`;
+  document.body.appendChild(mask);
+  $('#ft-f-close', mask).onclick = () => mask.remove();
+  const done = async (r) => {
+    if (r && r.ok) {
+      mask.remove();
+      toast('🏰', r.line || '', true);
+      await fortressRefresh();
+      renderSettings();
+      return true;
+    }
+    return false;
+  };
+  const tryBtn = $('#ft-f-try', mask);
+  if (tryBtn) tryBtn.onclick = async () => {
+    const r = await api.fortressRelease($('#ft-f-pw', mask).value);
+    if (!(await done(r))) $('#ft-f-err1', mask).textContent = r.locked ? `${r.line}（剩 ${fortressFmtLeft(r.lockRemain)}）` : r.line;
+  };
+  const recBtn = $('#ft-f-rec', mask);
+  if (recBtn) recBtn.onclick = async () => {
+    const r = await api.fortressRecover($('#ft-f-code', mask).value);
+    if (!(await done(r))) $('#ft-f-err2', mask).textContent = r.line || r.reason || '';
+  };
+  const meltBtn = $('#ft-f-melt', mask);
+  if (meltBtn) meltBtn.onclick = async () => {
+    if ((fortressView || {}).state === 'meltdown') return;
+    const r = await api.fortressMeltdownStart($('#ft-f-ans', mask) ? $('#ft-f-ans', mask).value.trim() : '');
+    if (!(await done(r))) $('#ft-f-err3', mask).textContent = r.line || r.reason || '';
+  };
+}
+
+/* 访客模式：输访客码 → 只读横幅 */
+function openFortressGuest() {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:360px">
+      <h3>👤 访客模式</h3>
+      <input class="input" id="ft-g-code" type="password" placeholder="访客码">
+      <p class="ft-err" id="ft-g-err"></p>
+      <div class="modal-btns">
+        <button class="btn ghost" id="ft-g-cancel">取消</button>
+        <button class="btn" id="ft-g-ok">进入</button>
+      </div>
+    </div>`;
+  document.body.appendChild(mask);
+  $('#ft-g-cancel', mask).onclick = () => mask.remove();
+  $('#ft-g-ok', mask).onclick = async () => {
+    const r = await api.fortressVerifyGuest($('#ft-g-code', mask).value);
+    if (!r.ok) { $('#ft-g-err', mask).textContent = r.line || r.reason || ''; return; }
+    mask.remove();
+    fortressGuestMode = true;
+    await fortressRefresh();
+    toast('👤 访客模式', r.line || '看可以，动手不行。');
+  };
+}
+
+/* 解锁遮罩：桌面 × / 托盘退出 / before-quit 被主进程拦截后弹到这里 */
+function openFortressUnlock() {
+  if ($('#fortress-lock-mask')) return;
+  (async () => {
+    await fortressRefresh();
+    const v = fortressView || {};
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask fortress-lock-mask';
+    mask.id = 'fortress-lock-mask';
+    mask.innerHTML = `
+      <div class="modal" style="width:420px">
+        <h3>🏰 堡垒守护中${v.days ? ` · 已坚守 ${v.days} 天` : ''}</h3>
+        <p class="modal-sub">退出需要守护密码。你确定要放弃吗？</p>
+        <input class="input" id="ftl-pw" type="password" placeholder="守护密码">
+        ${v.hasHint ? `<div class="ft-hint-line">提示：<b>${esc(v.hint)}</b></div>` : ''}
+        <p class="ft-err" id="ftl-err"></p>
+        <div class="modal-btns" style="flex-wrap:wrap">
+          <button class="btn ghost" id="ftl-back">返回应用</button>
+          <button class="btn ghost" id="ftl-forgot">忘记密码</button>
+          <button class="btn" id="ftl-exit">输密码退出</button>
+        </div>
+      </div>`;
+    document.body.appendChild(mask);
+    $('#ftl-back', mask).onclick = () => mask.remove();
+    $('#ftl-forgot', mask).onclick = () => { mask.remove(); openFortressForgot(); };
+    $('#ftl-exit', mask).onclick = async () => {
+      const r = await api.fortressRelease($('#ftl-pw', mask).value);
+      if (!r.ok) {
+        $('#ftl-err', mask).textContent = r.locked
+          ? `${r.line}（剩 ${fortressFmtLeft(r.lockRemain)}）`
+          : `${r.line}${r.attemptsLeft != null ? `（还剩 ${r.attemptsLeft} 次机会）` : ''}`;
+        return;
+      }
+      /* 密码对：本次放行退出（堡垒状态已在 release 里解除） */
+      mask.remove();
+      await api.fortressAllowCloseOnce();
+      toast('🏰', r.line || '你自由了。', true);
+      await fortressRefresh();
+      renderSettings();
+      setTimeout(() => { if (window.api && api.fortressQuitNow) api.fortressQuitNow(); }, 600);
+    };
+  })();
+}
+
+/* 启动挂载：状态刷新 + 主进程锁定提醒 + 每日熔断通知 */
+(function fortressBoot() {
+  if (!window.api || typeof api.fortressTick !== 'function') return;
+  fortressRefresh();
+  setInterval(() => { if (!document.hidden) fortressRefresh(); }, 60000);
+  if (typeof api.onFortressLockPrompt === 'function') api.onFortressLockPrompt(() => openFortressUnlock());
+  if (typeof api.onFortressNotice === 'function') {
+    api.onFortressNotice((n) => toast(n && n.title ? n.title : '🏰 堡垒', (n && n.body) || '', true));
+  }
+})();

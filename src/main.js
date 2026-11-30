@@ -37,6 +37,8 @@ const alaTTS = require('./ala-tts');
 const updateFlow = require('./update-flow');
 const aciCore = require('./aci-core');
 const skinCore = require('./aci-skin');
+/* 堡垒模式（自愿开启 · 守护密码锁定 · 恢复码 · 身份熔断） */
+const fortress = require('./pq-fortress');
 /* 覆盖合并惩罚（新增按新建扣分 / 覆盖掉按删除扣分 / 阶梯扣刺 / 加密留痕） */
 const planOverwrite = require('./plan-overwrite');
 /* 五套皮肤利弊倍率 + 阿刺自作主张的「顶罪」状态机（不暴露任何用户可配置入口） */
@@ -89,6 +91,8 @@ let netWindow = null; // 异地联机独立窗口
 let roomWindow = null; // 局域网房间独立窗口
 let unlistedWindow = null;
 let quitting = false;
+/* 堡垒模式：密码验证通过后允许「下一次」关闭/退出（一次性，用完即焚） */
+let fortressAllowCloseOnce = false;
 let funAllowUntil = 0; // 娱乐房期间灰名单放行截止时间
 let pickedDisplaySource = null; // 用户选定的屏幕共享源（一次性授权）
 let pendingOpenFile = null;     // 双击 .pqplan 启动时待处理的文件路径
@@ -411,6 +415,52 @@ function broadcast() {
     }
   }
   buildTrayMenu();
+}
+
+/* ------------------------------------------------------------------ */
+/* 堡垒模式（自愿开启 · 守护密码锁定）                                    */
+/* ------------------------------------------------------------------ */
+function fortressData() {
+  if (!data.fortress || typeof data.fortress !== 'object') data.fortress = {};
+  return fortress.ensure(data.fortress);
+}
+function fortressEngaged() {
+  const s = fortressData().status;
+  return s === 'cooling' || s === 'active' || s === 'meltdown';
+}
+function fortressApplyWindow() {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(fortressEngaged(), 'screen-saver');
+  } catch (_) {}
+  try { buildTrayMenu(); } catch (_) {}
+}
+function fortressSync() {
+  /* 状态归一化：冷静期到点激活 / 熔断到点自动解除（写违约档案） */
+  const d = fortressData();
+  const before = d.status;
+  const st = fortress.status(d);
+  if (d.status !== before || st.released) {
+    saveData();
+    fortressApplyWindow();
+    if (st.released) notifyFortress('堡垒模式已熔断解除', st.releaseLine || fortress.RELEASE_LINE);
+  }
+  return st;
+}
+function notifyFortress(title, body) {
+  try { new Notification({ title, body: String(body || '').slice(0, 200) }).show(); } catch (_) {}
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue;
+    try { win.webContents.send('fortress:notice', { title, body }); } catch (_) {}
+  }
+}
+function fortressPromptLock() {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send('fortress:lockPrompt');
+    }
+  } catch (_) {}
 }
 
 /* ------------------------------------------------------------------ */
@@ -1598,6 +1648,8 @@ function snapshot() {
     dataFile,
     mits,
     todayPomodoro: data.pomodoro[today] || 0,
+    /* 堡垒模式：只给脱敏视图，哈希/恢复码不出主进程 */
+    fortress: fortress.uiView(fortressData()),
     todayFocus: data.focus[today] || 0,
     /* 单日最长专注（分钟）：分享海报只写「最长一次坐了多久」 */
     focusMax: Math.max(0, ...Object.values(data.focus || {}).map((v) => Number(v) || 0)),
@@ -2143,6 +2195,10 @@ function contractSettleDay(c, key) {
   const done = tasks.filter((p) => logOf(key)[p.id]?.status === 'done').length;
   const r = contractFine.calc(c.stake, tasks.length, done);
   c.settlements[key] = { pct: r.pct, owe: r.owe, due: r.due, done: r.done };
+  /* 堡垒模式开启期间：没全做完 = 一次违约，写进堡垒档案（永久留存） */
+  try {
+    if (r.fine && fortressEngaged()) fortress.noteViolation(fortressData(), `契约项目「${c.title}」${key} 未完成（${r.done}/${r.due}），记一次违约`, Date.now());
+  } catch (_) {}
   return true;
 }
 
@@ -2837,6 +2893,15 @@ function createMainWindow() {
   });
 
   mainWindow.on('close', (e) => {
+    fortressSync();
+    /* 堡垒模式：× 与 Alt+F4 都不是出口，藏进托盘并提醒「退出需要守护密码」 */
+    if (!quitting && fortressEngaged() && !fortressAllowCloseOnce) {
+      e.preventDefault();
+      mainWindow.hide();
+      mainWindow.webContents.send('fortress:lockPrompt');
+      return;
+    }
+    fortressAllowCloseOnce = false;
     if (!quitting && data.settings.closeToTray) {
       e.preventDefault();
       mainWindow.hide();
@@ -2971,14 +3036,19 @@ function buildTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: '退出',
+      label: fortressEngaged() ? '退出（需守护密码）' : '退出',
       click: () => {
+        fortressSync();
+        if (fortressEngaged() && !fortressAllowCloseOnce) {
+          fortressPromptLock();
+          return;
+        }
         quitting = true;
         app.quit();
       },
     },
   ]);
-  tray.setToolTip(`${APP_NAME} · 今日 ${completedCount(dateKey())} 项已完成`);
+  tray.setToolTip(`${APP_NAME} · 今日 ${completedCount(dateKey())} 项已完成${fortressEngaged() ? ' · 🏰 堡垒守护中' : ''}`);
   tray.setContextMenu(menu);
 }
 
@@ -3300,6 +3370,55 @@ function registerIpc() {
   });
 
   ipcMain.handle('checkin:undo', (_e, planId) => undoCheckin(planId));
+
+  /* ---------- 堡垒模式 IPC ---------- */
+  ipcMain.handle('fortress:get', () => { fortressSync(); return fortress.uiView(fortressData()); });
+  ipcMain.handle('fortress:setup', (_e, opts) => {
+    const r = fortress.setup(fortressData(), opts || {});
+    if (r.ok) { saveData(); fortressApplyWindow(); }
+    return r;
+  });
+  ipcMain.handle('fortress:coolingCancel', () => {
+    const r = fortress.coolingCancel(fortressData());
+    if (r.ok) { saveData(); fortressApplyWindow(); }
+    return r;
+  });
+  ipcMain.handle('fortress:release', (_e, pw) => {
+    const v = fortress.verify(fortressData(), pw);
+    if (!v.ok) { saveData(); return { ok: false, ...v }; }
+    const r = fortress.release(fortressData());
+    if (r.ok) { saveData(); fortressApplyWindow(); }
+    return r;
+  });
+  ipcMain.handle('fortress:recover', (_e, code) => {
+    const r = fortress.recover(fortressData(), code);
+    if (r.ok) { saveData(); fortressApplyWindow(); }
+    return r;
+  });
+  ipcMain.handle('fortress:meltdownStart', (_e, answer) => {
+    const r = fortress.meltdownStart(fortressData(), answer);
+    if (r.ok) saveData();
+    return r;
+  });
+  ipcMain.handle('fortress:verifyGuest', (_e, code) => fortress.verifyGuest(fortressData(), code));
+  ipcMain.handle('fortress:tick', () => {
+    const d = fortressData();
+    const before = d.status;
+    const t = fortress.meltdownTick(d);
+    if (t.message || d.status !== before || t.released) {
+      saveData();
+      fortressApplyWindow();
+      if (t.released) notifyFortress('堡垒模式已熔断解除', t.releaseLine || fortress.RELEASE_LINE);
+    }
+    return { view: fortress.uiView(d), tick: { state: t.state, message: t.message || null, hoursLeft: t.hoursLeft, released: !!t.released } };
+  });
+  ipcMain.handle('fortress:allowCloseOnce', () => { fortressAllowCloseOnce = true; return { ok: true }; });
+  ipcMain.handle('fortress:quitNow', () => {
+    fortressAllowCloseOnce = true;
+    quitting = true;
+    app.quit();
+    return { ok: true };
+  });
 
   ipcMain.handle('settings:update', (_e, patch) => {
     const clean = { ...(patch || {}) };
@@ -6675,6 +6794,7 @@ function scheduleElevatedRestart(silent) {
   }
   data.settings.elevLastTry = Date.now();
   saveNow();
+  fortressAllowCloseOnce = true; /* 堡垒模式：更新提权重启放行 */
   quitting = true;
   setTimeout(() => {
     saveNow();
@@ -7109,6 +7229,41 @@ function startWakeServer() {
     // 启动流程里任何异步错误都写进 boot.log，否则只会表现为"窗口一闪就没"
     bootLog('whenReady 启动流程出错：' + ((err && err.stack) || err));
   });
+
+  /* 堡垒模式：退出拦截（托盘退出 / fortress:quitNow 之外的路径全部走这里）
+     只在主实例（有主窗口）时拦，双开辅助实例直接放行 */
+  app.on('before-quit', (e) => {
+    if (!mainWindow) return;
+    fortressSync();
+    if (fortressEngaged() && !fortressAllowCloseOnce) {
+      e.preventDefault();
+      quitting = false;
+      fortressPromptLock();
+    }
+  });
+
+  /* 堡垒巡检：熔断每日提醒 / 到点自动解除 */
+  setInterval(() => {
+    try {
+      if (!data) return;
+      const d = fortressData();
+      const before = d.status;
+      const t = fortress.meltdownTick(d);
+      if (t.released) {
+        saveData();
+        fortressApplyWindow();
+        notifyFortress('堡垒模式已熔断解除', t.releaseLine || fortress.RELEASE_LINE);
+        return;
+      }
+      if (t.message) {
+        saveData();
+        notifyFortress('堡垒模式 · 熔断等待中', t.message);
+      } else if (d.status !== before) {
+        saveData();
+        fortressApplyWindow();
+      }
+    } catch (_) {}
+  }, 60 * 1000);
 
   app.on('before-quit', () => {
     quitting = true;

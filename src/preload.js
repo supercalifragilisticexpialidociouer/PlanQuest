@@ -316,6 +316,28 @@ contextBridge.exposeInMainWorld('api', {
   hideWindow: () => ipcRenderer.send('win:hide'),
   closeWindow: () => ipcRenderer.send('win:close'),
 
+  /* ---------- 堡垒模式（自愿开启 · 守护密码锁定） ---------- */
+  fortressGet: () => ipcRenderer.invoke('fortress:get'),
+  fortressSetup: (opts) => ipcRenderer.invoke('fortress:setup', opts),
+  fortressCoolingCancel: () => ipcRenderer.invoke('fortress:coolingCancel'),
+  fortressRelease: (pw) => ipcRenderer.invoke('fortress:release', pw),
+  fortressRecover: (code) => ipcRenderer.invoke('fortress:recover', code),
+  fortressMeltdownStart: (answer) => ipcRenderer.invoke('fortress:meltdownStart', answer),
+  fortressVerifyGuest: (code) => ipcRenderer.invoke('fortress:verifyGuest', code),
+  fortressTick: () => ipcRenderer.invoke('fortress:tick'),
+  fortressAllowCloseOnce: () => ipcRenderer.invoke('fortress:allowCloseOnce'),
+  fortressQuitNow: () => ipcRenderer.invoke('fortress:quitNow'),
+  onFortressLockPrompt: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('fortress:lockPrompt', handler);
+    return () => ipcRenderer.removeListener('fortress:lockPrompt', handler);
+  },
+  onFortressNotice: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('fortress:notice', handler);
+    return () => ipcRenderer.removeListener('fortress:notice', handler);
+  },
+
   onState: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('state:update', handler);

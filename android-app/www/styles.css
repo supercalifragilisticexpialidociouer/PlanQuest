@@ -2062,3 +2062,50 @@ body.standalone .tb-sub::after { content: ' · 房间'; }
 #app[data-theme='light'] ~ .pq-guide .pq-guide-arrow[data-dir='right']{border-left-color:#fff}
 #app[data-theme='light'] ~ .pq-guide .pq-guide-arrow[data-dir='up']{border-bottom-color:#fff}
 #app[data-theme='light'] ~ .pq-guide .pq-guide-arrow[data-dir='down']{border-top-color:#fff}
+
+/* ================= 堡垒模式 ================= */
+.fortress-panel { border: 1px solid rgba(255, 107, 129, .35); }
+.ft-badge {
+  display: inline-block; padding: 6px 14px; border-radius: 10px; margin: 4px 0 10px;
+  background: rgba(255, 107, 129, .12); color: #ff6b81; font-weight: 700; font-size: 13px;
+}
+.ft-code {
+  font-family: 'Consolas', monospace; font-size: 22px; font-weight: 700; letter-spacing: 2px;
+  text-align: center; padding: 14px; margin: 10px 0; border-radius: 12px;
+  background: rgba(124, 108, 255, .12); color: var(--accent); user-select: all;
+}
+.ft-err { color: #ff6b81; font-size: 12px; min-height: 16px; margin: 4px 0; white-space: pre-wrap; }
+.ft-rescue-row { border-top: 1px dashed var(--line, #443a63); padding: 12px 0; }
+.ft-rescue-row:first-child { border-top: none; }
+.ft-step-t { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+.ft-hint-line { font-size: 13px; color: var(--text-2); margin: 6px 0; }
+.ft-archive { margin-top: 10px; border-top: 1px solid var(--line, #443a63); padding-top: 10px; }
+.ft-archive-head { font-size: 12px; font-weight: 700; color: var(--text-2); margin-bottom: 6px; }
+.ft-archive-row { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+.ft-date { color: var(--accent); margin-right: 8px; font-family: 'Consolas', monospace; }
+.fortress-lock-mask { background: rgba(10, 8, 18, .82); backdrop-filter: blur(4px); }
+.fortress-lock-mask .modal { border: 1px solid rgba(255, 107, 129, .45); }
+
+/* 堡垒守护中：界面换铁红主题（自愿开启后的「严肃状态」暗示） */
+body.fortress-on #app[data-theme='dark'] { --accent: #ff6b81; --accent-2: #ff9d5c; }
+body.fortress-on #app[data-theme='light'] { --accent: #e8536b; --accent-2: #ff8552; }
+body.fortress-on .view-title::after {
+  content: '🏰 堡垒守护中'; margin-left: 10px; font-size: 12px; font-weight: 700;
+  color: #ff6b81; border: 1px solid rgba(255, 107, 129, .4); border-radius: 8px; padding: 2px 8px;
+}
+
+/* 访客模式：只读横幅 + 禁用编辑控件 */
+#fortress-guest-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+  background: linear-gradient(135deg, #4a3f6e, #332c47); color: #fdfaff;
+  font-size: 12px; padding: 6px 14px; display: flex; justify-content: space-between; align-items: center;
+}
+#fortress-guest-bar button {
+  background: none; border: 1px solid #a99cff; color: #a99cff; border-radius: 8px;
+  font-size: 12px; padding: 2px 10px; cursor: pointer;
+}
+body.fortress-guest .switch,
+body.fortress-guest .icon-btn,
+body.fortress-guest .pc-actions,
+body.fortress-guest .modal-mask { pointer-events: none !important; opacity: .55; }
+body.fortress-guest #fortress-guest-bar { pointer-events: auto !important; opacity: 1 !important; }
