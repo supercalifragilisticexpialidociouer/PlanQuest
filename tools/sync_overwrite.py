@@ -197,7 +197,8 @@ MAIN_DIRS = [
     os.path.join(EDRIVE, 'src'),
 ]
 MAIN_FILES = ['main.js', 'preload.js', 'aci-core.js', 'aci-skin.js', 'aci-perk.js',
-              'contract-fine.js', 'pq-fortress.js', 'pq-rules.js', 'pq-rule-templates.js', 'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
+              'contract-fine.js', 'pq-fortress.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js',
+              'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
               'version-hash.js', 'ala-llm.js']
 
 CORE_DIRS = [
@@ -223,7 +224,8 @@ DOCS_FILES = ['index.html', 'community.html', 'app.js', 'styles.css', 'icon.svg'
               'manifest.webmanifest', 'sw.js', 'pq-pet.js', 'pq-cloud-config.js',
               'pq-cloud-guestbook.js', 'pq-guestbook.js', 'pq-companion.js',
               'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-social.js',
-              'pq-plans.js', 'pq-rules.js', 'pq-rule-templates.js', 'pq-cloud-rules.js', 'community-rules.js', 'community.js']
+              'pq-plans.js', 'pq-rules.js', 'pq-rule-templates.js', 'pq-cloud-rules.js', 'community-rules.js', 'community.js',
+              'pq-3d-inline.js']
 
 EXTRA_FILES = [
     ('dev-tests/test-plan-overwrite.js', 'dev-tests/test-plan-overwrite.js'),
@@ -231,7 +233,11 @@ EXTRA_FILES = [
     ('dev-tests/test-skin-mood.js', 'dev-tests/test-skin-mood.js'),
     ('dev-tests/test-contract-fine.js', 'dev-tests/test-contract-fine.js'),
     ('dev-tests/test-fortress.js', 'dev-tests/test-fortress.js'),
+    ('dev-tests/test-fortress-bridge.js', 'dev-tests/test-fortress-bridge.js'),
     ('dev-tests/test-pq-rules.js', 'dev-tests/test-pq-rules.js'),
+    ('dev-tests/test-plan-trigger.js', 'dev-tests/test-plan-trigger.js'),
+    ('dev-tests/test-onboarding.js', 'dev-tests/test-onboarding.js'),
+    ('dev-tests/probe-ui-placement.js', 'dev-tests/probe-ui-placement.js'),
     ('dev-tests/skin-mood-card.html', 'dev-tests/skin-mood-card.html'),
     ('dev-tests/test-aci-voice.js', 'dev-tests/test-aci-voice.js'),
     ('dev-tests/test-msg-center.js', 'dev-tests/test-msg-center.js'),
@@ -261,6 +267,7 @@ SHARED_FILES = [
     'dist/releases/PlanQuest-安装助手.exe',
     'dist/releases/assistant-sources.txt',
     'tools/replace-release-assets.js',
+    'pq-release.json', 'pq-upload-result.json',
 ]
 
 
@@ -293,10 +300,11 @@ def main():
         rel = label_of(d)
         all_ok &= copy(p('web', 'core', 'pq-core.js'), os.path.join(d, 'pq-core.js'), rel + '/pq-core.js')
 
-    print('=== 4. 新增测试 / 工具同步到桌面副本 ===')
-    for src_rel, dst_rel in EXTRA_FILES:
-        all_ok &= copy(p(*src_rel.split('/')), os.path.join(DESKTOP, *dst_rel.split('/')),
-                       'DESKTOP/' + dst_rel)
+    print('=== 4. 新增测试 / 工具同步到桌面 + E 盘副本 ===')
+    for target_root, tag in [(DESKTOP, 'DESKTOP'), (EDRIVE, 'E')]:
+        for src_rel, dst_rel in EXTRA_FILES:
+            all_ok &= copy(p(*src_rel.split('/')), os.path.join(target_root, *dst_rel.split('/')),
+                           tag + '/' + dst_rel)
 
     print('=== 4a. 下载站 / 刺窝 → 桌面 + E 盘 ===')
     src_docs = p('docs')

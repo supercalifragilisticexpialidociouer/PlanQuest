@@ -4355,6 +4355,8 @@ async function askPassword(title = '需要验证守护密码') {
 async function renderGuard() {
   guardInfo = await api.guardInfo();
   const g = guardInfo;
+  /* 堡垒模式开关在「守护」页：先拉最新状态，避免面板显示过期 */
+  if (typeof fortressRefresh === 'function') await fortressRefresh();
 
   const listCard = (key, title, icon, desc) => `
     <div class="panel list-panel">
@@ -4377,6 +4379,8 @@ async function renderGuard() {
       <div class="view-title">守护 · 强制模式</div>
       <div class="view-sub">名单管理需要密码 · 违规应用会被强制关闭</div>
     </div>
+
+    ${typeof fortressPanelHTML === 'function' ? fortressPanelHTML() : ''}
 
     ${
       g.hasPassword
@@ -4478,6 +4482,7 @@ async function renderGuard() {
   `;
 
   bindGuard();
+  if (typeof bindFortressPanel === 'function') bindFortressPanel();
 }
 
 function planName(id) {
@@ -5578,9 +5583,18 @@ function renderSettings() {
     ${updatePanelHTML()}
     ${renderCloudPanel()}
     ${lkPanelHTML()}
-    ${fortressPanelHTML()}
+    <div class="panel">
+      <div class="set-row">
+        <div class="set-info"><div class="st">🏰 堡垒模式</div>
+        <div class="sd">开关已移到「守护」页，和强制模式放在一起——锁自己这事儿，别在设置里藏着。</div></div>
+        <button class="btn small ghost" id="goto-guard-fortress">去守护</button>
+      </div>
+    </div>
     ${typeof PQRulesUI !== 'undefined' ? PQRulesUI.html() : ''}
   `;
+
+  const gotoFortress = $('#goto-guard-fortress');
+  if (gotoFortress) gotoFortress.onclick = () => switchView('guard');
 
   const replayBtn = $('#replay-guide');
   if (replayBtn) replayBtn.onclick = () => {
@@ -5840,7 +5854,6 @@ function renderSettings() {
   bindLkPanel();
   bindAiTrainPanel();
   bindAlaEnginePanel();
-  bindFortressPanel();
   if (typeof PQRulesUI !== 'undefined') PQRulesUI.bind();
 }
 
@@ -10308,11 +10321,18 @@ async function fortressRefresh() {
   } else if (bar) {
     bar.remove();
   }
-  /* 状态流转（冷静期→生效 / 熔断→解除）时刷新设置页，让按钮和倒计时跟上 */
-  if (on && fortressView.state !== prevState && typeof currentView !== 'undefined' && currentView === 'settings') {
-    try { renderSettings(); } catch (_) {}
-  }
+  /* 状态流转（冷静期→生效 / 熔断→解除）时刷新当前页，让按钮和倒计时跟上 */
+  if (on && fortressView.state !== prevState) refreshFortressUI();
   return fortressView;
+}
+
+/* 堡垒面板现在挂在「守护」页；状态变更后只重绘当前可见页 */
+function refreshFortressUI() {
+  if (typeof currentView === 'undefined') return;
+  try {
+    if (currentView === 'guard') renderGuard();
+    else if (currentView === 'settings') renderSettings();
+  } catch (_) {}
 }
 
 function fortressPanelHTML() {
@@ -10377,7 +10397,7 @@ function bindFortressPanel() {
     const r = await api.fortressCoolingCancel();
     toast(r.ok ? '🏰 堡垒已拆除' : '取消失败', r.ok ? (r.line || '') : (r.reason || ''), !r.ok);
     await fortressRefresh();
-    renderSettings();
+    refreshFortressUI();
   };
   const rel = $('#ft-release');
   if (rel) rel.onclick = () => openFortressRelease();
@@ -10431,7 +10451,7 @@ async function openFortressSetup() {
     mask.remove();
     fortressShowRecoveryCode(r.code, r.line || '');
     await fortressRefresh();
-    renderSettings();
+    refreshFortressUI();
   };
 }
 
@@ -10482,7 +10502,7 @@ function openFortressRelease(isRecall) {
     mask.remove();
     toast('🏰', r.line || '', true);
     await fortressRefresh();
-    renderSettings();
+    refreshFortressUI();
   };
 }
 
@@ -10530,7 +10550,7 @@ async function openFortressForgot() {
       mask.remove();
       toast('🏰', r.line || '', true);
       await fortressRefresh();
-      renderSettings();
+      refreshFortressUI();
       return true;
     }
     return false;
@@ -10617,7 +10637,7 @@ function openFortressUnlock() {
       await api.fortressAllowCloseOnce();
       toast('🏰', r.line || '你自由了。', true);
       await fortressRefresh();
-      renderSettings();
+      refreshFortressUI();
       setTimeout(() => { if (window.api && api.fortressQuitNow) api.fortressQuitNow(); }, 600);
     };
   })();
