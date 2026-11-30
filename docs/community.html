@@ -127,6 +127,35 @@
     <p class="note" style="margin-top:14px">讨论完全匿名：不连 GitHub、不显示用户名、不带设备信息。留言会匿名上传到刺窝，朋友和别的设备都能看到；图片会压缩后一起上传，最多 3 张。你依然可以导出留言文件自己留着。</p>
   </section>
 
+  <section class="card section" id="rule-market">
+    <div class="feed-head">
+      <div><h2>🧩 规则集市</h2><p class="note">规则是 JSON 配置，不是代码——下载别人的规则直接用，不会有运行时风险。匿名分享，不连账号。</p></div>
+      <span class="tag">匿名互联 · 不连账号</span>
+    </div>
+    <div class="share-grid" style="grid-template-columns:1fr 1fr">
+      <div>
+        <label class="field-label" for="pq-rule-name">规则包名字</label>
+        <input id="pq-rule-name" class="postbox" style="min-height:auto;padding:10px" maxlength="40" placeholder="例：考研冲刺 · 晚间催促包">
+        <label class="field-label" for="pq-rule-cat" style="margin-top:8px">场景分类</label>
+        <select id="pq-rule-cat" style="padding:7px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+          <option>综合</option><option>考研</option><option>减肥</option><option>写作</option><option>早起</option><option>戒手机</option><option>专注</option><option>打卡</option>
+        </select>
+        <label class="field-label" for="pq-rule-tagline" style="margin-top:8px">一句话说明</label>
+        <input id="pq-rule-tagline" class="postbox" style="min-height:auto;padding:10px" maxlength="160" placeholder="这套规则是干嘛的，怎么用它">
+        <div class="btn-row" style="margin-top:10px">
+          <button type="button" class="btn btn-primary" id="pq-rule-share">分享规则包</button>
+          <button type="button" class="btn btn-ghost" id="pq-rule-refresh">刷新列表</button>
+          <label class="btn btn-ghost" for="pq-rule-import">从文件导入</label>
+          <input type="file" id="pq-rule-import" accept=".json" hidden>
+        </div>
+        <p class="note" style="margin-top:8px">在软件「设置 → 🧩 规则集市」里搭好规则、导出 JSON，再拖到这里分享。下载的规则包在软件里导入即可。</p>
+      </div>
+      <div>
+        <div id="pq-rule-list"><div class="empty">加载中……</div></div>
+      </div>
+    </div>
+  </section>
+
   <section id="boards" class="card section">
     <h2>四个区，各扎各的</h2>
     <p class="note">点进去就能看帖、发帖。发帖前把话说清楚，别留“啊啊啊”这种玩意儿。</p>
@@ -213,6 +242,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script src="pq-cloud-config.js"></script>
 <script src="pq-cloud-guestbook.js"></script>
+<script src="pq-cloud-rules.js"></script>
+<script src="pq-rules.js"></script>
+<script src="pq-rule-templates.js"></script>
 <script src="pq-pet.js"></script>
 <script src="pq-guestbook.js"></script>
 <script src="pq-banter.js"></script>
@@ -223,6 +255,7 @@
 <script src="pq-3d-inline.js"></script>
 <script src="pq-social.js"></script>
 <script src="pq-plans.js"></script>
+<script src="community-rules.js"></script>
 <script src="community.js"></script>
 </body>
 </html>

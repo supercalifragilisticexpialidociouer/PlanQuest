@@ -2109,3 +2109,52 @@ body.fortress-guest .icon-btn,
 body.fortress-guest .pc-actions,
 body.fortress-guest .modal-mask { pointer-events: none !important; opacity: .55; }
 body.fortress-guest #fortress-guest-bar { pointer-events: auto !important; opacity: 1 !important; }
+
+/* ================= 规则集市 ================= */
+.rules-panel { border: 1px solid rgba(124,108,255,.3); }
+.ru-sub { font-size: 12px; font-weight: 400; color: var(--text-2); margin-left: 8px; }
+.ru-tabs { display: flex; gap: 6px; margin: 10px 0 14px; border-bottom: 1px solid var(--line, #443a63); }
+.ru-tab { background: none; border: none; color: var(--text-2); padding: 8px 14px; cursor: pointer; font-size: 13px; border-bottom: 2px solid transparent; }
+.ru-tab.sel { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+.ru-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.ru-switch { margin-left: auto; font-size: 12px; display: flex; align-items: center; gap: 4px; }
+.ru-hint { font-size: 12px; color: var(--text-2); }
+.ru-list { display: grid; gap: 8px; }
+.ru-card { border: 1px solid var(--line, #443a63); border-radius: 12px; padding: 10px 12px; background: rgba(124,108,255,.04); }
+.ru-card.off { opacity: .5; }
+.ru-card-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ru-name { font-weight: 700; font-size: 14px; }
+.ru-card-act { display: flex; gap: 4px; }
+.ru-mini { background: rgba(124,108,255,.12); border: 1px solid rgba(124,108,255,.3); color: var(--accent); border-radius: 8px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.ru-mini.del { color: #ff6b81; border-color: rgba(255,107,129,.4); background: rgba(255,107,129,.08); }
+.ru-card-d { font-size: 12px; color: var(--text-2); margin: 6px 0; line-height: 1.6; }
+.ru-card-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.ru-card-tags span { font-size: 11px; background: rgba(124,108,255,.1); border-radius: 6px; padding: 2px 8px; color: var(--text-2); }
+.ru-empty { color: var(--text-2); font-size: 13px; padding: 20px; text-align: center; }
+.ru-archive { margin-top: 16px; border-top: 1px solid var(--line, #443a63); padding-top: 10px; font-size: 12px; color: var(--text-2); }
+.ru-archive b { display: block; margin-bottom: 6px; }
+.ru-archive div { line-height: 1.7; }
+.ru-cat h4 { margin: 14px 0 8px; font-size: 13px; color: var(--accent); }
+.ru-tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.ru-tpl { border: 1px solid var(--line, #443a63); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ru-tpl-n { font-weight: 700; font-size: 13px; }
+.ru-tpl-d { font-size: 11px; color: var(--text-2); line-height: 1.6; flex: 1; }
+.ru-editor { display: grid; gap: 12px; }
+.ru-editor-head { display: flex; align-items: center; justify-content: space-between; }
+.ru-editor-head h4 { margin: 0; }
+.ru-field { display: grid; gap: 4px; font-size: 12px; color: var(--text-2); }
+.ru-field input, .ru-select, .ru-params input, .ru-params select { background: rgba(0,0,0,.2); border: 1px solid var(--line, #443a63); color: var(--text); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+.ru-block { border: 1px solid var(--line, #443a63); border-radius: 12px; padding: 12px; }
+.ru-block-t { font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+.ru-select { width: 100%; }
+.ru-params { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.ru-params label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); }
+.ru-msg { flex: 1 1 100%; }
+.ru-days { display: flex; gap: 4px; }
+.ru-day { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line, #443a63); background: rgba(0,0,0,.2); color: var(--text-2); cursor: pointer; font-size: 12px; }
+.ru-day.sel { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ru-adv { border: 1px dashed var(--line, #443a63); border-radius: 10px; padding: 8px 12px; }
+.ru-adv summary { cursor: pointer; font-size: 12px; color: var(--text-2); }
+.ru-adv .ru-field { margin-top: 8px; }
+.ru-err { color: #ff6b81; font-size: 12px; min-height: 16px; }
+.ru-ed-btns { display: flex; justify-content: flex-end; }

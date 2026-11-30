@@ -55,6 +55,9 @@ function dateKey() {
     checkins: {},
     settings: {},
     achievements: [],
+    // 模拟旧 bug 场景：当天 fired 名额已被消耗（用户在应用里新建开机任务时占掉）
+    fired: { [dateKey()]: { 'p-boot-1': true } },
+    lastRemind: {},
   };
   fs.writeFileSync(path.join(dir, 'data.json'), JSON.stringify(data), 'utf8');
 
@@ -73,12 +76,13 @@ function dateKey() {
   await sleep(1500);
 
   const d = JSON.parse(fs.readFileSync(path.join(dir, 'data.json'), 'utf8'));
-  const fired = d.fired && d.fired[dateKey()] && d.fired[dateKey()]['p-boot-1'];
-  check('开机时 → 应用启动后立即触发提醒（fired 已写入）', !!fired, fired ? '已触发' : '未触发');
+  const lastRemind = d.lastRemind && d.lastRemind['p-boot-1@' + dateKey()];
+  check('开机时 → 即使当天 fired 名额已消耗仍触发（走独立通道）', !!lastRemind, lastRemind ? '已触发' : '未触发');
 
   const log = fs.existsSync(path.join(dir, 'boot.log'))
     ? fs.readFileSync(path.join(dir, 'boot.log'), 'utf8')
     : '';
+  check('开机提醒 → 独立通道日志出现', /\[boot-reminder\].*触发/.test(log));
   check('boot 计划 → 图标指示器判定为「任务进行中」', /icon-ind.*变色/.test(log));
 
   const today = (d.log && d.log[dateKey()] && d.log[dateKey()]['p-boot-1']) || null;

@@ -39,6 +39,9 @@ const aciCore = require('./aci-core');
 const skinCore = require('./aci-skin');
 /* 堡垒模式（自愿开启 · 守护密码锁定 · 恢复码 · 身份熔断） */
 const fortress = require('./pq-fortress');
+/* 规则集市：JSON 配置驱动的反应规则（条件命中→动作），纯查表无代码执行 */
+const rulesEngine = require('./pq-rules');
+const ruleTemplates = require('./pq-rule-templates');
 /* 覆盖合并惩罚（新增按新建扣分 / 覆盖掉按删除扣分 / 阶梯扣刺 / 加密留痕） */
 const planOverwrite = require('./plan-overwrite');
 /* 五套皮肤利弊倍率 + 阿刺自作主张的「顶罪」状态机（不暴露任何用户可配置入口） */
@@ -164,6 +167,7 @@ function defaultData() {
     grayRedeem: {},  // grayRedeem['2026-10-30'] = { [灰名单名]: 已兑换分钟数 }（负分状态下每项每天上限 30 分钟）
     rescue: null,    // 救赎券：{ startedAt, need, done, unlocked, usedAt }（中度欠分时领挑战，完成后解锁一次兑换）
     witness: {},     // 契约见证人：{ [projectId]: { name, at } }（纯本地记录，不联网）
+    rules: { list: [], lastFired: {}, enabled: true }, // 规则集市：{ list:[rule], lastFired:{id:ts}, enabled }
     micro: {},       // 微目标：micro['2026-11-17'] = { open:true, one:true, note:false }（欠分时的极小步骤）
     forceDays: {},   // 强制模式开启记录：forceDays['2026-11-17'] = true（只用于统计与正反馈，关掉不惩罚）
     credit: {        // 借分与信用（纯本地，不联网、不上报）
@@ -241,6 +245,11 @@ function normalize(d) {
   out.diary = d?.diary && typeof d.diary === 'object' ? d.diary : {};
   out.reviews = d?.reviews && typeof d.reviews === 'object' ? d.reviews : {};
   out.makeups = d?.makeups && typeof d.makeups === 'object' ? d.makeups : {};
+  out.rules = {
+    list: Array.isArray(d?.rules?.list) ? d.rules.list.map((r) => rulesEngine.cleanRule(r)).filter(Boolean).slice(0, 100) : [],
+    lastFired: d?.rules?.lastFired && typeof d.rules.lastFired === 'object' ? d.rules.lastFired : {},
+    enabled: d?.rules?.enabled !== false,
+  };
   out.lastRemind = d?.lastRemind && typeof d.lastRemind === 'object' ? d.lastRemind : {};
   out.focusMode = !!d?.focusMode;
   out.iconHiddenBackup = typeof d?.iconHiddenBackup === 'number' ? d.iconHiddenBackup : null;
@@ -461,6 +470,69 @@ function fortressPromptLock() {
       mainWindow.webContents.send('fortress:lockPrompt');
     }
   } catch (_) {}
+}
+
+/* ------------------------------------------------------------------ */
+/* 规则集市：求值 + 阿刺反应                                              */
+/* ------------------------------------------------------------------ */
+function ruleCtxNow() {
+  const key = dateKey();
+  const d = new Date();
+  const due = plansForDate(key).length;
+  const done = completedCount(key);
+  /* 断签：昨天有安排但一项没完成 */
+  const y = new Date(d.getTime() - 86400000);
+  const ykey = dateKey(y);
+  const ydue = plansForDate(ykey);
+  const streakLost = ydue.length > 0 && !Object.values(logOf(ykey)).some((v) => v && v.status === 'done');
+  return {
+    minute: d.getHours() * 60 + d.getMinutes(),
+    dow: d.getDay(),
+    streak: computeStreak(),
+    due: due, done: done, incomplete: Math.max(0, due - done),
+    pomodoro: (data.pomodoro && data.pomodoro[key]) || 0,
+    points: todayPoints(key),
+    streakLost: streakLost,
+  };
+}
+
+function runRuleTick() {
+  if (!data || !data.rules || !data.rules.enabled || !data.rules.list.length) return null;
+  const now = Date.now();
+  const ctx = ruleCtxNow();
+  const res = rulesEngine.evalRules(data.rules.list, ctx, now, data.rules.lastFired);
+  for (const hit of res.fired) {
+    data.rules.lastFired[hit.rule.id] = now;
+    const a = hit.action;
+    if (a.type === 'nudge' || a.type === 'speak') {
+      /* 弹系统通知 + 让渲染层阿刺说话（如果窗口开着） */
+      try { new Notification({ title: `阿刺 · ${hit.rule.name}`, body: a.params.message, silent: !data.settings.sound }).show(); } catch (_) {}
+      const payload = { text: a.params.message, tone: a.params.tone || '损友', rule: hit.rule.name, at: now };
+      try {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('rule:action', payload);
+      } catch (_) {}
+      pushRuleArchive(`${hit.rule.name}：${a.params.message}`);
+    } else if (a.type === 'mood') {
+      try {
+        if (data.aci && data.aci.identity) { data.aci.identity.mood = a.params.mood; }
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('rule:mood', { mood: a.params.mood });
+      } catch (_) {}
+      pushRuleArchive(`${hit.rule.name}：心情切到 ${a.params.mood}`);
+    } else if (a.type === 'log' || a.type === 'praise') {
+      pushRuleArchive(`${hit.rule.name}：${a.params.message || a.params.text || ''}`);
+    }
+  }
+  if (res.fired.length) saveData();
+  return res;
+}
+
+function pushRuleArchive(line) {
+  if (!data.rules) return;
+  const key = dateKey();
+  data.rules.archive = data.rules.archive || {};
+  const list = data.rules.archive[key] || (data.rules.archive[key] = []);
+  list.push({ at: Date.now(), line: String(line).slice(0, 200) });
+  if (list.length > 100) list.splice(0, list.length - 100);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2272,6 +2344,35 @@ function planStartMin(p) {
   return minutesOf(p.time);
 }
 
+/* 开机提醒：每次「进程启动」弹一次，独立于按天的 data.fired 去重与 45 分钟过期窗口。
+ * 旧实现把 boot 计划当普通定时计划处理，两个 bug 会导致开机自启后不提醒：
+ *   ① 用户在应用里新建开机任务时若应用已开且启动不到 45 分钟，data.fired 名额当场被消耗，
+ *      真到开机自启时 firedBefore=true 直接跳过；
+ *   ② bootMinutes 是进程启动时刻，开机后久未看电脑 / 应用跨天运行，now>bootMinutes+45 永远跳过。
+ * 现在用内存集合（进程内，重启即清空）= 每次启动弹一次；隐藏启动漏看时，用户打开主界面再补弹一次。 */
+const bootPrompted = new Set();
+const bootResurfaced = new Set();
+function checkBootReminders(opts) {
+  const key = dateKey();
+  const dow = new Date().getDay();
+  const log = logOf(key);
+  const resurface = !!(opts && opts.resurface);
+  for (const plan of data.plans) {
+    if (plan.when !== 'boot' || plan.enabled === false) continue;
+    if (!(plan.days || []).includes(dow)) continue;
+    if (log[plan.id] && log[plan.id].status === 'done') continue;
+    if (Date.now() < (data.snooze[plan.id] || 0)) continue;
+    if (!resurface && bootPrompted.has(plan.id)) continue;
+    if (resurface && (bootResurfaced.has(plan.id) || !bootPrompted.has(plan.id))) continue;
+    if (resurface) bootResurfaced.add(plan.id); else bootPrompted.add(plan.id);
+    data.lastRemind[`${plan.id}@${key}`] = Date.now();
+    saveData();
+    try { bootLog('[boot-reminder] ' + (resurface ? '补弹' : '触发') + '：' + plan.title); } catch (_) {}
+    openReminder(plan, { repeated: false, boot: true });
+    return; // 一次只弹一个，避免堆叠
+  }
+}
+
 /* ---------------- 灰名单兑换的临时计划 ----------------
  * 负积分（名单升级）状态下，灰名单软件可以「兑换时长」：
  * 按分钟生成一条临时计划插入计划表，兑换期间只放行该灰名单软件，
@@ -2602,6 +2703,7 @@ function checkDueReminders() {
   const now = nowMinutes();
   const due = plansForDate(key);
   for (const plan of due) {
+    if (plan.when === 'boot') continue; // 开机提醒走独立通道 checkBootReminders()
     const planMin = planStartMin(plan);
     const logEntry = logOf(key)[plan.id];
     if (logEntry?.status === 'done') continue;
@@ -2664,14 +2766,14 @@ function openReminder(plan, extra = {}) {
     presentReminder();
   }
 
-  // 60 秒未处理 → 记一次忽略（惩罚）
+  // 60 秒未处理 → 记一次忽略（惩罚）；开机提醒给 3 分钟且不罚（人可能还没坐到电脑前）
   if (!extra.test) {
     setTimeout(() => {
       if (reminderWindow && !reminderWindow.isDestroyed() && reminderWindow.isVisible()) {
         reminderWindow.hide();
-        registerStrike(plan.id);
+        if (!extra.boot) registerStrike(plan.id);
       }
-    }, 60000);
+    }, extra.boot ? 180000 : 60000);
   }
 }
 
@@ -2998,6 +3100,8 @@ function showMainWindow() {
     mainWindow.setAlwaysOnTop(true); // 抢一次置顶，避免被其它窗口压住看起来像"没打开"
     mainWindow.setAlwaysOnTop(false);
     bootLog('主窗口已显示 visible=' + mainWindow.isVisible());
+    /* 隐藏启动（开机自启）时开机提醒可能一闪而过：打开主界面补弹一次（每个开机任务最多补一次） */
+    setTimeout(() => { try { checkBootReminders({ resurface: true }); } catch (_) {} }, 400);
   } catch (err) {
     bootLog('显示主窗口失败：' + (err && err.message));
   }
@@ -3413,6 +3517,55 @@ function registerIpc() {
     return { view: fortress.uiView(d), tick: { state: t.state, message: t.message || null, hoursLeft: t.hoursLeft, released: !!t.released } };
   });
   ipcMain.handle('fortress:allowCloseOnce', () => { fortressAllowCloseOnce = true; return { ok: true }; });
+
+  /* ---------- 规则集市 IPC ---------- */
+  ipcMain.handle('rules:list', () => {
+    const key = dateKey();
+    return {
+      list: data.rules.list,
+      enabled: data.rules.enabled,
+      lastFired: data.rules.lastFired,
+      archive: (data.rules.archive && data.rules.archive[key]) || [],
+      templates: ruleTemplates.list,
+      ctx: ruleCtxNow(),
+    };
+  });
+  ipcMain.handle('rules:save', (_e, rule) => {
+    const clean = rulesEngine.cleanRule(rule);
+    if (!clean) return { ok: false, reason: '规则条件或动作不合法。' };
+    const idx = data.rules.list.findIndex((r) => r.id === clean.id);
+    if (idx >= 0) data.rules.list[idx] = clean; else data.rules.list.push(clean);
+    if (data.rules.list.length > 100) data.rules.list.shift();
+    saveData();
+    return { ok: true, rule: clean };
+  });
+  ipcMain.handle('rules:delete', (_e, id) => {
+    const before = data.rules.list.length;
+    data.rules.list = data.rules.list.filter((r) => r.id !== id);
+    saveData();
+    return { ok: data.rules.list.length < before };
+  });
+  ipcMain.handle('rules:toggle', (_e, id) => {
+    const r = data.rules.list.find((x) => x.id === id);
+    if (!r) return { ok: false };
+    r.enabled = !r.enabled;
+    saveData();
+    return { ok: true, enabled: r.enabled };
+  });
+  ipcMain.handle('rules:setEnabled', (_e, on) => { data.rules.enabled = !!on; saveData(); return { ok: true }; });
+  ipcMain.handle('rules:conflicts', (_e, candidate) => rulesEngine.detectConflicts(data.rules.list, candidate));
+  ipcMain.handle('rules:import', (_e, raw) => {
+    const r = rulesEngine.importPack(raw);
+    if (!r.ok) return r;
+    r.rules.forEach((rule) => {
+      if (data.rules.list.length >= 100) return;
+      data.rules.list.push(rule);
+    });
+    saveData();
+    return { ok: true, added: r.rules.length, meta: r.meta };
+  });
+  ipcMain.handle('rules:export', (_e, meta) => rulesEngine.exportPack(data.rules.list, meta || {}));
+  ipcMain.handle('rules:tick', () => runRuleTick());
   ipcMain.handle('fortress:quitNow', () => {
     fortressAllowCloseOnce = true;
     quitting = true;
@@ -7187,6 +7340,7 @@ function startWakeServer() {
       sweepTempPlans(); // 跨天时自动删除昨天的临时计划
     }, 20000);
     setTimeout(checkDueReminders, 4000);
+    setTimeout(() => checkBootReminders(), 2500); // 开机提醒：进程启动后弹一次（隐藏启动也会弹窗+系统通知）
 
     // 调试：自动化联机测试
     if (process.env.PQ_AUTOCREATE) {
@@ -7264,6 +7418,10 @@ function startWakeServer() {
       }
     } catch (_) {}
   }, 60 * 1000);
+
+  /* 规则集市巡检：每 60 秒求值一次，命中 → 阿刺说话/催促/换心情/写档案 */
+  setInterval(() => { try { runRuleTick(); } catch (_) {} }, 60 * 1000);
+  setTimeout(() => { try { runRuleTick(); } catch (_) {} }, 8000);
 
   app.on('before-quit', () => {
     quitting = true;

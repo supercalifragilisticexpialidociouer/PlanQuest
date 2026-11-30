@@ -140,6 +140,8 @@ function defaultData() {
     sin: (PK() ? PK().defaultSin() : { v: 1, week: '', month: '', weekUsed: 0, monthUsed: 0, total: 0, energy: 100, favor: 0 }),
     /* 战友调度：本命 / 访客 / 派遣 / 纪念馆，随云同步一起走 */
     companion: (PC() ? PC().defaultState() : { active: null, visitor: null, deployment: null, museum: [], pendingGift: null }),
+    /* 规则集市：JSON 配置驱动的反应规则（条件命中→动作），三端同源 */
+    rules: { list: [], lastFired: {}, enabled: true, archive: {} },
   };
 }
 
@@ -164,6 +166,14 @@ function normalize(d) {
   out.overwrite = PO() ? PO().normalizeState(d?.overwrite) : (out.overwrite || { v: 1, count: 0, lastAt: 0, lockUntil: 0, deserter: false, tags: [], vault: [], pendingBoot: null });
   out.sin = PK() ? PK().normalizeSin(d?.sin) : (out.sin || { v: 1, week: '', month: '', weekUsed: 0, monthUsed: 0, total: 0, energy: 100, favor: 0 });
   out.companion = PC() ? PC().normalize(d?.companion) : (out.companion || base.companion);
+  out.rules = {
+    list: Array.isArray(d?.rules?.list)
+      ? (typeof PQRules !== 'undefined' ? d.rules.list.map((r) => PQRules.cleanRule(r)).filter(Boolean) : d.rules.list).slice(0, 100)
+      : [],
+    lastFired: d?.rules?.lastFired && typeof d.rules.lastFired === 'object' ? d.rules.lastFired : {},
+    enabled: d?.rules?.enabled !== false,
+    archive: d?.rules?.archive && typeof d.rules.archive === 'object' ? d.rules.archive : {},
+  };
   return out;
 }
 
@@ -1817,6 +1827,99 @@ window.PQCoreCompanion = {
   },
 };
 
+/* ---------------- 规则集市：页面内求值 + 桥（网页/手机软约束，无进程级拦截） ---------------- */
+function rulesCtxNow() {
+  const key = dateKey();
+  const d = new Date();
+  const due = plansForDate(key).length;
+  const done = completedCount(key);
+  const y = new Date(d.getTime() - 86400000);
+  const ykey = dateKey(y);
+  const ydue = plansForDate(ykey);
+  const streakLost = ydue.length > 0 && !Object.values(data.log[ykey] || {}).some((v) => v && v.status === 'done');
+  return {
+    minute: d.getHours() * 60 + d.getMinutes(), dow: d.getDay(),
+    streak: computeStreak(), due: due, done: done, incomplete: Math.max(0, due - done),
+    pomodoro: (data.pomodoro && data.pomodoro[key]) || 0,
+    points: data.profile.points || 0, streakLost: streakLost,
+  };
+}
+function rulesPushArchive(line) {
+  if (!data.rules) return;
+  const key = dateKey();
+  const list = data.rules.archive[key] || (data.rules.archive[key] = []);
+  list.push({ at: Date.now(), line: String(line).slice(0, 200) });
+  if (list.length > 100) list.splice(0, list.length - 100);
+}
+function rulesTick() {
+  if (typeof PQRules === 'undefined' || !data.rules || !data.rules.enabled || !data.rules.list.length) return null;
+  const now = Date.now();
+  const res = PQRules.evalRules(data.rules.list, rulesCtxNow(), now, data.rules.lastFired);
+  for (const hit of res.fired) {
+    data.rules.lastFired[hit.rule.id] = now;
+    const a = hit.action;
+    if ((a.type === 'nudge' || a.type === 'speak' || a.type === 'praise') && typeof window !== 'undefined') {
+      try { window.dispatchEvent(new CustomEvent('pq-rule-action', { detail: { text: a.params.message, tone: a.params.tone || '损友', rule: hit.rule.name } })); } catch (e) {}
+    }
+    if (a.type === 'mood') {
+      try { window.dispatchEvent(new CustomEvent('pq-rule-mood', { detail: { mood: a.params.mood } })); } catch (e) {}
+    }
+    rulesPushArchive(`${hit.rule.name}：${a.params.message || a.params.text || a.params.mood || ''}`);
+  }
+  if (res.fired.length) saveNow();
+  return res;
+}
+window.PQCoreRules = {
+  list: function () {
+    return {
+      list: data.rules.list, enabled: data.rules.enabled, lastFired: data.rules.lastFired,
+      archive: (data.rules.archive && data.rules.archive[dateKey()]) || [],
+      templates: (typeof PQRuleTemplates !== 'undefined' ? PQRuleTemplates.list : []),
+      ctx: rulesCtxNow(),
+    };
+  },
+  save: function (rule) {
+    if (typeof PQRules === 'undefined') return { ok: false, reason: '规则模块没加载' };
+    const clean = PQRules.cleanRule(rule);
+    if (!clean) return { ok: false, reason: '规则条件或动作不合法。' };
+    const idx = data.rules.list.findIndex((r) => r.id === clean.id);
+    if (idx >= 0) data.rules.list[idx] = clean; else data.rules.list.push(clean);
+    if (data.rules.list.length > 100) data.rules.list.shift();
+    saveNow(); emitState();
+    return { ok: true, rule: clean };
+  },
+  del: function (id) {
+    const before = data.rules.list.length;
+    data.rules.list = data.rules.list.filter((r) => r.id !== id);
+    saveNow(); emitState();
+    return { ok: data.rules.list.length < before };
+  },
+  toggle: function (id) {
+    const r = data.rules.list.find((x) => x.id === id);
+    if (!r) return { ok: false };
+    r.enabled = !r.enabled; saveNow(); emitState();
+    return { ok: true, enabled: r.enabled };
+  },
+  setEnabled: function (on) { data.rules.enabled = !!on; saveNow(); return { ok: true }; },
+  conflicts: function (candidate) {
+    if (typeof PQRules === 'undefined') return [];
+    return PQRules.detectConflicts(data.rules.list, candidate);
+  },
+  importPack: function (raw) {
+    if (typeof PQRules === 'undefined') return { ok: false, reason: '规则模块没加载' };
+    const r = PQRules.importPack(raw);
+    if (!r.ok) return r;
+    r.rules.forEach((rule) => { if (data.rules.list.length < 100) data.rules.list.push(rule); });
+    saveNow(); emitState();
+    return { ok: true, added: r.rules.length, meta: r.meta };
+  },
+  exportPack: function (meta) {
+    if (typeof PQRules === 'undefined') return { rules: [] };
+    return PQRules.exportPack(data.rules.list, meta || {});
+  },
+  tick: function () { return rulesTick(); },
+};
+
 /* ---------------- 初始化 ---------------- */
 loadData();
 bootMinutes = nowMinutes();
@@ -1824,4 +1927,5 @@ bootMinutes = nowMinutes();
 ensureShopDefaults();
 try { moodBoot(); } catch (_) {}
 setInterval(reminderTick, 30 * 1000);
+setInterval(function () { try { rulesTick(); } catch (e) {} }, 60 * 1000);
 setTimeout(reminderTick, 3000);

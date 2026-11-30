@@ -1,5 +1,5 @@
 /* 极简离线壳：断网也能撑一会儿（阿刺不管你有没有网） */
-const CACHE = 'planquest-site-v3';
+const CACHE = 'planquest-site-v4';
 const SHELL = [
   './',
   './index.html',
@@ -8,6 +8,10 @@ const SHELL = [
   './app.js',
   './pq-3d-inline.js',
   './pq-social.js',
+  './pq-rules.js',
+  './pq-rule-templates.js',
+  './pq-cloud-rules.js',
+  './community-rules.js',
   './community.js',
   './icon.svg',
   './manifest.webmanifest',

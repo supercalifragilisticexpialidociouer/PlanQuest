@@ -5579,6 +5579,7 @@ function renderSettings() {
     ${renderCloudPanel()}
     ${lkPanelHTML()}
     ${fortressPanelHTML()}
+    ${typeof PQRulesUI !== 'undefined' ? PQRulesUI.html() : ''}
   `;
 
   const replayBtn = $('#replay-guide');
@@ -5840,6 +5841,7 @@ function renderSettings() {
   bindAiTrainPanel();
   bindAlaEnginePanel();
   bindFortressPanel();
+  if (typeof PQRulesUI !== 'undefined') PQRulesUI.bind();
 }
 
 /* ================= 计划文件（.pqplan）：顶栏常驻 [新建][导入][导出] =================

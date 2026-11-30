@@ -276,6 +276,27 @@ window.api = (() => {
     fortressQuitNow: async () => ({ ok: true }),
     onFortressLockPrompt: (cb) => cb,
     onFortressNotice: (cb) => cb,
+    /* ---------- 规则集市（网页/手机：页面内软约束，无进程级拦截） ---------- */
+    rulesList: async () => (window.PQCoreRules ? window.PQCoreRules.list() : { list: [], templates: [], enabled: false, archive: [] }),
+    rulesSave: async (rule) => (window.PQCoreRules ? window.PQCoreRules.save(rule) : { ok: false, reason: '规则模块没加载' }),
+    rulesDelete: async (id) => (window.PQCoreRules ? window.PQCoreRules.del(id) : { ok: false }),
+    rulesToggle: async (id) => (window.PQCoreRules ? window.PQCoreRules.toggle(id) : { ok: false }),
+    rulesSetEnabled: async (on) => (window.PQCoreRules ? window.PQCoreRules.setEnabled(on) : { ok: false }),
+    rulesConflicts: async (candidate) => (window.PQCoreRules ? window.PQCoreRules.conflicts(candidate) : []),
+    rulesImport: async (raw) => (window.PQCoreRules ? window.PQCoreRules.importPack(raw) : { ok: false, reason: '规则模块没加载' }),
+    rulesExport: async (meta) => (window.PQCoreRules ? window.PQCoreRules.exportPack(meta) : { rules: [] }),
+    rulesTick: async () => (window.PQCoreRules ? window.PQCoreRules.tick() : null),
+    onRuleAction: (cb) => {
+      const h = (e) => cb(e.detail);
+      window.addEventListener('pq-rule-action', h);
+      return () => window.removeEventListener('pq-rule-action', h);
+    },
+    onRuleMood: (cb) => {
+      const h = (e) => cb(e.detail);
+      window.addEventListener('pq-rule-mood', h);
+      return () => window.removeEventListener('pq-rule-mood', h);
+    },
+
     guardToggle: (p) => guardToggle(p || {}),
     guardProcesses: () => guardProcesses(),
     guardAdminRestart: async () => ({ ok: true, alreadyAdmin: true }),

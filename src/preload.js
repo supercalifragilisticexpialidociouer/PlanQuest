@@ -338,6 +338,27 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('fortress:notice', handler);
   },
 
+  /* ---------- 规则集市（JSON 规则配置 + 可视化编辑器 + 冲突检测） ---------- */
+  rulesList: () => ipcRenderer.invoke('rules:list'),
+  rulesSave: (rule) => ipcRenderer.invoke('rules:save', rule),
+  rulesDelete: (id) => ipcRenderer.invoke('rules:delete', id),
+  rulesToggle: (id) => ipcRenderer.invoke('rules:toggle', id),
+  rulesSetEnabled: (on) => ipcRenderer.invoke('rules:setEnabled', on),
+  rulesConflicts: (candidate) => ipcRenderer.invoke('rules:conflicts', candidate),
+  rulesImport: (raw) => ipcRenderer.invoke('rules:import', raw),
+  rulesExport: (meta) => ipcRenderer.invoke('rules:export', meta),
+  rulesTick: () => ipcRenderer.invoke('rules:tick'),
+  onRuleAction: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('rule:action', handler);
+    return () => ipcRenderer.removeListener('rule:action', handler);
+  },
+  onRuleMood: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('rule:mood', handler);
+    return () => ipcRenderer.removeListener('rule:mood', handler);
+  },
+
   onState: (cb) => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('state:update', handler);
