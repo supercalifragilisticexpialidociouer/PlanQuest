@@ -71,6 +71,10 @@ def main():
     size = os.path.getsize(ZIP)
     sha = sha256_of(ZIP)
     print('zip entries = %d, size = %d, sha256 = %s' % (n, size, sha))
+    # 备份包与主包字节一致（供下载站镜像/备用源使用）
+    backup = os.path.join(DIST, 'releases', 'PlanQuest-win64-portable-backup.zip')
+    os.makedirs(os.path.dirname(backup), exist_ok=True)
+    shutil.copy2(ZIP, backup)
 
     vj = os.path.join(DIST, 'version.json')
     with open(vj, encoding='utf-8') as f:
@@ -96,6 +100,9 @@ def main():
                   '接受 PK 挑战需持有挑战券；安装助手全中文 + ZIP 初始无用户数据')
     v['portable']['size'] = size
     v['portable']['sha256'] = sha
+    if isinstance(v.get('portableBackup'), dict):
+        v['portableBackup']['size'] = size
+        v['portableBackup']['sha256'] = sha
     with open(vj, 'w', encoding='utf-8') as f:
         json.dump(v, f, ensure_ascii=False, indent=2)
         f.write('\n')
