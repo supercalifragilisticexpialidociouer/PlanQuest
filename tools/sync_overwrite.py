@@ -97,7 +97,7 @@ def patch_index(path, label):
             print('  MISS  ' + label + ' (文件不存在)')
             return False
         return True
-    tags = ['aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'pq-rules-ui.js', 'onboarding.js', 'plan-overwrite.js', 'pq-pet.js',
+    tags = ['aci-perk.js', 'contract-fine.js', 'pq-identity.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'pq-rules-ui.js', 'onboarding.js', 'plan-overwrite.js', 'pq-pet.js',
             'pq-cloud-config.js', 'pq-cloud-guestbook.js', 'pq-guestbook.js',
             'pq-banter.js', 'pq-care.js', 'pq-memory.js', 'pq-emotion.js', 'pq-companion.js',
             'pq-social.js', 'pq-3d-inline.js']
@@ -184,7 +184,7 @@ RENDER_DIRS = [
     os.path.join(EDRIVE, 'src', 'renderer'),
 ]
 RENDER_FILES = ['app.js', 'styles.css', 'buddy.js', 'api-bridge.js', 'buddy3d.js',
-                'pq-3d-inline.js', 'aci-skin.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'pq-rules-ui.js', 'onboarding.js', 'msg-center.js',
+                'pq-3d-inline.js', 'aci-skin.js', 'aci-perk.js', 'contract-fine.js', 'pq-identity.js', 'pq-cognition.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'pq-rules-ui.js', 'onboarding.js', 'msg-center.js',
                 'plan-overwrite.js', 'pq-pet.js', 'pq-cloud-config.js', 'pq-cloud-guestbook.js',
                 'pq-guestbook.js', 'pq-companion.js', 'pq-banter.js', 'pq-care.js',
                 'pq-memory.js', 'pq-emotion.js', 'pq-social.js', 'legion-chat.js',
@@ -198,7 +198,7 @@ MAIN_DIRS = [
     os.path.join(EDRIVE, 'src'),
 ]
 MAIN_FILES = ['main.js', 'preload.js', 'aci-core.js', 'aci-skin.js', 'aci-perk.js',
-              'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-mailer.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js',
+              'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-mailer.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'pq-cognition.js',
               'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
               'version-hash.js', 'ala-llm.js']
 
@@ -293,7 +293,7 @@ SHARED_FILES = [
 def main():
     all_ok = True
     print('=== 0. 生成渲染层 UMD 副本（src/*.js → src/renderer/*.js） ===')
-    for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'ala-llm.js']:
+    for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'ala-llm.js', 'pq-identity.js']:
         all_ok &= copy(p('src', f), p('src', 'renderer', f), 'src/renderer/' + f)
 
     print('=== 1. 渲染层镜像（含桌面运行副本） ===')

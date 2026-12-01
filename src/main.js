@@ -40,6 +40,9 @@ const alaTTS = require('./ala-tts');
 const updateFlow = require('./update-flow');
 const aciCore = require('./aci-core');
 const skinCore = require('./aci-skin');
+/* 身份系统：称号 / 兑换 / 退出前置提醒（纯逻辑在 pq-identity.js） */
+const identityLib = require('./pq-identity');
+const cognitionLib = require('./pq-cognition');
 /* 堡垒模式（自愿开启 · 守护密码锁定 · 恢复码 · 身份熔断） */
 const fortress = require('./pq-fortress');
 /* 一把钥匙：堡垒不再单独持有密码，改为复用全局守护密码（用户可感知的「一套密码开所有锁」） */
@@ -104,6 +107,10 @@ let unlistedWindow = null;
 let quitting = false;
 /* 堡垒模式：密码验证通过后允许「下一次」关闭/退出（一次性，用完即焚） */
 let fortressAllowCloseOnce = false;
+/* 身份系统：退出前已确认（扣钱 / 用券）后放行这一次关闭 */
+let identityQuitAllow = false;
+/* 系统正在关机 / 注销：这时候一律不拦，也不能把弹窗糊到用户脸上 */
+let sessionEnding = false;
 let funAllowUntil = 0; // 娱乐房期间灰名单放行截止时间
 let pickedDisplaySource = null; // 用户选定的屏幕共享源（一次性授权）
 let pendingOpenFile = null;     // 双击 .pqplan 启动时待处理的文件路径
@@ -150,7 +157,7 @@ function defaultData() {
       pkRepo: { owner: '', repo: '', branch: 'main', token: '', oauthAt: 0, backup: { owner: '', repo: '', branch: 'main' } },
       pkOAuth: { clientId: '' },  // GitHub OAuth App 的 Client ID（一次性，Device Flow 用）
     },
-    profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0 },
+    profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0, birthday: '' },
     plans: [],
     log: {},       // log['2026-10-27'] = { [planId]: { status, at, points } }
     fired: {},     // fired['2026-10-27'] = { [planId]: true }
@@ -221,6 +228,7 @@ function defaultData() {
     friendMsgs: {},  // friendMsgs[uid] = 消息数组（24h 焚毁，本地缓存上限 200 条）
     friendSeen: {},  // friendSeen[uid] = 已读到的消息时间戳（决定「N 条新消息」算几条）
     sandbox: null,   // .pqplan 沙箱：{ text, src, at, expiresAt, promoted }
+    identity: identityLib.defaultState(), // 身份系统：称号 / 赦免券 / 见证权 / 兑换记录
     aci: aciCore.defaultAci(), // 阿刺养成 + 战友 PK 状态（aci-core.js），独立于用户积分等级
     /* .pqplan 覆盖账本：阶梯次数 / 逃兵标签 / 24h 冻结 / 加密备份索引（密文另存 vault 文件） */
     overwrite: planOverwrite.defaultState(),
@@ -244,6 +252,8 @@ function normalize(d) {
   out.pomodoro = d?.pomodoro && typeof d.pomodoro === 'object' ? d.pomodoro : {};
   out.focus = d?.focus && typeof d.focus === 'object' ? d.focus : {};
   out.mits = d?.mits && typeof d.mits === 'object' ? d.mits : {};
+  out.review = d?.review && typeof d.review === 'object' ? d.review : {}; // review['2026-12-01'] = { q:[a1,a2,a3], at }
+  out.cognition = d?.cognition && typeof d.cognition === 'object' ? d.cognition : {}; // 节律手动纠偏 / 闭嘴券
   out.reminderStrikes = d?.reminderStrikes && typeof d.reminderStrikes === 'object' ? d.reminderStrikes : {};
   out.guardian = { ...base.guardian, ...(d?.guardian && typeof d.guardian === 'object' ? d.guardian : {}) };
   out.guardPassword = guardRecovery.ensure(d?.guardPassword && typeof d.guardPassword === 'object' ? d.guardPassword : {});
@@ -255,6 +265,7 @@ function normalize(d) {
   out.goals = Array.isArray(d?.goals) ? d.goals : [];
   out.contracts = Array.isArray(d?.contracts) ? d.contracts : [];
   out.contractProjects = Array.isArray(d?.contractProjects) ? d.contractProjects : [];
+  out.identity = identityLib.ensure(d?.identity);
   out.diary = d?.diary && typeof d.diary === 'object' ? d.diary : {};
   out.reviews = d?.reviews && typeof d.reviews === 'object' ? d.reviews : {};
   out.makeups = d?.makeups && typeof d.makeups === 'object' ? d.makeups : {};
@@ -1840,6 +1851,13 @@ function doCheckin(planId, key = dateKey(), password) {
   if (pk && pk.buff && pk.buff.pct > 0 && key >= pk.buff.from && key <= pk.buff.to) {
     gained += Math.round((gained) * (pk.buff.pct / 100));
   }
+  /* 生日光环：当日打卡双倍里程（只加不减；补签、历史回溯不走这里，拿不到） */
+  let birthdayBonus = 0;
+  const bInfo = cognitionLib.birthdayInfo(String(data.profile.birthday || ''), key);
+  if (bInfo.ok && bInfo.isBirthday) {
+    birthdayBonus = gained;
+    gained += birthdayBonus;
+  }
 
   data.log[key][planId] = { status: 'done', at: Date.now(), points: gained, bonus, weekendBonus };
   setProfilePoints((data.profile.points || 0) + gained);
@@ -1938,6 +1956,246 @@ function microComplete(stepKey, key = dateKey()) {
     points: data.profile.points,
     message: `离正分又近了 ${step.gain} 分，继续保持。`,
   };
+}
+
+
+/* ---------------- 身份系统：称号 / 兑换 / 退出前置 ----------------
+   规则全在 src/pq-identity.js（纯函数，单测覆盖），这里只负责读账本、落库、发消息。 */
+function identityContext() {
+  const snap = snapshot();
+  const today = dateKey();
+  const projects = snap.contractProjects || [];
+  const tasks = (snap.todayPlans || []).filter((p) => p.contract);
+  const left = tasks.filter((p) => p.status !== 'done').length;
+  const allDone = tasks.length > 0 && left === 0;
+  const owe = projects.reduce((sum, c) => sum + (Number(c.todayOwe) || 0), 0);
+  const stats = identityLib.contractStats(projects, today, allDone);
+  const st = identityLib.ensure(data.identity);
+  return { snap, today, projects, tasks, left, allDone, owe, stats, st };
+}
+
+/* 今天还剩几件契约任务 —— 随手落盘。
+   直接关机、断电、任务管理器结束进程都不会走到退出弹窗，
+   所以这个数不能只在关闭时算，要一直在账上。 */
+function markDayLeft() {
+  try {
+    const { today, left, owe } = identityContext();
+    const st = identityLib.ensure(data.identity);
+    const cur = st.todayLeft || { date: '', left: 0, owe: 0, at: 0 };
+    if (cur.date === today && Number(cur.left) === left && Number(cur.owe) === owe) return false;
+    /* 跨天了：把上一次那份挪进存档，供下次打开时说一句。不能直接覆盖，
+       否则「昨天还剩几件」每天都变 0，等于没记。 */
+    if (cur.date && cur.date !== today) {
+      st.dayLeft = { date: cur.date, left: Number(cur.left) || 0, owe: Number(cur.owe) || 0, at: Number(cur.at) || 0 };
+    }
+    st.todayLeft = { date: today, left, owe, at: Date.now() };
+    data.identity = st;
+    saveNow();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/* 上一次关掉时还剩几件：只看存档，且太旧的不提（隔了三天还说就没意思了） */
+function carryOverLine(today, st) {
+  const dl = st && st.dayLeft && typeof st.dayLeft === 'object' ? st.dayLeft : null;
+  if (!dl || !dl.date || dl.date === today) return '';
+  const left = Number(dl.left) || 0;
+  if (left <= 0) return '';
+  const gap = Math.round((new Date(today + 'T00:00:00') - new Date(dl.date + 'T00:00:00')) / 86400000);
+  if (!(gap >= 1 && gap <= 2)) return '';
+  const owe = Number(dl.owe) || 0;
+  const day = String(dl.date).slice(5).replace('-', '/');
+  return `上次你关掉（${day}）的时候还剩 ${left} 件契约任务没做完，${owe > 0 ? `当时算下来当天契约金 ¥${owe}。` : ''}今天从这儿接着算，不用重头。`;
+}
+
+/* 今日问候：一天只主动说一次，之后的渲染从 dashboard 里取缓存文案 */
+function identityGreet(force) {
+  markDayLeft(); // 先把上一次的存档挪好，carry 才有东西可说
+  const { today, st } = identityContext();
+  const carry = carryOverLine(today, st);
+  if (!force && st.greeted[today]) {
+    return { ok: false, already: true, greeting: identityLib.greeting(new Date().getHours()), carry };
+  }
+  st.greeted = Object.assign({}, st.greeted, { [today]: true });
+  data.identity = st;
+  saveNow();
+  const g = identityLib.greeting(new Date().getHours());
+  return { ok: true, greeting: g, carry };
+}
+
+/* 新手契约：打开就算完成 1 件事。只发一次，不重复薅分 */
+function identityNovice() {
+  const st = identityLib.ensure(data.identity);
+  if (st.noviceAt) return { ok: false, message: '这份契约已经交付过了' };
+  st.noviceAt = Date.now();
+  data.identity = st;
+  setProfilePoints((Number(data.profile.points) || 0) + identityLib.NOVICE.gain);
+  saveNow();
+  broadcast();
+  return {
+    ok: true,
+    gain: identityLib.NOVICE.gain,
+    points: data.profile.points,
+    message: '？？？你居然真的打开了？行吧，算你 1 分。',
+  };
+}
+
+function identityDashboard() {
+  markDayLeft(); // 跨天后先归档上一次的余量，别让存档被今天的实时值冲掉
+  const { today, owe, left, stats, st, snap } = identityContext();
+  const totalDays = stats.totalDays;
+  const title = identityLib.effectiveTitle(st, totalDays);
+  const yd = new Date();
+  yd.setDate(yd.getDate() - 1);
+  const yk = dateKey(yd);
+  const ydue = plansForDate(yk).length;
+  const ydone = completedCount(yk);
+  const yfocus = Number((data.focus || {})[yk]) || 0;
+  const points = Number(data.profile.points) || 0;
+  /* 最近 7 天：排了多少、做了多少（理想距离报告用他自己的速度算） */
+  let weekDue = 0, weekDone = 0;
+  for (let i = 0; i < 7; i++) {
+    const d7 = new Date();
+    d7.setDate(d7.getDate() - i);
+    const k7 = dateKey(d7);
+    weekDue += plansForDate(k7).length;
+    weekDone += completedCount(k7);
+  }
+  const vow = identityLib.normalizeVow(st.vow);
+  const allKeys = Object.keys(data.log || {}).sort();
+  const span = allKeys.length ? Math.max(1, Math.round((new Date(today) - new Date(allKeys[0])) / 86400000) + 1) : 1;
+  const activeDays = allKeys.filter((k) => completedCount(k) > 0).length;
+  const report = identityLib.distanceReport({
+    weekDone, weekDue, totalDone: Number(data.profile.totalDone) || 0,
+    activeDays, span, vow: identityLib.vowLine(vow),
+  });
+  return {
+    points,
+    vow: { text: vow.text, line: identityLib.vowLine(vow), ready: identityLib.vowReady(vow), skipped: vow.skipped },
+    needVow: !identityLib.vowReady(vow) && !vow.skipped,
+    report,
+    miles: points, // 里程：同一个数，换个说法（界面用「里程」）
+    today,
+    owe,
+    left,
+    title,
+    totalDays,
+    run: stats.run,
+    next: identityLib.nextTitle(totalDays),
+    pardon: st.pardon,
+    witness: !!st.witnessAt,
+    voice: !!st.voiceAt,
+    noviceDone: !!st.noviceAt,
+    greetedToday: !!st.greeted[today],
+    greeting: identityLib.greeting(new Date().getHours()),
+    yesterday: { due: ydue, done: ydone, focus: yfocus, line: identityLib.yesterdayLine({ due: ydue, done: ydone, focus: yfocus }) },
+    carry: carryOverLine(today, st),
+    rewards: identityLib.REWARDS.map((r) => ({
+      key: r.key, name: r.name, cost: r.cost, desc: r.desc,
+      owned: st.purchased.indexOf(r.key) >= 0,
+      ok: identityLib.canRedeem(st, points, r.key).ok,
+      reason: identityLib.canRedeem(st, points, r.key).reason,
+    })),
+    reviveTitle: identityLib.revokeLine(title.name),
+  };
+}
+
+/* 契约誓言：坐标。强制但不重 —— 可以选预设，也可以只写一个词。 */
+function identityVow() {
+  const st = identityLib.ensure(data.identity);
+  return {
+    vow: st.vow,
+    line: identityLib.vowLine(st.vow),
+    ready: identityLib.vowReady(st.vow),
+    needAsk: !identityLib.vowReady(st.vow) && !st.vow.skipped,
+    ask: identityLib.VOW_ASK,
+    confirm: identityLib.VOW_CONFIRM,
+    skipWarn: identityLib.VOW_SKIP_WARN,
+    presets: identityLib.VOW_PRESETS,
+  };
+}
+
+function identityVowSet(payload) {
+  const st = identityLib.ensure(data.identity);
+  const text = String((payload && payload.text) || '').trim().slice(0, 60);
+  const preset = String((payload && payload.preset) || '');
+  if (!text && !preset) return { ok: false, message: '至少留一个词。一个就够。' };
+  st.vow = { text: text, preset: text ? '' : preset, at: Date.now(), skipped: false, skippedAt: 0 };
+  data.identity = st;
+  saveNow();
+  broadcast();
+  return { ok: true, vow: st.vow, line: identityLib.vowLine(st.vow) };
+}
+
+function identityVowSkip() {
+  const st = identityLib.ensure(data.identity);
+  st.vow.skipped = true;
+  st.vow.skippedAt = Date.now();
+  data.identity = st;
+  saveNow();
+  broadcast();
+  return { ok: true, message: identityLib.VOW_SKIP_WARN };
+}
+
+function identityRedeem(key) {
+  const st = identityLib.ensure(data.identity);
+  const points = Number(data.profile.points) || 0;
+  const r = identityLib.redeem(st, points, key);
+  if (!r.ok) return { ok: false, message: r.reason };
+  data.identity = r.state;
+  setProfilePoints(r.points);
+  saveNow();
+  broadcast();
+  return { ok: true, message: r.message, points: data.profile.points };
+}
+
+function identityReview() {
+  return identityLib.historyReview(data, dateKey());
+}
+
+/* 退出前拦截：只有「今天有契约欠款」才拦，没排任务不烦人 */
+function identityQuitCheck() {
+  const { owe, left, st } = identityContext();
+  /* 关窗口不是毁约：契约项目还在，明天照旧。所以这里只提醒「今天这几件没做完」，
+     不写任何「契约破裂」的账 —— 破裂只能由用户自己明说放弃。 */
+  markDayLeft();
+  return { owe, left, pardon: st.pardon, canPardon: !!st.pardon, warn: left > 0 };
+}
+
+function identityQuitResolve(decision) {
+  const { today, projects, owe, st } = identityContext();
+  if (decision === 'stay') return { ok: true, quit: false };
+  if (decision === 'pardon') {
+    if (!st.pardon) return { ok: false, message: '你没有赦免券' };
+    st.pardon = 0;
+    st.pardonUsedAt = Date.now();
+    data.identity = st;
+    projects.forEach((c) => {
+      if (c.todayOwe > 0) {
+        const target = (data.contractProjects || []).find((x) => x.id === c.id);
+        if (target) {
+          target.paid = target.paid || {};
+          target.paid[today] = true;
+        }
+      }
+    });
+    saveNow();
+    broadcast();
+    return { ok: true, quit: true, message: '赦免券已用：这次不扣。只有这一张。' };
+  }
+  /* pay：只是「今天就这样了」，不是放弃契约。账按当天实际完成情况计，
+     项目与称号都不动 —— 第二天打开还是同一个契约，接着做。 */
+  if (decision === 'pay' && owe > 0) {
+    st.lastQuitAt = Date.now();
+    st.lastQuitOwe = owe;
+    data.identity = st;
+    saveNow();
+    markDayLeft();
+    broadcast();
+  }
+  return { ok: true, quit: true };
 }
 
 /* ---------------- 缓冲功能总闸 ----------------
@@ -2790,11 +3048,25 @@ function openReminder(plan, extra = {}) {
   }
 }
 
-function presentReminder() {
+function presentReminder(attempt = 0) {
   if (!reminderWindow || reminderWindow.isDestroyed()) return;
-  reminderWindow.setAlwaysOnTop(true, 'screen-saver');
-  reminderWindow.show();
-  reminderWindow.focus();
+  const win = reminderWindow;
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.show();
+  win.focus();
+  /* 显示后再验一次：画面上真有卡片才留下。
+     透明窗口一旦没内容，就是一个看不见、却把鼠标和滚轮全吃掉的空框——
+     用户点不到、滚不动，还以为软件卡死在中间。宁可这次不弹，也不留空框。 */
+  win.webContents
+    .executeJavaScript(
+      "(function(){var c=document.querySelector('.card');return !!(c && c.getBoundingClientRect().height>20 && document.body.innerText.trim());})()"
+    )
+    .then((painted) => {
+      if (!win || win.isDestroyed() || painted) return;
+      if (attempt < 4) return setTimeout(() => presentReminder(attempt + 1), 280);
+      try { win.hide(); } catch (_) {}
+    })
+    .catch(() => {});
   // 调试用：PQ_SHOT_R=<路径> 时自动截取提醒弹窗画面
   if (process.env.PQ_SHOT_R) {
     setTimeout(async () => {
@@ -3007,8 +3279,40 @@ function createMainWindow() {
     }
   });
 
+  /* Windows 关机 / 注销前会给一个询问；从这里开始到进程结束，一律不拦截关闭 */
+  mainWindow.on('query-session-end', () => {
+    sessionEnding = true;
+    try { markDayLeft(); } catch (_) {}
+    try { saveNow(); } catch (_) {}
+  });
+  mainWindow.on('session-end', () => {
+    sessionEnding = true;
+    try { markDayLeft(); } catch (_) {}
+    try { saveNow(); } catch (_) {}
+  });
+
   mainWindow.on('close', (e) => {
     fortressSync();
+    /* 系统关机 / 注销：不许拦，也不许弹窗。只把当天的账写死，别拖住关机流程。 */
+    if (sessionEnding) {
+      try { markDayLeft(); } catch (_) {}
+      try { saveNow(); } catch (_) {}
+      return;
+    }
+    /* 惩罚前置：今天还有契约欠款时，先算清账再让你走（不是第二天甩账单） */
+    if (!quitting && !identityQuitAllow) {
+      try {
+        const q = identityQuitCheck();
+        if (q.warn) {
+          e.preventDefault();
+          mainWindow.show();
+          mainWindow.focus();
+          mainWindow.webContents.send('identity:quitWarn', q);
+          return;
+        }
+      } catch (_) {}
+    }
+    identityQuitAllow = false;
     /* 堡垒模式：× 与 Alt+F4 都不是出口，藏进托盘并提醒「退出需要守护密码」 */
     if (!quitting && fortressEngaged() && !fortressAllowCloseOnce) {
       e.preventDefault();
@@ -3050,7 +3354,9 @@ function createReminderWindow() {
     alwaysOnTop: true,
     skipTaskbar: false,
     transparent: true,
-    hasShadow: true,
+    /* 透明窗口 + 系统阴影 = 桌面上一个看得见边框、点不进去的空框。
+       3.0.0 报的「中间有个隐形的框，鼠标进去就划不动」就是这个阴影框。 */
+    hasShadow: false,
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -3080,7 +3386,7 @@ function showUnlistedWindow(payload) {
     alwaysOnTop: true,
     skipTaskbar: false,
     transparent: true,
-    hasShadow: true,
+    hasShadow: false, // 同提醒窗：透明窗不要系统阴影，否则空着的时候是个「隐形的框」
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -3238,7 +3544,7 @@ function createTray() {
       magic: PLAN_MAGIC,
       format: PLAN_FORMAT,
       app: 'PlanQuest',
-      version: '2.9.11',
+      version: '3.0.0',
       exportedAt: new Date().toISOString(),
       from: 'PlanQuest 桌面版',
       checksum: planSha256(JSON.stringify(payload)),
@@ -4025,7 +4331,7 @@ function registerIpc() {
       magic: PLAN_MAGIC,
       format: PLAN_FORMAT,
       app: 'PlanQuest',
-      version: '2.9.11',
+      version: '3.0.0',
       exportedAt: new Date().toISOString(),
       from: 'PlanQuest 空白模板',
       checksum: planSha256(JSON.stringify(payload)),
@@ -4267,7 +4573,7 @@ function registerIpc() {
         target = /\.pqplan$/i.test(res.filePath) ? res.filePath : res.filePath + '.pqplan';
       }
       const env = {
-        magic: PLAN_MAGIC, format: PLAN_FORMAT, app: 'PlanQuest', version: '2.9.11',
+        magic: PLAN_MAGIC, format: PLAN_FORMAT, app: 'PlanQuest', version: '3.0.0',
         exportedAt: new Date().toISOString(), from: 'PlanQuest 编辑',
         checksum: planSha256(JSON.stringify(payload)), data: payload,
       };
@@ -5032,8 +5338,12 @@ function registerIpc() {
   ipcMain.handle('profile:update', (_e, patch) => {
     if (patch?.name) data.profile.name = String(patch.name).slice(0, 12);
     if (patch?.avatar) data.profile.avatar = String(patch.avatar).slice(0, 4);
+    if (typeof patch?.birthday === 'string') {
+      const b = patch.birthday.trim();
+      data.profile.birthday = /^\d{4}-\d{2}-\d{2}$/.test(b) ? b : '';
+    }
     saveNow();
-    return { ok: true };
+    return { ok: true, birthday: data.profile.birthday || '' };
   });
 
   /* AI 盯学扣分：摸鱼检测触发，走惩罚通道（允许扣成负分） */
@@ -5561,6 +5871,184 @@ function registerIpc() {
 
   /* 微目标：欠分时完成极小步骤 → 负分回升 */
   ipcMain.handle('micro:complete', (_e, stepKey) => microComplete(stepKey));
+  /* 身份系统：问候 / 新手契约 / 兑换 / 见证权 / 退出前置 */
+  ipcMain.handle('identity:dashboard', () => identityDashboard());
+  ipcMain.handle('identity:greet', (_e, force) => identityGreet(!!force));
+  ipcMain.handle('identity:novice', () => identityNovice());
+  ipcMain.handle('identity:redeem', (_e, key) => identityRedeem(key));
+  ipcMain.handle('identity:review', () => identityReview());
+  ipcMain.handle('identity:vow', () => identityVow());
+  ipcMain.handle('identity:vowSet', (_e, payload) => identityVowSet(payload));
+  ipcMain.handle('identity:vowSkip', () => identityVowSkip());
+  ipcMain.handle('identity:quitCheck', () => identityQuitCheck());
+  ipcMain.handle('identity:quitResolve', (_e, decision) => {
+    const r = identityQuitResolve(decision);
+    if (r.ok && r.quit) {
+      identityQuitAllow = true;
+      setTimeout(() => { quitting = true; app.quit(); }, 120);
+    }
+    return r;
+  });
+  /* ---------------- 认知层：节律 / 七球 / 复盘三问 / 生日 ----------------
+     规则在 src/pq-cognition.js（纯函数，单测覆盖），这里只读账本、存日期。
+     生物节律是娱乐性参考，不做医疗或决策依据。 */
+  function cognitionStore() {
+    data.cognition = data.cognition && typeof data.cognition === 'object' ? data.cognition : {};
+    const st = data.cognition;
+    if (!st.today || typeof st.today !== 'object') st.today = {}; // 手动纠偏值：date -> {physical,emotional,intellectual}
+    if (!st.count || typeof st.count !== 'object') st.count = {}; // 每天每条线的调节次数
+    if (!Array.isArray(st.log)) st.log = [];
+    if (typeof st.silentUntil !== 'number') st.silentUntil = 0; // 生日闭嘴券
+    return st;
+  }
+
+  function cognitionState() {
+    const today = dateKey();
+    const tm = new Date();
+    tm.setDate(tm.getDate() + 1);
+    const tk = dateKey(tm);
+    const birth = String(data.profile.birthday || '');
+    const st = cognitionStore();
+    const raw = cognitionLib.biorhythm(birth, today, tk);
+    const bd = cognitionLib.birthdayInfo(birth, today);
+    const manual = (st.today[today] || {});
+
+    /* 今日三条线：有手动值就用手动值，其余按生日推算 */
+    let rhythm = raw;
+    if (raw.ok) {
+      const pick = (k) => (manual[k] === undefined || manual[k] === null ? Number(raw[k]) || 0 : Number(manual[k]));
+      const p = pick('physical'), e = pick('emotional'), i = pick('intellectual');
+      rhythm = {
+        ok: true,
+        physical: p,
+        emotional: e,
+        intellectual: i,
+        avg: Math.round((p + e + i) / 3),
+        trend: raw.trend,
+        next: raw.next,
+        states: {
+          physical: cognitionLib.trendState(p, raw.trend.physical),
+          emotional: cognitionLib.trendState(e, raw.trend.emotional),
+          intellectual: cognitionLib.trendState(i, raw.trend.intellectual),
+        },
+        manual: { physical: manual.physical !== undefined, emotional: manual.emotional !== undefined, intellectual: manual.intellectual !== undefined },
+      };
+    }
+    const verdict = cognitionLib.rhythmVerdict(rhythm);
+    const plans = snapshot().todayPlans || [];
+    const allDone = plans.length > 0 && plans.every((p) => p.status === 'done');
+    const keys = Object.keys(data.review || {}).sort();
+    const last = keys.length ? keys[keys.length - 1] : '';
+    const daysSince = last ? cognitionLib.daysBetween(last, today) : 0;
+    const limit = cognitionLib.adjustLimit(bd.isBirthday);
+    const used = {};
+    ['physical', 'emotional', 'intellectual'].forEach((k) => (used[k] = cognitionLib.adjustUsed(st, today, k)));
+    const silentLeft = Math.max(0, Math.round((Number(st.silentUntil) || 0) - Date.now()));
+    /* 提醒递减：第 1 天说，2-3 天轻轻说，第 4 天起只在卡片上标颜色；状态一变重新算 */
+    const levelKey = verdict.level + '|' + (verdict.singles || []).map((x) => x.key + x.kind).join(',');
+    const prevRemind = st.remind && typeof st.remind === 'object' ? st.remind : {};
+    const sameLevel = prevRemind.level === levelKey;
+    const streak = sameLevel ? (Number(prevRemind.streak) || 0) : 0;
+    const remindDue = prevRemind.date !== today && !!birth && raw.ok && (verdict.level !== 'normal' || (verdict.singles || []).length > 0) && streak < 3;
+    return {
+      today,
+      birthday: birth,
+      hasBirth: !!birth,
+      rhythm,
+      series: raw.ok ? cognitionLib.rhythmSeries(birth, today, -10, 10) : [],
+      verdict,
+      advise: cognitionLib.advise(rhythm.avg),
+      rhythmLine: verdict.lines[0] || '',
+      tone: cognitionLib.rhythmTone(rhythm),
+      isBirthday: !!bd.isBirthday,
+      isBirthMonth: !!bd.isMonth,
+      daysToBirthday: bd.daysTo,
+      age: bd.age,
+      birthdayLine: cognitionLib.birthdayTone(rhythm, bd),
+      halo: {
+        on: !!bd.isBirthday,
+        silentLeft,
+        doubleMiles: !!bd.isBirthday,
+        silenceAvailable: !!bd.isBirthday && silentLeft <= 0,
+      },
+      adjust: { limit, used, manual },
+      cap: { used: plans.length, max: cognitionLib.DAILY_MAX },
+      remind: { due: remindDue, streak, level: levelKey, line: (verdict.lines || [])[0] || '' },
+      review: {
+        doneToday: !!data.review[today],
+        due: allDone && !data.review[today],
+        daysSince,
+        prompt: cognitionLib.reviewPrompt(daysSince),
+        questions: cognitionLib.REVIEW_QUESTIONS,
+      },
+    };
+  }
+
+  ipcMain.handle('cognition:state', () => cognitionState());
+  ipcMain.handle('cognition:review', (_e, payload) => {
+    const today = dateKey();
+    const answers = (Array.isArray(payload?.answers) ? payload.answers : [])
+      .map((x) => String(x || '').trim().slice(0, 200));
+    data.review = data.review || {};
+    data.review[today] = { q: answers, at: Date.now() };
+    saveNow();
+    return { ok: true, today };
+  });
+
+  /* 手动纠偏：今天就是不行 → 你说得算。限次、留痕、可重置。 */
+  ipcMain.handle('cognition:adjust', (_e, { key, value } = {}) => {
+    const today = dateKey();
+    const st = cognitionStore();
+    const bd = cognitionLib.birthdayInfo(String(data.profile.birthday || ''), today);
+    const norm = String(key || '');
+    if (['physical', 'emotional', 'intellectual', 'all'].indexOf(norm) < 0) return { ok: false, message: '没有这条曲线' };
+    const keys = norm === 'all' ? ['physical', 'emotional', 'intellectual'] : [norm];
+    let out = null;
+    let blocked = null;
+    for (const k of keys) {
+      const r = cognitionLib.applyAdjust(st, today, k, value, bd.isBirthday);
+      if (!r.ok) { blocked = r; continue; }
+      out = r;
+    }
+    if (!out) return { ok: false, message: (blocked && blocked.line) || '今天改不动了', state: cognitionState() };
+    saveNow();
+    broadcast();
+    const lineKey = value === 'reset' || value === null ? 'reset' : Number(value) >= 60 ? 'high' : Number(value) <= -60 ? 'low' : 'custom';
+    return { ok: true, line: cognitionLib.ADJUST_LINES[lineKey], state: cognitionState() };
+  });
+  ipcMain.handle('cognition:reset', () => {
+    const st = cognitionStore();
+    st.today = {};
+    st.count = {};
+    st.log = [];
+    saveNow();
+    broadcast();
+    return { ok: true, line: '基线重置了。那些手动值全清了，重新从生日算。别指望我把你之前的账也清了。' };
+  });
+
+  /* 生日闭嘴券：一小时不弹任何提醒 */
+  ipcMain.handle('cognition:silence', () => {
+    const st = cognitionStore();
+    const today = dateKey();
+    const bd = cognitionLib.birthdayInfo(String(data.profile.birthday || ''), today);
+    if (!bd.isBirthday) return { ok: false, message: '这张券只在生日当天有效。' };
+    st.silentUntil = Date.now() + 60 * 60 * 1000;
+    saveNow();
+    return { ok: true, until: st.silentUntil, message: '行，我一小时不说话。一小时后见。' };
+  });
+
+  /* 提醒已读：记下今天说过、连续说了几天（第 4 天起自动闭嘴） */
+  ipcMain.handle('cognition:remindAck', () => {
+    const today = dateKey();
+    const st = cognitionStore();
+    const s = cognitionState();
+    const levelKey = s.remind.level;
+    const sameLevel = st.remind && st.remind.level === levelKey;
+    st.remind = { date: today, level: levelKey, streak: sameLevel ? (Number(st.remind.streak) || 0) + 1 : 1 };
+    saveNow();
+    return { ok: true, streak: st.remind.streak };
+  });
+
   ipcMain.handle('micro:state', () => microState());
 
   /* 借分与信用 */
@@ -7609,6 +8097,39 @@ function startWakeServer() {
       }
     } catch (_) {}
   }, 60 * 1000);
+
+  /* 契约任务催办：只要今天还有契约任务没做完，每小时最多说一次。
+     关窗口不等于不做（退出时另有拦截），但白天也不能装死不管。 */
+  let lastContractNudge = 0;
+  setInterval(() => {
+    try {
+      markDayLeft(); // 先记账：剩几件、算出多少钱，随时可被关机打断
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const h = new Date().getHours();
+      if (h < 9 || h >= 23) return;
+      if (Date.now() - lastContractNudge < 60 * 60e3) return;
+      const { left, owe } = identityContext();
+      if (!left) return;
+      const silent = Number((data.cognition || {}).silentUntil) || 0;
+      if (silent > Date.now()) return;
+      lastContractNudge = Date.now();
+      mainWindow.webContents.send('app:toast', {
+        msg: '契约任务还剩 ' + left + ' 件',
+        sub: owe > 0 ? '今天不做，契约金 ¥' + owe + ' 照计。' : '今天还没做完，别拖到关电脑前。',
+      });
+    } catch (_) {}
+  }, 10 * 60 * 1000);
+
+  /* 每 3 分钟把「今天还剩几件」写一次盘：关机 / 断电 / 强杀进程都拿它当断点 */
+  setTimeout(() => { try { markDayLeft(); } catch (_) {} }, 6000);
+  setInterval(() => { try { markDayLeft(); } catch (_) {} }, 3 * 60 * 1000);
+
+  /* 关机 / 注销：Windows 只给几秒，来不及弹任何东西，只把账写死。
+     下次打开由 carryOverLine 说出来，不用你记得昨天关在哪儿。 */
+  app.on('session-end', () => {
+    try { markDayLeft(); } catch (_) {}
+    try { saveNow(); } catch (_) {}
+  });
 
   /* 规则集市巡检：每 60 秒求值一次，命中 → 阿刺说话/催促/换心情/写档案 */
   setInterval(() => { try { runRuleTick(); } catch (_) {} }, 60 * 1000);

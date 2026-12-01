@@ -18,11 +18,12 @@
   'use strict';
 
   const KINDS = {
-    friend: { label: '好友私聊', icon: '💬' },
-    room: { label: '自习房', icon: '🪑' },
-    channel: { label: '军团频道', icon: '📣' },
-    aci: { label: '阿刺', icon: '🌵' },
-    system: { label: '系统', icon: '🔔' },
+    /* 头像位用单字标记，不用系统 Emoji：更冷、更锐、也避免撞脸 */
+    friend: { label: '好友私聊', icon: '友' },
+    room: { label: '自习房', icon: '房' },
+    channel: { label: '军团频道', icon: '团' },
+    aci: { label: '阿刺', icon: '刺' },
+    system: { label: '系统', icon: '系' },
   };
 
   const DUP_TTL = 120000; // 指纹有效期：两分钟内重复的一律认为同一条
@@ -378,7 +379,7 @@
           ${countTxt}
         </div>
         <div class="msgpop-tools">
-          <button class="msgpop-btn" data-act="mute" title="这个会话不再弹窗（未读照常记录）">🔕</button>
+          <button class="msgpop-btn" data-act="mute" title="这个会话不再弹窗（未读照常记录）">静音</button>
           <button class="msgpop-btn" data-act="close" title="关掉">✕</button>
         </div>`;
       if (!el) {

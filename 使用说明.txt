@@ -153,9 +153,9 @@ PlanQuest 使用说明（v2.9.7）
     安装助手会先试 GitHub API 资产接口（绕过 releases 直链被拦），再试两份 ZIP 的
     直链、备份直链，最后才用你在 assistant-sources.txt 里写的源。
     ① GitHub Releases（内置主源）：https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/latest
-       专属版本直链形如 https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11/PlanQuest-win64-portable.zip
-       备份直链形如 https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11/PlanQuest-win64-portable-backup.zip
-    ② R2 / 任意直链：https://your-domain.com/planquest/2.9.11/PlanQuest-win64-portable.zip
+       专属版本直链形如 https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-win64-portable.zip
+       备份直链形如 https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-win64-portable-backup.zip
+    ② R2 / 任意直链：https://your-domain.com/planquest/3.0.0/PlanQuest-win64-portable.zip
     ③ pixeldrain：安装助手会把分享链接自动转成 API 直链
        https://pixeldrain.com/u/xxxxx 或简写 pixeldrain:xxxxx
     ④ MediaFire 分享页：直接贴 https://www.mediafire.com/file/xxx/... ，
@@ -724,7 +724,7 @@ PlanQuest 使用说明（v2.9.7）
 · 自习房 / 军团 / 好友发来的 PK 挑战，接受方必须持有至少 1 张挑战券，应战成功扣 1 张。
   没券时直接提示去积分商城兑换或做满 5 条计划，不会白打。竞技场应战同理。
 
-版本 2.9.1 · 网页缓存 pq-web-v42
+版本 3.0.0 · 网页缓存 pq-web-v56
 
 【堡垒模式：自愿开启 · 和强制模式共用一把守护密码】
 · 位置：左侧「🛡️ 守护」页顶部「🏰 堡垒模式」（和强制模式放在一起）。设置页只留一个跳转入口。

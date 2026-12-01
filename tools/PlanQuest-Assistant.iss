@@ -400,10 +400,11 @@ procedure AddBuiltinVersions;
 begin
   { 格式为 版本|说明；下载直链由版本按 releases/download/v＋版本号 规则拼出，
     用户可在 assistant-sources.txt 里为某个版本指定专属直链（见使用说明.txt）。 }
-  SetLength(AvailVersions, 3);
-  AvailVersions[0] := '2.9.11|新手期翻案隔离 · 五源冗余更新（推荐）';
-  AvailVersions[1] := '2.9.10|修复阿刺伪造用户发言';
-  AvailVersions[2] := '2.9.9|绿色安装器 · 可选大模型';
+  SetLength(AvailVersions, 4);
+  AvailVersions[0] := '3.0.0|认知层 · 契约誓言 · 四副面孔（推荐）';
+  AvailVersions[1] := '2.9.11|新手期翻案隔离 · 五源冗余更新';
+  AvailVersions[2] := '2.9.10|修复阿刺伪造用户发言';
+  AvailVersions[3] := '2.9.9|绿色安装器 · 可选大模型';
 end;
 
 procedure VersionComboChange(Sender: TObject);
@@ -742,7 +743,7 @@ begin
   InstalledExe := '';
   { 不预先删快捷方式：失败时保留原来可用的快捷方式 }
   Ver := CurrentVersion;
-  if Ver = '' then Ver := '2.9.11';
+  if Ver = '' then Ver := '3.0.0';
   Tmp := ExpandConstant('{tmp}');
   ZipFile := AddBackslash(Tmp) + 'pq-' + Ver + '.zip';
 

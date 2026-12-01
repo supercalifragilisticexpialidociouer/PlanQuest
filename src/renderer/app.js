@@ -5,8 +5,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) =>String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* 把 `connect ECONNREFUSED 127.0.0.1:8899` 这类报文翻成人话。
    用户不需要知道 errno 和端口，只需要知道「服务没开」以及「现在靠什么顶着」。
@@ -41,7 +40,44 @@ const COLORS = {
   sky: '#38bdf8',
 };
 
-const EMOJIS = ['📖', '🏃', '🧘', '💧', '🧭', '✍️', '🎯', '💻', '🛠️', '🥗', '🎨', '🎸', '🧹', '🌙', '☀️', '📞'];
+/* 任务类型：锐利几何图标（Phosphor Sharp 口径）。
+ * 24 网格、stroke 1.5、平头端点(butt)、尖角连接(miter)、圆角不超过 2px —— 冷、硬、像条款。
+ * 数据里存的仍是短 key；旧数据里的 Emoji 通过 LEGACY_ICON 映射，不再原样渲染。 */
+const ICON_PATHS = {
+  book: '<path d="M4 3h16v18H6a2 2 0 0 1-2-2z"/><path d="M8 3v18"/><path d="M11 8.5h6M11 12.5h6"/>',
+  code: '<path d="M8 7L3 12l5 5M16 7l5 5-5 5M13.5 4l-3 16"/>',
+  run: '<rect x="11.1" y="2.4" width="3.2" height="3.2" rx=".4"/><path d="M12.8 5.6l-.5 5.4"/><path d="M12.3 11l3.6 4.3-.7 5.4"/><path d="M12.3 11l-3.3 4.4-2.7 4.5"/><path d="M12.4 7.9l4.3 1.6M12.4 7.9L8.5 6.5"/>',
+  write: '<path d="M4 20l4.2-.9L19 8.3 15.7 5 4.9 15.8z"/><path d="M14.5 6.2l3.3 3.3M4 20l1.2-4.3"/>',
+  music: '<path d="M6 14l3 3-3 3-3-3z"/><path d="M17 11l3 3-3 3-3-3z"/><path d="M9 17V5l11-2v12"/>',
+  clean: '<path d="M20 3.5L11.6 11.9"/><path d="M11.6 11.9l6.5 6.5-3.5 3.5L8.1 15.4z"/><path d="M10 19.9l-2.2 2.2M12.6 22.4l-2.2 2.2"/>',
+  call: '<path d="M4 4h5l2 5-2.6 1.6a11.4 11.4 0 0 0 5 5L15 13l5 2v5h-2A16 16 0 0 1 2 4z"/>',
+  idea: '<path d="M12 2.8l5.6 5.6v3.9L12 17.9l-5.6-5.6V8.4z"/><path d="M9.4 19.6h5.2M10.4 22.2h3.2"/>',
+  water: '<path d="M5.6 5.6h12.8l-1.7 14.2H7.3z"/><path d="M6.7 11.2h10.6"/>',
+  focus: '<rect x="5" y="6.5" width="14" height="14.5" rx="1.6"/><path d="M9 6.5V3h6v3.5"/><path d="M12 11.5v4l3 2"/>',
+  goal: '<path d="M12 2.5l9.5 9.5-9.5 9.5L2.5 12z"/><path d="M12 8.2l3.8 3.8-3.8 3.8-3.8-3.8z"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="1.5"/><path d="M8 10.5V6.8a4 4 0 0 1 8 0v3.7"/><path d="M12 14.5v2.6"/>',
+  repeat: '<path d="M4 11V8.6A3.6 3.6 0 0 1 7.6 5H17"/><path d="M14.5 2.5L17.5 5l-3 2.5"/><path d="M20 13v2.4a3.6 3.6 0 0 1-3.6 3.6H7"/><path d="M9.5 21.5L6.5 19l3-2.5"/>',
+  shield: '<path d="M12 2.5l8.5 3.2v7.1L12 21.5l-8.5-8.7V5.7z"/><path d="M8.6 12.2l2.4 2.4 4.4-4.6"/>',
+  dot: '<path d="M12 2.5l9.5 9.5-9.5 9.5L2.5 12z"/><path d="M8.6 12l2.4 2.4 4.4-4.6"/>',
+};
+const ICONS = ['book', 'code', 'run', 'write', 'music', 'clean', 'call', 'idea', 'water', 'focus'];
+const LEGACY_ICON = {
+  '📖': 'book', '📚': 'book', '💻': 'code', '🖥️': 'code', '🖥': 'code', '✍️': 'write', '✍': 'write',
+  '🏃': 'run', '💪': 'run', '🧘': 'focus', '🍅': 'focus', '💧': 'water', '🎸': 'music', '🎵': 'music',
+  '🧹': 'clean', '📞': 'call', '💡': 'idea', '🎯': 'goal', '🌵': 'focus',
+};
+/* 阿刺专属标记：线稿仙人掌，微倾 + 带刺。全站唯一的「角色图标」，
+ * 不用通用聊天气泡、不用系统 Emoji —— 这是 PlanQuest 的记忆点。 */
+const ACI_MARK = `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><g transform="rotate(-7 20 22)"><rect x="15.5" y="9.5" width="9" height="23.5" rx="3.4"/><path d="M24.5 21.5h4.2a2.6 2.6 0 0 1 2.6 2.6v2.4a2.6 2.6 0 0 1-2.6 2.6h-4.2"/><path d="M15.5 26.5h-4a2.6 2.6 0 0 1-2.6-2.6v-3a2.6 2.6 0 0 1 2.6-2.6h4"/><path d="M15.5 13.5l-2.4-.6M15.5 30.5l-2.4.6M24.5 12.5l2.4-.6M24.5 30.5l2.4.6M18 9.5V7M22 9.5V7"/><path d="M19 17.4h1.6M22.4 17.4H24"/></g></svg>`;
+
+/* 全站唯一图标出口：描边 1.5 / 平头 / 尖角，不允许各页自己写一套 */
+function iconSvg(path, cls) {
+  return `<svg class="${cls || 'plan-ico'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter">${path}</svg>`;
+}
+function planIconSvg(key) {
+  const k = ICON_PATHS[key] ? key : (LEGACY_ICON[key] || 'dot');
+  return iconSvg(ICON_PATHS[k]);
+}
 
 let state = null;
 let currentView = 'today';
@@ -52,8 +88,8 @@ let chatLog = []; // 房间聊天记录（本机缓存）
 let muteSelf = null; // { until, reason } 自己被禁言的截止时间
 let chatUnreadAt = 0; // 房间里被人 @ 了但还没翻上去看
 let funTickTimer = null; // 娱乐房倒计时刷新
-let msgCenter = null;   // 微信式消息弹窗（msg-center.js）
-let lgcBooted = false;  // 频道基线是否已建：第一次只登记，不给历史消息补一串弹窗
+let msgCenter = null; // 微信式消息弹窗（msg-center.js）
+let lgcBooted = false; // 频道基线是否已建：第一次只登记，不给历史消息补一串弹窗
 let lgcSeen = new Set(); // 频道已处理过的消息 id
 let friendInboxTimer = null;
 
@@ -66,10 +102,10 @@ const IS_DESKTOP =
 const IS_NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 
 /* ---- AI 闲聊雷达（本地文本分类）状态 ---- */
-let aiChatOn = true;            // 强制常开（需求：闲聊雷达不给关，只保留判定与统计）
-let aiChatPenalty = true;       // 强制扣分（用户要求不可关）
-let aiChatStat = null;          // { total, fish, work, skip }
-let aiChatMine = [];            // 最近自己判为闲聊的时间戳（5 分钟窗口）
+let aiChatOn = true; // 强制常开（需求：闲聊雷达不给关，只保留判定与统计）
+let aiChatPenalty = true; // 强制扣分（用户要求不可关）
+let aiChatStat = null; // { total, fish, work, skip }
+let aiChatMine = []; // 最近自己判为闲聊的时间戳（5 分钟窗口）
 
 /* ================= 基础 UI ================= */
 
@@ -81,8 +117,7 @@ function toast(msg, sub = '', warn = false) {
   el.innerHTML = `
     <span class="ti">${warn ? '!' : '✓'}</span>
     <div class="tc">
-      <div class="tt">${esc(msg)}</div>
-      ${sub ? `<div class="sub">${esc(sub)}</div>` : ''}
+      <div class="tt">${esc(msg)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}
     </div>
     <span class="tbar"></span>`;
   root.appendChild(el);
@@ -154,8 +189,7 @@ function chooseDialog(title, desc, options) {
       <div class="modal" style="width:400px">
         <h2>${esc(title)}</h2>
         <p style="font-size:13px;color:var(--text-2);line-height:1.6;white-space:pre-wrap">${esc(desc)}</p>
-        <div class="form-foot" style="flex-wrap:wrap;gap:8px">
-          ${options.map((o, i) => `<button class="btn ${o.ghost ? 'ghost' : ''}" data-o="${i}">${esc(o.label)}</button>`).join('')}
+        <div class="form-foot" style="flex-wrap:wrap;gap:8px">${options.map((o, i) => `<button class="btn ${o.ghost ? 'ghost' : ''}" data-o="${i}">${esc(o.label)}</button>`).join('')}
         </div>
       </div>`;
     mask.addEventListener('click', (e) => {
@@ -170,6 +204,616 @@ function chooseDialog(title, desc, options) {
     });
     $('#modal-root').appendChild(mask);
   });
+}
+
+/* ================= 身份系统：誓言 / 称号 / 里程 / 兑换 =================
+ * 「积分」在界面上叫「里程」：它记你走了多远，不是能换糖的货币。
+ * 三个入口：首启誓言、今日问候 + 新手契约、成就页的身份与兑换。 */
+let idn = null;
+
+async function refreshIdentity() {
+  try { idn = await api.identityDashboard(); } catch (_) { idn = null; }
+  return idn;
+}
+
+/* 阿刺的线稿标记（小尺寸），标题与弹窗里只用它，不用 Emoji */
+function aciMarkSvg(size = 22) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><g transform="rotate(-7 12 13)"><rect x="9" y="5" width="6" height="15" rx="2.4"/><path d="M15 13h2.4a1.6 1.6 0 0 1 1.6 1.6v1.6a1.6 1.6 0 0 1-1.6 1.6H15"/><path d="M9 16.4H6.6A1.6 1.6 0 0 1 5 14.8v-2a1.6 1.6 0 0 1 1.6-1.6H9"/><path d="M9 8.4l-1.6-.4M9 17.6l-1.6.4M10.8 5V3.4M13.2 5V3.4"/></g></svg>`;
+}
+
+/* 首启：契约誓言。不能跳过，但可以只写一个词 */
+async function showVowModal() {
+  let info = { ask: '', confirm: '', skipWarn: '', presets: [] };
+  try { info = await api.identityVow(); } catch (_) {}
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask idn-mask';
+  const render = (step) => {
+    const presets = (info.presets || []).map((x) => `<button class="idn-preset" data-word="${esc(x.word)}" data-key="${esc(x.key)}" title="${esc(x.line)}">${esc(x.word)}</button>`).join('');
+    mask.innerHTML = `
+      <div class="modal idn-modal">
+        <div class="idn-aci">${aciMarkSvg(26)}</div>
+        <h2 class="idn-title">给未来的自己留一个坐标</h2>
+        <p class="idn-ask">${esc(info.ask || '如果一年后的你，活成了你最羡慕的样子，他的一天是什么样的？')}</p>
+        ${step === 'confirm'
+          ? `<p class="idn-confirm">${esc(info.confirm || '')}</p>
+             <div class="idn-vow-preview">「${esc(mask.dataset.vow || '')}」</div>
+             <div class="form-foot"><button class="btn ghost" data-act="back">我再改改</button><button class="btn" data-act="save">想清楚了，就这样</button></div>`
+          : `<div class="idn-presets">${presets}</div>
+             <input class="idn-input" id="idn-vow-input" maxlength="60" placeholder="或者只写一个词：健康 / 自由 / 强大…" value="${esc(mask.dataset.vow || '')}" />
+             <div class="idn-hint">不用写小作文。一个词就够，它是坐标，不是任务。</div>
+             <div class="form-foot"><button class="btn ghost" data-act="skip">跳过</button><button class="btn" data-act="next">抛下这个锚点</button></div>`}
+      </div>`;
+  };
+  render('ask');
+  mask.addEventListener('click', async (e) => {
+    const preset = e.target.closest('[data-word]');
+    if (preset) {
+      mask.dataset.vow = preset.dataset.word;
+      mask.dataset.preset = preset.dataset.key;
+      const inp = mask.querySelector('#idn-vow-input');
+      if (inp) inp.value = preset.dataset.word;
+      mask.querySelectorAll('.idn-preset').forEach((b) => b.classList.toggle('on', b === preset));
+      return;
+    }
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'next') {
+      const inp = mask.querySelector('#idn-vow-input');
+      const v = (inp ? inp.value : '').trim();
+      if (!v && !mask.dataset.preset) return toast('至少留一个词', '一个就够，别空着手走进来', true);
+      mask.dataset.vow = v || mask.dataset.vow || '';
+      render('confirm');
+      return;
+    }
+    if (act === 'back') { render('ask'); return; }
+    if (act === 'save') {
+      const r = await api.identityVowSet({ text: mask.dataset.vow || '', preset: mask.dataset.preset || '' });
+      if (!r || !r.ok) return toast(r?.message || '没存上', '', true);
+      mask.remove();
+      await refreshIdentity();
+      render();
+      toast('坐标已记下', r.line || '', false);
+      maybeStartGuide(900); // 锚点落定，再讲怎么用
+      return;
+    }
+    if (act === 'skip') {
+      mask.innerHTML = `
+        <div class="modal idn-modal">
+          <div class="idn-aci warn">${aciMarkSvg(26)}</div>
+          <h2 class="idn-title">你确定要跳过？</h2>
+          <p class="idn-ask">${esc(info.skipWarn || '')}</p>
+          <div class="form-foot"><button class="btn ghost" data-act="write">算了，我写一句</button><button class="btn idn-danger" data-act="skip2">仍然跳过</button></div>
+        </div>`;
+      return;
+    }
+    if (act === 'write') { render('ask'); return; }
+    if (act === 'skip2') {
+      await api.identityVowSkip();
+      mask.remove();
+      await refreshIdentity();
+      render();
+      toast('已跳过', '我会把你当普通打卡机器对待——这是你说的', true);
+      maybeStartGuide(900);
+    }
+  });
+  $('#modal-root').appendChild(mask);
+}
+
+/* 使用介绍要排在「设置锚点」之后：先让用户写下要成为谁，再教他怎么用。
+ * 所以引导不自己抢跑，由誓言流程结束时调用一次。 */
+function maybeStartGuide(delay = 700) {
+  if (!window.PQOnboarding || !window.PQOnboarding.shouldShow(state.settings)) return;
+  setTimeout(() => { if (window.Guide && !Guide.isActive()) Guide.start(); }, delay);
+}
+
+/* 问候：一天一次，出现在首屏，而不是靠一堆空白任务框 */
+function showGreetCard(g, carry) {
+  const mask = document.createElement('div');
+  mask.className = 'greet-toast';
+  mask.innerHTML = `<div class="greet-aci">${aciMarkSvg(20)}</div><div class="greet-body"><b>${esc(g.tag || '')}</b><span>${esc(g.text || '')}</span>${carry ? `<span class="greet-carry">${esc(carry)}</span>` : ''}</div>`;
+  document.body.appendChild(mask);
+  requestAnimationFrame(() => mask.classList.add('in'));
+  setTimeout(() => mask.classList.remove('in'), 6200);
+  setTimeout(() => { try { mask.remove(); } catch (_) {} }, 7000);
+}
+
+/* 退出前置：算清账再让你走 */
+function showQuitWarn(p) {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask idn-mask';
+  const left = Number(p && p.left) || 0;
+  const owe = Number(p && p.owe) || 0;
+  const lines =
+    p && p.lines && p.lines.length
+      ? p.lines
+      : [
+          `今天还有 ${left} 件契约任务没做完。`,
+          '关掉不等于契约破裂：项目还在，明天照样接着来。但今天这几件就算没做——该计的契约金照计，连续天数也会断在今天。',
+        ];
+  mask.innerHTML = `
+    <div class="modal idn-modal">
+      <div class="idn-aci danger">${aciMarkSvg(26)}</div>
+      <h2 class="idn-title">${esc(left > 0 ? `今天的契约任务还剩 ${left} 件` : '现在关掉？')}</h2>
+      ${lines.map((l) => `<p class="idn-quit-line">${esc(l)}</p>`).join('')}
+      ${owe > 0 ? `<div class="idn-quit-owe">现在关掉，今天计契约金 <b>¥${esc(owe)}</b></div>` : ''}
+      <div class="form-foot" style="flex-wrap:wrap;gap:8px">
+        <button class="btn" data-q="stay">回去做完</button>
+        ${p && p.canPardon ? '<button class="btn ghost" data-q="pardon">用赦免券</button>' : ''}
+        <button class="btn ghost" data-q="pay">关掉</button>
+      </div>
+    </div>`;
+  mask.addEventListener('click', async (e) => {
+    const q = e.target.closest('[data-q]')?.dataset.q;
+    if (!q) return;
+    const r = await api.identityQuitResolve(q);
+    mask.remove();
+    if (r && r.message) toast(r.message, '', q === 'pardon');
+    if (!r || !r.quit) return;
+  });
+  $('#modal-root').appendChild(mask);
+}
+
+/* 成就页：身份卡（称号 / 里程 / 兑换 / 周报 / 见证权） */
+function identityPanelHTML() {
+  if (!idn) return '';
+  const t = idn.title || { name: '尚未履约', revoked: false };
+  const next = idn.next ? `<span class="idn-next">再交付 <b>${idn.next.need}</b> 天 → ${esc(idn.next.name)}</span>` : '<span class="idn-next">已经到顶了</span>';
+  const rewards = (idn.rewards || []).map((r) => `
+      <div class="idn-reward ${r.owned ? 'owned' : ''} ${r.ok ? '' : 'locked'}">
+        <div class="idn-rw-main"><b>${esc(r.name)}</b><span>${esc(r.desc)}</span></div>
+        <button class="idn-buy" data-redeem="${esc(r.key)}" ${r.owned || !r.ok ? 'disabled' : ''}>${r.owned ? '已到手' : `${r.cost} 里程`}</button>
+      </div>`).join('');
+  const report = idn.report && idn.report.lines ? `<div class="idn-report">${idn.report.lines.map((l) => `<p>${esc(l)}</p>`).join('')}</div>` : '';
+  return `
+    <div class="panel idn-panel">
+      <div class="idn-head">
+        <div class="idn-badge ${t.revoked ? 'revoked' : ''}">${aciMarkSvg(18)}<span>${esc(t.name)}</span></div>
+        <div class="idn-meta">累计交付 <b>${idn.totalDays || 0}</b> 天 · 当前连续 <b>${idn.run || 0}</b> 天 ${next}</div>
+      </div>
+      ${t.revoked ? `<div class="idn-revoked">${esc(idn.reviveTitle || '')}</div>` : ''}
+      <div class="idn-miles"><span class="idn-miles-k">${idn.miles || 0}</span><span class="idn-miles-l">里程</span>
+        <span class="idn-pardon">${idn.pardon ? '赦免券 ×1' : '无赦免券'}</span></div>
+      <div class="idn-report-wrap">${report}</div>
+      <div class="idn-rewards">${rewards}</div>
+      ${idn.witness ? '<button class="idn-review" data-review="1">打开见证权 · 三个月前的你 vs 现在的你</button>' : ''}
+    </div>`;
+}
+
+function bindIdentityPanel() {
+  const root = $('#view');
+  if (!root) return;
+  root.querySelectorAll('[data-redeem]').forEach((b) => {
+    b.onclick = async () => {
+      const r = await api.identityRedeem(b.dataset.redeem);
+      toast(r && r.ok ? r.message : (r?.message || '兑换失败'), r && r.ok ? `剩余 ${r.points} 里程` : '', !(r && r.ok));
+      await refreshIdentity();
+      renderStats();
+    };
+  });
+  const rv = root.querySelector('[data-review]');
+  if (rv) rv.onclick = async () => {
+    const r = await api.identityReview();
+    const lines = (r && r.lines) || [];
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask idn-mask';
+    mask.innerHTML = `<div class="modal idn-modal"><div class="idn-aci">${aciMarkSvg(26)}</div><h2 class="idn-title">见证权 · 你走过的</h2>${lines.map((l) => `<p class="idn-quit-line">${esc(l)}</p>`).join('')}<div class="form-foot"><button class="btn" data-close="1">看完了</button></div></div>`;
+    mask.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target === mask) mask.remove(); });
+    $('#modal-root').appendChild(mask);
+  };
+}
+
+/* ================= 认知层：节律卡 / 七球上限 / 模糊任务 / 复盘三问 =================
+ * 规则在 src/pq-cognition.js（三端同源纯函数），这里只负责画和问。 */
+let cog = null;
+
+async function refreshCognition() {
+  try { cog = await api.cognitionState(); } catch (_) { cog = null; }
+  return cog;
+}
+
+/* ================= 认知层：节律（曲线）/ 纠偏 / 生日光环 =================
+ * 三条曲线按规范用红（体力）/ 蓝（情绪）/ 绿（智力），周期 23 / 28 / 33 天。
+ * 节律只是娱乐性参考：线在低处不掉里程，也不作为医疗或决策依据。 */
+function cogLineColor(k) {
+  return { physical: 'cog-c-phy', emotional: 'cog-c-emo', intellectual: 'cog-c-int' }[k] || '';
+}
+
+/* 三条曲线的 SVG：x = 偏移天数，y = -100~100 */
+function cogChartSVG(from, to, h) {
+  const lib = window.PQCognition;
+  if (!lib || !cog || !cog.hasBirth || !(cog.series || []).length) return '';
+  const a = from === undefined ? -10 : from;
+  const b = to === undefined ? 10 : to;
+  const W = 640, H = h || 170, PL = 34, PR = 34, TOP = 14, BOT = 28;
+  const CY = TOP + (H - TOP - BOT) / 2;
+  const AMP = (H - TOP - BOT) / 2;
+  const span = b - a || 1;
+  const X = (i) => PL + ((i - a) / span) * (W - PL - PR);
+  const Y = (v) => CY - (v / 100) * AMP;
+  const days = (cog.series || []).filter((d) => d.off >= a && d.off <= b);
+  const series = ['physical', 'emotional', 'intellectual'];
+  const paths = series.map((k) => {
+    const pts = days.map((d) => `${X(d.off).toFixed(1)},${Y(Number(d[k]) || 0).toFixed(1)}`);
+    return `<polyline class="cog-curve ${cogLineColor(k)}" points="${pts.join(' ')}" fill="none" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>`;
+  }).join('');
+  const dots = series.map((k) => {
+    const v = Number((cog.rhythm || {})[k]) || 0;
+    return `<circle class="cog-dot ${cogLineColor(k)}" cx="${X(0).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.8"/>`;
+  }).join('');
+  const tickAt = [-10, -5, 0, 5, 10].filter((i) => i >= a && i <= b);
+  const ticks = tickAt.map((i) => {
+    const d = days.find((x) => x.off === i);
+    const label = i === 0 ? '今天' : d ? d.date.slice(5).replace('-', '/') : String(i);
+    return `<text class="cog-tick${i === 0 ? ' now' : ''}" x="${X(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${label}</text>`;
+  }).join('');
+  return `
+    <svg class="cog-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="体力、情绪、智力三条生理节律曲线">
+      <line class="cog-axis" x1="${PL}" y1="${CY}" x2="${W - PR}" y2="${CY}"/>
+      <line class="cog-axis faint" x1="${PL}" y1="${Y(50)}" x2="${W - PR}" y2="${Y(50)}"/>
+      <line class="cog-axis faint" x1="${PL}" y1="${Y(-50)}" x2="${W - PR}" y2="${Y(-50)}"/>
+      <line class="cog-now" x1="${X(0).toFixed(1)}" y1="${TOP - 4}" x2="${X(0).toFixed(1)}" y2="${H - BOT + 4}"/>
+      ${paths}${dots}${ticks}
+      <text class="cog-ytick" x="${PL - 8}" y="${Y(100) + 3}" text-anchor="end">+100</text>
+      <text class="cog-ytick" x="${PL - 8}" y="${Y(-100) - 1}" text-anchor="end">−100</text>
+    </svg>`;
+}
+
+/* 图例：颜色 + 名称 + 今日值 + 趋势箭头 + 这条线管什么 */
+function cogLegendHTML() {
+  const lib = window.PQCognition;
+  if (!lib || !cog || !cog.rhythm || !cog.rhythm.ok) return '';
+  return `<div class="cog-legend">${lib.LINES.map((L) => {
+    const v = Number(cog.rhythm[L.key]) || 0;
+    const st = (cog.rhythm.states || {})[L.key] || { arrow: '→', label: '' };
+    const manual = cog.rhythm.manual && cog.rhythm.manual[L.key] ? '<span class="cog-manual">手动</span>' : '';
+    return `<span class="cog-lg ${cogLineColor(L.key)}" title="${L.means}">
+        <i></i><b>${L.name}</b><span class="cog-lg-v">${v > 0 ? '+' : ''}${v}%</span>
+        <span class="cog-lg-t ${st.key}">${st.arrow} ${st.label}</span>${manual}
+      </span>`;
+  }).join('')}</div>`;
+}
+
+function cogVerdictHTML() {
+  if (!cog || !cog.verdict || !cog.verdict.lines) return '';
+  return `<div class="cog-verdict"><p class="cog-line">${esc(cog.verdict.lines[0])}</p>
+      ${cog.isBirthday ? `<p class="cog-line bd">${esc(cog.birthdayLine || '')}</p>` : ''}
+      <p class="cog-advise">今日建议：<b>${esc(cog.advise.level)}</b> · ${esc(cog.advise.line)}</p></div>`;
+}
+
+/* 今日页：概览卡（三条线 + 综合 + 一句阿刺 + 两个快捷纠偏） */
+function cogTodayCard() {
+  if (!cog || !cog.hasBirth) return '';
+  const r = cog.rhythm || {};
+  if (!r.ok) return '';
+  const rows = ((window.PQCognition && window.PQCognition.LINES) || []).map((L) => {
+    const v = Number(r[L.key]) || 0;
+    const st = (r.states || {})[L.key] || { arrow: '→', label: '平稳' };
+    return `<div class="cog-tr">
+        <i class="cog-dotbar ${cogLineColor(L.key)}"></i><span class="cog-tr-k">${L.name}</span>
+        <span class="cog-tr-v">${v > 0 ? '+' : ''}${v}%</span>
+        <span class="cog-tr-t ${st.key}">${st.arrow}</span>
+        <span class="cog-tr-l">${st.label}</span>
+        ${r.manual && r.manual[L.key] ? '<span class="cog-manual">手动</span>' : ''}
+      </div>`;
+  }).join('');
+  return `<div class="panel cog-today">
+      <div class="cog-today-head">
+        <h3>今日生理节律<span class="cog-tag">娱乐性参考</span></h3>
+        <button class="link-btn" data-cog="expand">看曲线</button>
+      </div>
+      ${rows}
+      <div class="cog-today-foot">
+        <span class="cog-avg">综合 <b>${r.avg > 0 ? '+' : ''}${r.avg}%</b><em>${esc(cog.advise.level)}</em></span>
+        <span class="cog-quick">
+          <button class="link-btn" data-cog="feel-bad">今天感觉很差</button>
+          <button class="link-btn" data-cog="feel-good">今天感觉很好</button>
+          <button class="link-btn" data-cog="adjust">微调</button>
+        </span>
+      </div>
+      <p class="cog-note">22:00 之后不推提醒 · 线在低处不掉里程</p>
+    </div>`;
+}
+
+/* 成就页：完整曲线卡（前 10 天 → 后 10 天） */
+function cogRhythmHTML() {
+  if (!cog) return '';
+  if (!cog.hasBirth) {
+    return `
+    <div class="panel cog-panel">
+      <h3>生理节律<span class="cog-tag">娱乐性参考</span></h3>
+      <p class="cog-tip">给我一个出生日期，我算你今天的体力 / 情绪 / 智力三条线。不给也行，我就当你是铁打的。</p>
+      <div class="cog-birth">
+        <input type="date" class="input" id="cog-birth" max="${esc(cog.today)}"/>
+        <button class="btn small" id="cog-birth-save">记下</button>
+      </div>
+    </div>`;
+  }
+  const bd = cog.birthday ? `<button class="link-btn cog-birth-edit" id="cog-birth-edit">出生日期 ${esc(cog.birthday)}</button>` : '';
+  return `
+    <div class="panel cog-panel">
+      <h3>生理节律<span class="cog-tag">娱乐性参考</span></h3>
+      ${cog.isBirthday ? `<p class="cog-bd-line">今天是你生日，光环亮着。</p>` : ''}
+      <div class="cog-chart">${cogChartSVG(-10, 10, 176)}</div>
+      ${cogLegendHTML()}
+      ${cogVerdictHTML()}
+      <p class="cog-note">23 / 28 / 33 天周期的老算法（弗里斯 1897 年提出，然后被学术界开除了）。曲线是前 10 天到后 10 天，箭头是明天相对今天的走向。<b>只供娱乐参考，不作为医疗或决策依据，更不会扣你里程。</b></p>
+      <div class="cog-actions">
+        ${bd}
+        <button class="link-btn" data-cog="adjust">微调今天的曲线</button>
+        <button class="link-btn" data-cog="reset">重置基线</button>
+      </div>
+    </div>`;
+}
+
+function bindCognitionPanel() {
+  const root = $('#view');
+  if (!root) return;
+  const saveBirth = async (val) => {
+    await api.profileUpdate({ birthday: val || '' });
+    await refreshCognition();
+    currentView === 'stats' ? renderStats() : renderToday();
+  };
+  const btn = root.querySelector('#cog-birth-save');
+  if (btn) btn.onclick = () => {
+    const i = root.querySelector('#cog-birth');
+    if (!i || !i.value) return toast('先选个日期', '不填就不算，不勉强', true);
+    saveBirth(i.value);
+  };
+  const ed = root.querySelector('#cog-birth-edit');
+  if (ed) ed.onclick = () => {
+    const wrap = ed.parentNode;
+    wrap.innerHTML = `<span class="cog-birth"><input type="date" class="input" id="cog-birth" max="${esc(cog.today)}" value="${esc(cog.birthday || '')}"/><button class="btn small" id="cog-birth-save">改</button></span>`;
+    bindCognitionPanel();
+  };
+  root.querySelectorAll('[data-cog]').forEach((b) => {
+    b.onclick = () => {
+      const act = b.dataset.cog;
+      if (act === 'adjust') return openAdjustPanel();
+      if (act === 'reset') return cogReset();
+      if (act === 'feel-bad') return cogQuick('bad');
+      if (act === 'feel-good') return cogQuick('good');
+      if (act === 'expand') return switchView('stats');
+      if (act === 'silence') return cogSilence();
+    };
+  });
+}
+
+/* 纠偏面板：低谷 / 高潮 / 恢复 / 自定义滑块 */
+async function openAdjustPanel(key) {
+  const LINES = (window.PQCognition && window.PQCognition.LINES) || [];
+  const cur = key || 'physical';
+  const used = (cog && cog.adjust && cog.adjust.used) || {};
+  const limit = (cog && cog.adjust && cog.adjust.limit) || 3;
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask idn-mask';
+  const render = (sel) => {
+    const v = Number((cog.rhythm || {})[sel]) || 0;
+    mask.innerHTML = `
+      <div class="modal idn-modal cog-adjust">
+        <div class="idn-aci">${aciMarkSvg(26)}</div>
+        <h2 class="idn-title">今天到底怎么样</h2>
+        <p class="idn-ask">算法只是个参考。你比它清楚今天能不能打。改了就按你的来，明天自动回到推算值。</p>
+        <div class="cog-adj-tabs">${LINES.map((L) => `<button class="cog-adj-tab ${L.key === sel ? 'on' : ''}" data-k="${L.key}"><i class="${cogLineColor(L.key)}"></i>${L.name}<span>${(Number((cog.rhythm || {})[L.key]) || 0) > 0 ? '+' : ''}${Number((cog.rhythm || {})[L.key]) || 0}%</span></button>`).join('')}</div>
+        <div class="cog-adj-now">当前这条线：<b>${v > 0 ? '+' : ''}${v}%</b> · 今天还能改 <b>${Math.max(0, limit - (used[sel] || 0))}</b> 次</div>
+        <div class="cog-adj-btns">
+          <button class="btn small ghost" data-set="-80">今天是低谷</button>
+          <button class="btn small ghost" data-set="80">今天是高潮</button>
+          <button class="btn small ghost" data-set="reset">恢复正常</button>
+        </div>
+        <div class="cog-adj-slider">
+          <input type="range" min="-100" max="100" step="5" value="${v}" id="cog-adj-range"/>
+          <span id="cog-adj-val">${v}</span>
+          <button class="btn small" data-set="custom">按这个来</button>
+        </div>
+        <div class="form-foot">
+          <button class="btn ghost" data-act="close">关掉</button>
+          <button class="btn ghost" data-act="resetbase">重置基线</button>
+        </div>
+      </div>`;
+    const range = mask.querySelector('#cog-adj-range');
+    if (range) range.oninput = () => (mask.querySelector('#cog-adj-val').textContent = range.value);
+    mask.querySelectorAll('[data-k]').forEach((b) => {
+      b.onclick = () => render(b.dataset.k);
+    });
+    mask.querySelectorAll('[data-set]').forEach((b) => {
+      b.onclick = () => {
+        const set = b.dataset.set;
+        const val = set === 'custom' ? Number(mask.querySelector('#cog-adj-range').value) : set === 'reset' ? 'reset' : Number(set);
+        cogApply(sel, val);
+      };
+    });
+    mask.querySelector('[data-act="close"]').onclick = () => mask.remove();
+    mask.querySelector('[data-act="resetbase"]').onclick = () => { mask.remove(); cogReset(); };
+  };
+  render(cur);
+  mask.addEventListener('click', (e) => { if (e.target === mask) mask.remove(); });
+  $('#modal-root').appendChild(mask);
+}
+
+async function cogApply(key, value) {
+  const r = await api.cognitionAdjust({ key, value });
+  toast(r && r.ok ? r.line : (r && r.message) || '改不动了', r && r.ok ? '明天自动回到推算值' : '', !(r && r.ok));
+  await refreshCognition();
+  currentView === 'stats' ? renderStats() : renderToday();
+  const mask = document.querySelector('.cog-adjust');
+  if (mask) mask.parentNode.remove();
+}
+
+/* 快捷：今天感觉很差 / 很好 → 二级确认选哪条线，统一 ±60 */
+async function cogQuick(mode) {
+  const LINES = (window.PQCognition && window.PQCognition.LINES) || [];
+  const bad = mode === 'bad';
+  const opts = bad
+    ? [['physical', '体力不行'], ['emotional', '情绪低落'], ['intellectual', '脑子转不动'], ['all', '全部都很差']]
+    : [['physical', '精力充沛'], ['emotional', '心情不错'], ['intellectual', '思路清晰'], ['all', '全部都在线']];
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask idn-mask';
+  mask.innerHTML = `
+    <div class="modal idn-modal cog-quick">
+      <div class="idn-aci">${aciMarkSvg(26)}</div>
+      <h2 class="idn-title">${bad ? '你确定今天全线崩溃？' : '你今天哪方面状态好？'}</h2>
+      <div class="cog-quick-opts">${opts.map(([k, label]) => `<button class="cog-quick-opt" data-k="${k}">${LINES.filter((L) => L.key === k).map((L) => `<i class="${cogLineColor(L.key)}"></i>`).join('')}${label}</button>`).join('')}</div>
+      <div class="form-foot"><button class="btn ghost" data-act="close">算了</button></div>
+    </div>`;
+  mask.querySelectorAll('[data-k]').forEach((b) => {
+    b.onclick = () => { mask.remove(); cogApply(b.dataset.k, bad ? -60 : 60); };
+  });
+  mask.querySelector('[data-act="close"]').onclick = () => mask.remove();
+  mask.addEventListener('click', (e) => { if (e.target === mask) mask.remove(); });
+  $('#modal-root').appendChild(mask);
+}
+
+async function cogReset() {
+  const r = await api.cognitionReset();
+  toast((r && r.line) || '已重置', '', false);
+  await refreshCognition();
+  currentView === 'stats' ? renderStats() : renderToday();
+}
+
+async function cogSilence() {
+  const r = await api.cognitionSilence();
+  toast((r && (r.message || r.line)) || '', '', !(r && r.ok));
+  await refreshCognition();
+  renderToday();
+}
+
+/* 生日光环条（只在生日当天出现） */
+function cogHaloHTML() {
+  if (!cog || !cog.isBirthday) return '';
+  const left = Number(cog.halo && cog.halo.silentLeft) || 0;
+  const mm = left > 0 ? `${Math.floor(left / 60000)} 分钟` : '';
+  return `<div class="halo-strip">
+      <span class="halo-k">生日光环</span>
+      <span class="halo-t">今日打卡双倍里程 · 随时可让阿刺闭嘴一小时</span>
+      ${left > 0
+        ? `<span class="halo-silent">阿刺已闭嘴 · 还剩 ${mm}</span>`
+        : `<button class="btn small ghost" data-cog="silence">让阿刺闭嘴一小时</button>`}
+    </div>`;
+}
+
+/* 每日一次的节律提醒：横幅从顶部滑入，不打断手头的事 */
+function showRhythmBanner(line) {
+  if (!line) return;
+  let el = document.querySelector('.rhythm-banner');
+  if (el) el.remove();
+  el = document.createElement('div');
+  el.className = 'rhythm-banner';
+  el.innerHTML = `<span class="rb-mark">${aciMarkSvg(16)}</span><span class="rb-text">${esc(line)}</span><button class="rb-x" aria-label="关闭">×</button>`;
+  document.body.appendChild(el);
+  const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); };
+  el.querySelector('.rb-x').onclick = kill;
+  setTimeout(kill, 5200);
+}
+
+/* 七个小球：一天最多 7 件事，第 8 件先问一句 */
+function askCap(used) {
+  const lib = window.PQCognition;
+  if (!lib) return Promise.resolve('keep');
+  const info = lib.capCheck(used);
+  if (info.ok) return Promise.resolve('keep');
+  return new Promise((resolve) => {
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask idn-mask';
+    mask.innerHTML = `
+      <div class="modal idn-modal">
+        <div class="idn-aci warn">${aciMarkSvg(26)}</div>
+        <h2 class="idn-title">${esc(info.title)}</h2>
+        <p class="idn-ask">${esc(info.line)}</p>
+        <div class="form-foot">
+          <button class="btn ghost" data-act="clean">${esc(info.clean)}</button>
+          <button class="btn idn-danger" data-act="keep">${esc(info.keep)}</button>
+        </div>
+      </div>`;
+    mask.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]');
+      if (b) { const v = b.dataset.act; mask.remove(); resolve(v); return; }
+      if (e.target === mask) { mask.remove(); resolve('clean'); }
+    });
+    $('#modal-root').appendChild(mask);
+  });
+}
+
+/* 清晰：模糊任务检测。「好好学习」不算一件事 */
+function askVague(title) {
+  const lib = window.PQCognition;
+  if (!lib) return Promise.resolve('keep');
+  const v = lib.isVague(title);
+  if (!v.vague) return Promise.resolve('keep');
+  const d = lib.vagueDialog(title);
+  return new Promise((resolve) => {
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask idn-mask';
+    mask.innerHTML = `
+      <div class="modal idn-modal">
+        <div class="idn-aci">${aciMarkSvg(26)}</div>
+        <h2 class="idn-title">${esc(d.title)}</h2>
+        <p class="idn-ask">${esc(d.line)}</p>
+        <div class="form-foot">
+          <button class="btn" data-act="fix">${esc(d.fix)}</button>
+          <button class="btn ghost" data-act="keep">${esc(d.keep)}</button>
+        </div>
+      </div>`;
+    mask.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]');
+      if (b) { const val = b.dataset.act; mask.remove(); resolve(val); return; }
+      if (e.target === mask) { mask.remove(); resolve('fix'); }
+    });
+    $('#modal-root').appendChild(mask);
+  });
+}
+
+/* 一对翅膀：今日全部交付后，30 秒复盘三问 */
+function showReviewModal() {
+  const qs = (cog && cog.review && cog.review.questions) || [];
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask idn-mask';
+  mask.innerHTML = `
+    <div class="modal idn-modal review-modal">
+      <div class="idn-aci">${aciMarkSvg(26)}</div>
+      <h2 class="idn-title">30 秒，回头看一眼</h2>
+      <p class="idn-ask">${esc((cog && cog.review && cog.review.prompt) || '')}</p>
+      ${qs.map((q, i) => `
+        <div class="form-row">
+          <label class="form-label">${esc(q)}</label>
+          <textarea class="textarea" data-q="${i}" maxlength="200" placeholder="不想写就空着，跳过也不扣分。"></textarea>
+        </div>`).join('')}
+      <div class="form-hint">这些字只存在你自己的电脑上，不给任何人看，也不影响里程。</div>
+      <div class="form-foot">
+        <button class="btn ghost" data-act="later">下次再说</button>
+        <button class="btn" data-act="save">记下了</button>
+      </div>
+    </div>`;
+  mask.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) { if (e.target === mask) mask.remove(); return; }
+    if (b.dataset.act === 'later') { mask.remove(); return; }
+    const answers = Array.from(mask.querySelectorAll('[data-q]')).map((t) => t.value);
+    mask.remove();
+    try { await api.cognitionReview({ answers }); } catch (_) {}
+    await refreshCognition();
+    renderToday();
+    toast('记下了。', '不写下来的经验，明天就忘干净了');
+  });
+  $('#modal-root').appendChild(mask);
+  const first = mask.querySelector('[data-q]');
+  if (first) first.focus();
+}
+
+function cogReviewStrip() {
+  // 全完成与否直接看 state（广播一到就是最新），只有「今天复盘过没有」要问主进程
+  const plans = (state && state.todayPlans) || [];
+  const allDone = plans.length > 0 && plans.every((p) => p.status === 'done');
+  const reviewed = !!(cog && cog.review && cog.review.doneToday);
+  if (!allDone || reviewed) return '';
+  return `<div class="review-strip">
+      <span class="rs-mark">${aciMarkSvg(16)}</span>
+      <span class="rs-text">今天的都交完了。花 30 秒回头看三眼，比明天瞎忙一小时管用。</span>
+      <button class="btn small" id="review-open">开始复盘</button>
+    </div>`;
+}
+
+function bindCogReview() {
+  const b = $('#review-open');
+  if (b) b.onclick = () => showReviewModal();
 }
 
 /* ================= 视图：今日 ================= */
@@ -198,13 +842,14 @@ function renderToday() {
 
   const tlItem = (p, i, extra = '') => `
     <div class="tl-item ${p.status === 'done' ? 'done' : ''} ${extra}" style="animation-delay:${i * 45}ms">
-      <div class="tl-time"><div class="t">${p.when === 'boot' ? '🚀' : esc(p.time)}</div><div class="d">${p.when === 'boot' ? '开机时' : '提醒'}</div></div>
-      <div class="tl-ico" style="background:${hexBg(COLORS[p.color] || COLORS.mint)}">${esc(p.icon)}</div>
+      <span class="tl-check ${p.status === 'done' ? 'on' : ''}" ${p.status === 'done' ? '' : `data-checkin="${p.id}"`} title="${p.status === 'done' ? '已完成' : '完成'}">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter"><path d="M2.2 6.4l2.4 2.4 5.2-5.6"/></svg>
+      </span>
       <div class="tl-main">
         <div class="tl-title">${esc(p.title)} <span class="pts">+${p.points}</span></div>
-        <div class="tl-desc">${esc(p.desc || '无备注')}</div>
+        <div class="tl-desc">${p.when === 'boot' ? '开机时' : esc(p.time)} · ${esc(p.desc || '无备注')}</div>
       </div>
-      <div class="tl-actions">${actionHtml(p)}</div>
+      <div class="tl-actions">${actionHtml(p, true)}</div>
     </div>`;
 
   const normalHtml = normalPlans.length
@@ -219,20 +864,18 @@ function renderToday() {
           return `
       <div class="cp-block">
         <div class="cp-head">
-          <div class="cp-name">🤝 ${esc(c.title)}${c.expired ? '<span class="cp-tag">已到期</span>' : `<span class="cp-tag live">第 ${c.dayIndex}/${c.days} 天</span>`}</div>
-          <span class="cp-meta">今日 ${c.todayDone}/${c.todayCount}${c.noTaskToday ? ' · 今日无任务，不扣钱' : (c.todayOwe ? ` · 今日应扣 ¥${c.todayOwe}` : ' · 今日全做完，不扣钱')} · 累计应扣 ¥${c.oweTotal}</span>
-          ${(() => {
+          <div class="cp-name">${esc(c.title)}${c.expired ? '<span class="cp-tag">已到期</span>' : `<span class="cp-tag live">第 ${c.dayIndex}/${c.days} 天</span>`}</div>
+          <span class="cp-meta">今日 ${c.todayDone}/${c.todayCount}${c.noTaskToday ? ' · 今日无任务，不计契约金' : (c.todayOwe ? ` · 今日契约金 ¥${c.todayOwe}` : ' · 今日全做完，不计契约金')} · 累计契约金 ¥${c.oweTotal}</span>${(() => {
             const w = state.witness && state.witness[c.id];
             return w
-              ? `<span class="cp-witness">👤 见证人 ${esc(w.name)} <button class="link-btn" data-witnesscard="${c.id}">生成见证卡</button></span>`
+              ? `<span class="cp-witness">见证人 ${esc(w.name)} <button class="link-btn" data-witnesscard="${c.id}">生成见证卡</button></span>`
               : '';
           })()}
           <div class="cp-barwrap">
             <div class="bar cp-bar"><div class="bar-fill" style="width:${c.progressPct}%"></div></div>
             <span class="cp-pct">${c.progressPct}%</span>
           </div>
-        </div>
-        ${tasks.map((p, i) => tlItem(p, i, 'contract')).join('')}
+        </div>${tasks.map((p, i) => tlItem(p, i, 'contract')).join('')}
       </div>`;
         })
         .join('')
@@ -242,7 +885,7 @@ function renderToday() {
   const cy = state.contractYesterday;
   const yBanner =
     cy && cy.total > 0
-      ? `<div class="cp-yesterday">💰 昨日（${cy.date.slice(5)}）契约结算：应扣 <b>¥${cy.total}</b>${cy.items
+      ? `<div class="cp-yesterday">昨日（${cy.date.slice(5)}）契约结算：契约金 <b>¥${cy.total}</b>${cy.items
           .map((i) => ` · ${esc(i.title)} ${i.pct}%（¥${i.owe}${i.paid ? ' · 已交' : ' · 待交'}）`)
           .join('')}</div>`
       : '';
@@ -250,26 +893,24 @@ function renderToday() {
   const micro = state.micro || {};
   const isWeekend = [0, 6].includes(new Date().getDay());
   const weekendHtml = isWeekend
-    ? '<div class="nudge-banner weekend-banner">⚡ 限时挑战 · 周末双倍：今天打卡的积分（含连续加成）翻倍</div>'
+    ? '<div class="nudge-banner weekend-banner">限时挑战 · 周末双倍：今天打卡的里程（含连续加成）翻倍</div>'
     : '';
   const microHtml = micro.active
     ? `
     <div class="panel micro-card">
       <div class="micro-head">
         <div>
-          <h3 style="margin:0">🪜 今天只做这些，就够</h3>
+          <h3 style="margin:0">今天只做这些，就够</h3>
           <div class="micro-sub">现在欠 <b>${Math.abs(micro.points)}</b> 分。不要求你今天回到正分——每完成一条，负分就往回收 <b>${micro.gain}</b> 分。</div>
         </div>
         <div class="micro-score">${micro.done}/${micro.total}</div>
-      </div>
-      ${micro.steps
+      </div>${micro.steps
         .map(
           (s) => `
         <div class="micro-step ${s.done ? 'done' : ''}">
           <span class="ms-ico">${s.done ? '✓' : '○'}</span>
           <span class="ms-text">${esc(s.text)}</span>
-          <span class="ms-gain">+${s.gain}</span>
-          ${s.done ? '<span class="ms-done">已算过</span>' : `<button class="btn small" data-micro="${s.key}">现在做</button>`}
+          <span class="ms-gain">+${s.gain}</span>${s.done ? '<span class="ms-done">已算过</span>' : `<button class="btn small" data-micro="${s.key}">现在做</button>`}
         </div>`
         )
         .join('')}
@@ -279,23 +920,28 @@ function renderToday() {
 
   $('#view').innerHTML = `
     <div class="view-head">
-      <div class="view-title">${greeting()} 👋</div>
+      <div class="view-title">${greeting()} </div>
       <div class="view-sub">${dateStr}${total ? ` · 今天还有 ${total - done} 项待完成` : ' · 今天没有安排，去「计划」里添加一个吧'}</div>
-    </div>
-
-    ${missedCount ? `<div class="nudge-banner">别让昨天的努力白费 💪 今天有 ${missedCount} 项已错过，去补卡吧</div>` : ''}
+    </div>${missedCount ? `<div class="nudge-banner">别让昨天的努力白费 今天有 ${missedCount} 项已错过，去补卡吧</div>` : ''}
+    ${cogHaloHTML()}
     ${yBanner}
     ${microHtml}
     ${weekendHtml}
+    ${cogReviewStrip()}
 
     ${
       total === 0
         ? `
-      <div class="hero" style="justify-content:center">
-        <div class="empty" style="padding:30px 20px">
-          <div class="big">🗓️</div>
-          <p>今天还没有任何计划，设计你的第一个计划，开始积累积分吧。</p>
-          <button class="btn" id="empty-add">＋ 新建计划</button>
+      <div class="hero idn-first">
+        <div class="idn-first-card">
+          <div class="idn-first-aci">${aciMarkSvg(26)}</div>
+          <div class="idn-first-words">${esc((idn && idn.greeting && idn.greeting.text) || '今天从零开始。挑一件，做完再说。')}</div>
+          ${idn && !idn.noviceDone ? `<button class="btn idn-novice" id="idn-novice">今天打开它，算我 1 件</button>` : ''}
+          <div class="idn-first-yday">${esc((idn && idn.yesterday && idn.yesterday.line) || '')}</div>
+          <div class="idn-first-foot">
+            <button class="btn ghost" id="empty-add">＋ 新建计划</button>
+            <button class="link-btn" data-goto="stats">看看我走到哪了</button>
+          </div>
         </div>
       </div>`
         : `
@@ -304,7 +950,7 @@ function renderToday() {
           <svg width="116" height="116">
             <defs>
               <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#7c6cff"/><stop offset="100%" stop-color="#17cda8"/>
+                <stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/>
               </linearGradient>
             </defs>
             <circle class="ring-bg" cx="58" cy="58" r="48" fill="none" stroke-width="9"/>
@@ -316,39 +962,50 @@ function renderToday() {
             <div class="ring-cap">完成 ${pct}%</div></div>
           </div>
         </div>
-        <div class="hero-stats">
-          <div class="stat-chip hot"><span class="k">🔥 ${state.profile.streak}</span><span class="l">连续打卡（天）</span></div>
-          <div class="stat-chip gain"><span class="k">+${state.todayPoints}</span><span class="l">今日积分</span></div>
-          <div class="stat-chip"><span class="k">${state.profile.points}</span><span class="l">总积分</span></div>
-        </div>
-        ${state.todayBonus ? '<div class="hero-bonus">🎁 今日全勤 +30 已达成</div>' : ''}
+        <div class="hero-core">
+          <div class="hero-line">今日 <b>${done}/${total}</b>，${total - done > 0 ? `还差 <b>${total - done}</b> 件` : '全部完成'}</div>
+          ${idn && idn.vow && idn.vow.line ? `<div class="hero-vow">「${esc(idn.vow.line)}」</div>` : ''}
+          <div class="hero-sub">连续 <b>${state.profile.streak}</b> 天 · 今日里程 +<b>${state.todayPoints}</b> · 累计 <b>${state.profile.points}</b></div>
+          <button class="hero-more" data-goto="stats">查看成就</button>
+        </div>${state.todayBonus ? '<div class="hero-bonus">今日全勤 +30 已达成</div>' : ''}
       </div>
+      ${cogTodayCard()}
       <div class="section-head"><div class="section-title">今日三件事</div></div>
       <div class="panel mit-panel" id="mit-panel"></div>
 
-      <div class="section-head"><div class="section-title">📋 普通任务</div></div>
-      ${normalHtml}
+      <div class="section-head"><div class="section-title">普通任务</div></div>${normalHtml}
 
-      <div class="section-head"><div class="section-title">🤝 契约任务</div></div>
-      ${contractHtml}
+      <div class="section-head"><div class="section-title">契约任务</div></div>${contractHtml}
 
       <div class="section-head"><div class="section-title">每日小结</div></div>
       <div class="panel">
         <div class="diary-row">
-          <select class="select" id="diary-mood">
-            ${['', '精力充沛', '状态不错', '一般', '疲惫', '状态差'].map((m) => `<option value="${m}" ${(state.diaryToday?.mood || '') === m ? 'selected' : ''}>${m || '选择今日状态'}</option>`).join('')}
+          <select class="select" id="diary-mood">${['', '精力充沛', '状态不错', '一般', '疲惫', '状态差'].map((m) => `<option value="${m}" ${(state.diaryToday?.mood || '') === m ? 'selected' : ''}>${m || '选择今日状态'}</option>`).join('')}
           </select>
           <input class="input" id="diary-text" maxlength="300" placeholder="一句话记录今天感受（可选）" value="${esc(state.diaryToday?.text || '')}" />
           <button class="btn small" id="diary-save">保存</button>
         </div>
-      </div>
-      `
+      </div>`
     }
-  `;
+    <button class="fab-add" id="fab-add" title="新建计划">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M12 5v14M5 12h14"/></svg>
+    </button>`;
 
+  const noviceBtn = $('#idn-novice');
+  if (noviceBtn) noviceBtn.onclick = async () => {
+    const r = await api.identityNovice();
+    if (!r || !r.ok) return toast(r?.message || '这份契约已经交付过了', '', true);
+    await refreshIdentity();
+    renderToday();
+    showGreetCard({ tag: '阿刺', text: r.message });
+  };
   const addBtn = $('#empty-add');
   if (addBtn) addBtn.onclick = () => openPlanForm();
+  const fabAdd = $('#fab-add');
+  if (fabAdd) fabAdd.onclick = () => openPlanForm();
   bindTodayActions();
+  bindCogReview();
+  bindCognitionPanel();
   renderMits();
 }
 
@@ -358,22 +1015,19 @@ function renderMits() {
   const mits = state.mits || [];
   const doneN = mits.filter((m) => m.done).length;
   panel.innerHTML = `
-    <div class="mit-list">
-      ${mits.length
+    <div class="mit-list">${mits.length
         ? mits
             .map(
               (m) => `
         <div class="mit-item ${m.done ? 'done' : ''}">
           <span class="mit-check" data-mit="${m.id}">${m.done ? '✓' : ''}</span>
-          <span class="mit-text">${esc(m.text)}</span>
-          ${m.done ? '<span class="mit-pts">+10</span>' : ''}
+          <span class="mit-text">${esc(m.text)}</span>${m.done ? '<span class="mit-pts">+10</span>' : ''}
           <button class="icon-btn del" data-mitdel="${m.id}" title="删除">✕</button>
         </div>`
             )
             .join('')
-        : '<div class="mit-empty">写下今天最重要的 3 件事，完成一件 +10 积分</div>'}
-    </div>
-    ${
+        : '<div class="mit-empty">写下今天最重要的 3 件事，完成一件 +10 里程</div>'}
+    </div>${
       mits.length < 3
         ? `<div class="mit-addrow">
             <input class="input" id="mit-input" maxlength="40" placeholder="如：写完实验报告第一章"/>
@@ -393,17 +1047,18 @@ function renderMits() {
   $$('[data-mitdel]').forEach((el) => (el.onclick = () => api.mitDelete(el.dataset.mitdel)));
 }
 
-function actionHtml(p) {
+function actionHtml(p, compact) {
   if (p.status === 'done') {
-    return `<span class="done-pill">✓ 已完成 +${p.earned}<button class="undo" data-undo="${p.id}">撤销</button></span>`;
+    return `<span class="done-pill">已完成 +${p.earned}<button class="undo" data-undo="${p.id}">撤销</button></span>`;
   }
   if (p.status === 'awaiting') {
-    return `<span class="miss-tag" style="color:var(--amber)">⏳ 已打卡 · 待验证</span><button class="btn small" data-verify="${p.id}">验证</button>`;
+    return `<span class="miss-tag" style="color:var(--amber)">已打卡 · 待验证</span><button class="btn small" data-verify="${p.id}">验证</button>`;
   }
   if (p.status === 'missed') {
     return `<span class="miss-tag">已错过窗口</span><button class="btn small ghost" data-makeup="${p.id}" data-title="${esc(p.title)}">补卡</button>`;
   }
-  return `<button class="btn" data-checkin="${p.id}">打卡</button>`;
+  /* ToDo 风：待完成项由左侧圆形复选框完成，不再摆一个「打卡」按钮 */
+  return compact ? '' : `<button class="btn" data-checkin="${p.id}">打卡</button>`;
 }
 
 function bindTodayActions() {
@@ -432,7 +1087,7 @@ function bindTodayActions() {
       if (window.PQAlly) {
         window.PQAlly.card('praise', {
           title: `微目标 +${r.gain}`,
-          body: `${r.message}\n现在的积分：${r.points}`,
+          body: `${r.message}\n现在的里程：${r.points}`,
           mood: 'fired',
         });
       } else toast(`离正分又近了 ${r.gain} 分`, r.message);
@@ -444,16 +1099,21 @@ function bindTodayActions() {
       const res = await api.checkin(btn.dataset.checkin);
       // 需密码确认的计划：先记为待验证，稍后点「验证」输守护密码才算完成
       if (res.pending) {
-        toast('⏳ 已打卡 · 待验证', '点旁边的「验证」输入守护密码后完成');
+        toast('已打卡 · 待验证', '点旁边的「验证」输入守护密码后完成');
         api.getState().then((s) => ((state = s), renderToday()));
         return;
       }
       if (res.ok) {
         celebrate(e.clientX, e.clientY, res);
+        const bar = document.querySelector('.cp-bar .bar-fill');
+        if (bar) { bar.classList.remove('bump'); void bar.offsetWidth; bar.classList.add('bump'); }
       } else {
         toast(res.message || '打卡失败', '', true);
       }
     };
+  });
+  $$('#view [data-goto]').forEach((btn) => {
+    btn.onclick = () => switchView(btn.dataset.goto);
   });
   $$('#view [data-verify]').forEach((btn) => {
     btn.onclick = async (e) => {
@@ -474,7 +1134,7 @@ function bindTodayActions() {
   });
   $$('#view [data-undo]').forEach((btn) => {
     btn.onclick = async () => {
-      const ok = await confirmDialog('撤销打卡？', '将退回本次打卡获得的积分（含全勤奖励）。');
+      const ok = await confirmDialog('撤销打卡？', '将退回本次打卡获得的里程（含全勤奖励）。');
       if (ok) await api.undoCheckin(btn.dataset.undo);
     };
   });
@@ -488,8 +1148,8 @@ function openMakeupDialog(planId, title) {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="max-width:420px">
-      <h3>🔁 补卡 · ${esc(title)}</h3>
-      <p class="modal-sub">每月限 3 次，本月剩余 <b style="color:var(--amber)">${Math.max(0, left)}</b> 次，补卡获得一半积分。</p>
+      <h3>补卡 · ${esc(title)}</h3>
+      <p class="modal-sub">每月限 3 次，本月剩余 <b style="color:var(--amber)">${Math.max(0, left)}</b> 次，补卡获得一半里程。</p>
       <textarea class="input" id="mk-reason" rows="3" maxlength="100" placeholder="补卡理由，如：昨晚临时加班，今早补上前天的锻炼"></textarea>
       <div class="modal-btns">
         <button class="btn ghost" id="mk-cancel">取消</button>
@@ -502,7 +1162,7 @@ function openMakeupDialog(planId, title) {
     const r = await api.makeupAdd({ date: new Date().toISOString().slice(0, 10), planId, reason: $('#mk-reason', mask).value });
     if (r.ok) {
       mask.remove();
-      toast('补卡成功', `获得 ${r.gained} 积分 · 本月还剩 ${r.left} 次`);
+      toast('补卡成功', `获得 ${r.gained} 里程 · 本月还剩 ${r.left} 次`);
     } else {
       toast(r.message || '补卡失败', '', true);
     }
@@ -525,10 +1185,22 @@ function bindDiary() {
 function celebrate(x, y, res) {
   confetti(res.perfectBonus ? 110 : 55);
   rewardFloat(x, y, `+${res.gained}`);
-  // 有温度的反馈：不再只弹「+20 分」，交给盟友「阿刺」说一句人话
-  // （同时明确报出分值构成；不编造「超过 80% 用户」这类没有数据支撑的话）
-  if (window.PQAlly) window.PQAlly.praise(res);
-  else toast('太棒了！今天也是自律的一天！', `+${res.gained} 分`);
+  /* 阿刺按情境换脸：履约=傲娇认可 / 连续=冷静观察 / 快到点没做完=严厉唤醒
+   * 台词不编数据，只讲他做了什么；跨过 3/7/21/60 天时再补一句解锁台词。 */
+  const doneN = state.todayPlans.filter((p) => p.status === 'done').length;
+  const totalN = state.todayPlans.length;
+  const run = Number(state.profile.streak) || 0;
+  const vow = idn && idn.vow ? idn.vow.line : '';
+  let line = '';
+  if (window.PQIdentity) {
+    const left = new Date().getHours();
+    line = PQIdentity.voiceFor({ done: doneN, total: totalN, run, hoursLeft: 24 - left, vow });
+    const unlock = PQIdentity.streakUnlock(run);
+    if (unlock) line = unlock;
+  }
+  if (window.PQAlly && line) window.PQAlly.card('praise', { title: `+${res.gained} 里程`, body: line, mood: 'fired' });
+  else if (window.PQAlly) window.PQAlly.praise(res);
+  else toast(line || '记下了', `+${res.gained} 里程`);
   if (res.micro && res.micro.ok) {
     setTimeout(() => {
       if (window.PQAlly) window.PQAlly.card('praise', { title: '微目标达成', body: res.micro.message, mood: 'fired' });
@@ -556,30 +1228,26 @@ function renderPlans() {
       return `
     <div class="plan-card ${p.enabled ? '' : 'off'} ${p.contract ? 'is-contract' : ''}" style="animation-delay:${i * 40}ms">
       <div class="pc-top">
-        <div class="pc-ico" style="background:${hexBg(COLORS[p.color] || COLORS.mint)}">${esc(p.icon)}</div>
+        <div class="pc-ico" style="background:${hexBg(COLORS[p.color] || COLORS.mint)}">${planIconSvg(p.icon)}</div>
         <div style="flex:1;min-width:0">
-          <div class="pc-title">${esc(p.title)} ${p.contract ? '<span class="cp-tag">🤝 契约</span>' : ''}</div>
+          <div class="pc-title">${esc(p.title)} ${p.contract ? '<span class="cp-tag">契约</span>' : ''}</div>
           <div class="pc-desc">${esc(p.desc || '')}</div>
-        </div>
-        ${immutable
-          ? '<span class="cp-tag" title="契约任务创建后不可修改，也不能停用">🔒 不可改</span>'
+        </div>${immutable
+          ? '<span class="cp-tag" title="契约任务创建后不可修改，也不能停用">不可改</span>'
           : `<div class="switch ${p.enabled ? 'on' : ''}" data-toggle="${p.id}" title="${p.enabled ? '启用中' : '已停用'}"></div>`}
       </div>
       <div class="pc-meta">
-        <span class="pc-chip time">${p.when === 'boot' ? '🚀 开机时' : `⏰ ${esc(p.time)}`}</span>
-        ${p.temp ? '<span class="pc-chip accent" title="灰名单兑换的临时计划，明天自动删除，打卡不计积分">⏳ 临时放行</span>' : `<span class="pc-chip accent">+${p.points} 积分</span>`}
-        ${p.contract ? `<span class="pc-chip gold" title="契约项目：${esc(proj?.title || '')}">📁 ${esc(proj?.title || '契约项目')}</span>` : ''}
-        ${(p.allowProcs || []).length ? `<span class="pc-chip" title="计划时段内放行，累计不超过 1 小时">🧩 ${esc(p.allowProcs.join('、'))}</span>` : ''}
-        ${blocked ? '<span class="pc-chip" style="color:var(--danger);border-color:var(--danger)" title="积分为负（名单升级）期间，放行的普通进程全部禁用；转正后自动恢复">⛔ 负分期间放行已禁用</span>' : ''}
+        <span class="pc-chip time">${p.when === 'boot' ? '开机时' : `⏰ ${esc(p.time)}`}</span>${p.temp ? '<span class="pc-chip accent" title="灰名单兑换的临时计划，明天自动删除，打卡不计里程">临时放行</span>' : `<span class="pc-chip accent">+${p.points} 里程</span>`}
+        ${p.contract ? `<span class="pc-chip gold" title="契约项目：${esc(proj?.title || '')}">${esc(proj?.title || '契约项目')}</span>` : ''}
+        ${(p.allowProcs || []).length ? `<span class="pc-chip" title="计划时段内放行，累计不超过 1 小时">${esc(p.allowProcs.join('、'))}</span>` : ''}
+        ${blocked ? '<span class="pc-chip" style="color:var(--danger);border-color:var(--danger)" title="里程为负（名单升级）期间，放行的普通进程全部禁用；转正后自动恢复">负分期间放行已禁用</span>' : ''}
       </div>
-      <div class="pc-days">
-        ${DAYS.map((d, idx) => `<span class="pc-day ${(p.days || []).includes(idx) ? 'on' : ''}">${d}</span>`).join('')}
+      <div class="pc-days">${DAYS.map((d, idx) => `<span class="pc-day ${(p.days || []).includes(idx) ? 'on' : ''}">${d}</span>`).join('')}
       </div>
       <div class="pc-foot">
-        <span class="pc-chip">${p.contract ? `契约任务 · ${proj ? (proj.expired ? `已到期（${proj.endDate}）` : `${proj.endDate} 到期，此前不可删除`) : ''} · 创建不扣积分 · 创建后不可修改` : p.temp ? '时段结束后失效 · 明天自动删除' : p.when === 'boot' ? '打开应用时自动弹窗提醒' : p.enabled ? '到点自动弹窗提醒' : '提醒已关闭'}</span>
-        <div class="pc-ops">
-          ${immutable ? '<span class="cp-tag" title="契约任务创建后不可修改">🔒 不可改</span>' : `<button class="icon-btn" data-edit="${p.id}" title="编辑">✏️</button>`}
-          ${locked ? '<span class="cp-tag" title="契约未到期，任务不可删除">🔒 不可删</span>' : `<button class="icon-btn del" data-del="${p.id}" title="删除">🗑️</button>`}
+        <span class="pc-chip">${p.contract ? `契约任务 · ${proj ? (proj.expired ? `已到期（${proj.endDate}）` : `${proj.endDate} 到期，此前不可删除`) : ''} · 创建不扣里程 · 创建后不可修改` : p.temp ? '时段结束后失效 · 明天自动删除' : p.when === 'boot' ? '打开应用时自动弹窗提醒' : p.enabled ? '到点自动弹窗提醒' : '提醒已关闭'}</span>
+        <div class="pc-ops">${immutable ? '<span class="cp-tag" title="契约任务创建后不可修改">不可改</span>' : `<button class="icon-btn" data-edit="${p.id}" title="编辑">✏️</button>`}
+          ${locked ? '<span class="cp-tag" title="契约未到期，任务不可删除">不可删</span>' : `<button class="icon-btn del" data-del="${p.id}" title="删除"></button>`}
         </div>
       </div>
     </div>`;
@@ -594,9 +1262,8 @@ function renderPlans() {
     <div class="section-head">
       <div class="section-title">全部计划</div>
       <button class="btn" id="add-plan">＋ 新建计划</button>
-    </div>
-    ${state.plans.length ? `<div class="plan-grid">${cards}</div>` : `
-      <div class="empty"><div class="big">✨</div><p>还没有计划。设计计划 → 设置提醒时间 → 到点弹窗打卡拿奖励。</p>
+    </div>${state.plans.length ? `<div class="plan-grid">${cards}</div>` : `
+      <div class="empty"><div class="big"></div><p>还没有计划。设计计划 → 设置提醒时间 → 到点弹窗打卡拿奖励。</p>
       <button class="btn" id="empty-add2">＋ 新建计划</button></div>`}
   `;
 
@@ -607,13 +1274,13 @@ function renderPlans() {
     el.onclick = async () => {
       const turningOff = el.classList.contains('on');
       const ok = turningOff
-        ? await confirmDialog('暂停这个计划？', '暂停后当天不再提醒。暂停不扣积分。')
-        : await confirmDialog('重新启用这个计划？', '启用后恢复提醒。重新启用不扣积分。');
+        ? await confirmDialog('暂停这个计划？', '暂停后当天不再提醒。暂停不扣里程。')
+        : await confirmDialog('重新启用这个计划？', '启用后恢复提醒。重新启用不扣里程。');
       if (!ok) return;
       const res = await api.togglePlan(el.dataset.toggle, !turningOff);
       toast(
         turningOff ? '计划已暂停' : '计划已重新启用',
-        res && res.deducted ? `已扣除 ${res.deducted} 积分` : ''
+        res && res.deducted ? `已扣除 ${res.deducted} 里程` : ''
       );
     };
   });
@@ -625,7 +1292,7 @@ function renderPlans() {
       const p = state.plans.find((x) => x.id === el.dataset.del);
       const ok = await confirmDialog(
         `删除「${p.title}」？`,
-        '删除后该计划的历史打卡记录会保留，但不再提醒。删除不扣积分。'
+        '删除后该计划的历史打卡记录会保留，但不再提醒。删除不扣里程。'
       );
       if (!ok) return;
       let res = await api.deletePlan(p.id);
@@ -636,7 +1303,7 @@ function renderPlans() {
         if (res.needPassword) return toast('密码不对', '', true);
       }
       if (res && res.ok) {
-        toast('计划已删除', res.deducted ? `已扣除 ${res.deducted} 积分` : '');
+        toast('计划已删除', res.deducted ? `已扣除 ${res.deducted} 里程` : '');
       } else if (res && res.message) {
         toast(res.message, '', true);
       }
@@ -659,7 +1326,7 @@ let draft = null;
 function openPlanForm(plan, contractId) {
   // 契约任务创建后不可修改：任何路径试图编辑都直接挡回（主进程还有第二道）
   if (plan && plan.contract) {
-    toast('🔒 契约任务创建后不可修改', '立下的约不能随手涂改；到期后可删除重建。', true);
+    toast('契约任务创建后不可修改', '立下的约不能随手涂改；到期后可删除重建。', true);
     return;
   }
   draft = plan
@@ -668,7 +1335,7 @@ function openPlanForm(plan, contractId) {
         id: null,
         title: '',
         desc: '',
-        icon: '🎯',
+        icon: '',
         color: 'indigo',
         time: '09:00',
         when: 'time',
@@ -687,8 +1354,7 @@ function openPlanForm(plan, contractId) {
   mask.id = 'plan-modal';
   mask.innerHTML = `
     <div class="modal">
-      <h2>${contract ? `🤝 新建契约任务${contractProj ? ` · ${esc(contractProj.title)}` : ''}` : plan ? '编辑计划' : '新建计划'}</h2>
-      ${contract ? '<div class="form-hint" style="margin-bottom:6px;color:var(--amber)">契约任务：创建不扣积分，设置和普通计划一样；出现在「今日」带金边。⚠️ 一旦创建就不可修改、不可停用，到期前也不可删除——想清楚再点保存。</div>' : ''}
+      <h2>${contract ? `新建契约任务${contractProj ? ` · ${esc(contractProj.title)}` : ''}` : plan ? '编辑计划' : '新建计划'}</h2>${contract ? '<div class="form-hint" style="margin-bottom:6px;color:var(--amber)">契约任务：创建不扣里程，设置和普通计划一样；出现在「今日」带金边。一旦创建就不可修改、不可停用，到期前也不可删除——想清楚再点保存。</div>' : ''}
       <div class="form-row">
         <label class="form-label">计划名称</label>
         <input class="input" id="f-title" maxlength="30" placeholder="例如：晨间阅读" value="${esc(draft.title)}"/>
@@ -699,14 +1365,12 @@ function openPlanForm(plan, contractId) {
       </div>
       <div class="form-row">
         <label class="form-label">图标</label>
-        <div class="emoji-row" id="f-emoji">
-          ${EMOJIS.map((e) => `<button class="emoji-opt ${e === draft.icon ? 'sel' : ''}" data-v="${e}">${e}</button>`).join('')}
+        <div class="emoji-row" id="f-emoji">${ICONS.map((k) => `<button class="emoji-opt icon-opt ${k === draft.icon ? 'sel' : ''}" data-v="${k}" title="${k}">${planIconSvg(k)}</button>`).join('')}
         </div>
       </div>
       <div class="form-row">
         <label class="form-label">颜色</label>
-        <div class="color-row" id="f-color">
-          ${Object.entries(COLORS)
+        <div class="color-row" id="f-color">${Object.entries(COLORS)
             .map(([k, v]) => `<button class="color-opt ${k === draft.color ? 'sel' : ''}" data-v="${k}" style="background:${v}"></button>`)
             .join('')}
         </div>
@@ -715,7 +1379,7 @@ function openPlanForm(plan, contractId) {
         <label class="form-label">触发时机</label>
         <div class="day-picker" id="f-when">
           <button class="day-opt ${draft.when !== 'boot' ? 'sel' : ''}" data-v="time">⏰ 定时时间</button>
-          <button class="day-opt ${draft.when === 'boot' ? 'sel' : ''}" data-v="boot">🚀 开机时</button>
+          <button class="day-opt ${draft.when === 'boot' ? 'sel' : ''}" data-v="boot">开机时</button>
         </div>
         <div class="form-hint">选「开机时」：每次打开应用（含开机自启）就自动弹窗提醒，不需要固定时间。</div>
       </div>
@@ -725,22 +1389,21 @@ function openPlanForm(plan, contractId) {
           <input type="time" class="input" id="f-time" value="${esc(draft.time)}" ${draft.when === 'boot' ? 'disabled style="opacity:.4"' : ''}/>
         </div>
         <div style="flex:1">
-          <label class="form-label">打卡积分（5~200）</label>
+          <label class="form-label">打卡里程（5~200）</label>
           <input type="number" class="input" id="f-points" min="5" max="200" value="${draft.points}"/>
         </div>
       </div>
       <div class="form-row">
         <label class="form-label">重复日期</label>
-        <div class="day-picker" id="f-days">
-          ${DAYS.map((d, idx) => `<button class="day-opt ${draft.days.includes(idx) ? 'sel' : ''}" data-v="${idx}">${d}</button>`).join('')}
+        <div class="day-picker" id="f-days">${DAYS.map((d, idx) => `<button class="day-opt ${draft.days.includes(idx) ? 'sel' : ''}" data-v="${idx}">${d}</button>`).join('')}
         </div>
       </div>
       <div class="form-row">
         <label class="form-label">完成确认</label>
         <div class="day-picker" id="f-confirm">
-          <button class="day-opt ${draft.needConfirm ? 'sel' : ''}" data-v="1">🔒 需密码确认</button>
+          <button class="day-opt ${draft.needConfirm ? 'sel' : ''}" data-v="1">需密码确认</button>
         </div>
-        <div class="form-hint">开启后，打卡先记为「待验证」；要真正完成、拿到积分，必须在主界面输入守护密码验证——防止“顺手点掉”。</div>
+        <div class="form-hint">开启后，打卡先记为「待验证」；要真正完成、拿到里程，必须在主界面输入守护密码验证——防止“顺手点掉”。</div>
       </div>
       <div class="form-row">
         <label class="form-label">计划内需要的软件（可选）</label>
@@ -749,10 +1412,7 @@ function openPlanForm(plan, contractId) {
         </select>
         <input class="input" id="f-procs" maxlength="120" placeholder="例如：chrome, wechat, vscode（逗号分隔）"
           value="${esc((draft.allowProcs || []).join(', '))}"/>
-        <div class="form-hint">
-          计划时段内放行这些软件，累计使用不超过 <b>1 小时</b>；用满后按普通软件处理。<br/>
-          不能与黑名单 / 灰名单重叠，重叠的会被自动剔除。<br/>
-          只有这里<b>新增非白名单普通软件</b>时才扣 10 积分；改标题、时间、星期不扣分。
+        <div class="form-hint">计划时段内放行这些软件，累计使用不超过 <b>1 小时</b>；用满后按普通软件处理。<br/>不能与黑名单 / 灰名单重叠，重叠的会被自动剔除。<br/>只有这里<b>新增非白名单普通软件</b>时才扣 10 里程；改标题、时间、星期不扣分。
         </div>
       </div>
       <div class="form-foot">
@@ -836,6 +1496,24 @@ function openPlanForm(plan, contractId) {
       toast('至少选择一个重复日期', '', true);
       return;
     }
+    /* 认知层两道关：先问「今天还要再加吗」，再问「这条到底做什么」。
+       只在新建普通计划时触发；编辑和契约任务不拦，免得把已有流程弄断。 */
+    if (!draft.id && !draft.contract) {
+      await refreshCognition();
+      const capRes = await askCap(cog && cog.cap ? cog.cap.used : 0);
+      if (capRes === 'clean') {
+        mask.remove();
+        toast('行，先清一清。', '手上那几件干掉一件，再回来加第 8 件');
+        return;
+      }
+      const vg = await askVague(title);
+      if (vg === 'fix') {
+        const t = $('#f-title', mask);
+        if (t) { t.focus(); t.select(); }
+        toast('那就写具体点。', '动作 + 数字，我才知道该给你鼓哪门子掌');
+        return;
+      }
+    }
     const allowProcs = ($('#f-procs', mask).value || '')
       .split(/[,，;；\s]+/)
       .map((x) => x.trim().replace(/\.exe$/i, ''))
@@ -846,7 +1524,7 @@ function openPlanForm(plan, contractId) {
       id: draft.id || undefined,
       title,
       desc: $('#f-desc', mask).value.trim(),
-      icon: $('#f-emoji .sel', mask)?.dataset.v || '🎯',
+      icon: $('#f-emoji .sel', mask)?.dataset.v || '',
       color: $('#f-color .sel', mask)?.dataset.v || 'indigo',
       when,
       time: when === 'boot' ? (draft.time || '09:00') : $('#f-time', mask).value || '09:00',
@@ -867,22 +1545,24 @@ function openPlanForm(plan, contractId) {
     }
     if (!res.ok) return toast(res.message || '保存失败', '', true);
     mask.remove();
+    // 七球计数 / 复盘条要跟着刷新（广播那次可能先到，这里补一次不吃亏）
+    refreshCognition().then(() => { try { renderToday(); } catch (_) {} });
     const deducted = Number(res.deducted) || 0;
     const procNote = (res.normalProcs || []).join('、');
     const rejected = res.rejected && res.rejected.length ? res.rejected : null;
     if (deducted) {
       // 计划里新放了非白名单普通软件 —— 这是唯一会扣分的计划操作
       toast(
-        `${draft.id ? '计划已更新' : '计划已创建'}（-${deducted} 积分）`,
+        `${draft.id ? '计划已更新' : '计划已创建'}（-${deducted} 里程）`,
         `${procNote} 不是白名单软件，已计入计划放行项` +
           (rejected ? `；${rejected.join('、')} 在黑/灰名单里，已剔除` : '')
       );
     } else if (rejected) {
       toast('计划已保存，但部分软件被剔除', `${rejected.join('、')} 在黑名单或灰名单里，不能作为计划放行项`);
     } else if (draft.contract) {
-      toast(draft.id ? '契约任务已更新' : '🤝 契约任务已创建', '不扣积分 · 会出现在「今日」（金边）· 项目到期前不可删除');
+      toast(draft.id ? '契约任务已更新' : '契约任务已创建', '不扣里程 · 会出现在「今日」（金边）· 项目到期前不可删除');
     } else {
-      toast(draft.id ? '计划已更新' : '计划已创建', '到点会自动弹窗提醒（不扣积分）');
+      toast(draft.id ? '计划已更新' : '计划已创建', '到点会自动弹窗提醒（不扣里程）');
     }
   };
 }
@@ -1074,7 +1754,7 @@ async function pomoTick() {
     }
     if (pomo.phase === 'focus') {
       beep(3);
-      /* 先过纪律审：挂机刷时长 / 逃兵在这一步被拦下，通过才发积分 */
+      /* 先过纪律审：挂机刷时长 / 逃兵在这一步被拦下，通过才发里程 */
       let disc = null;
       const trace = pqTrace.finish(pomo.focusMin);
       if (api.discSession) {
@@ -1092,7 +1772,7 @@ async function pomoTick() {
       const res = await api.focusComplete({ minutes: pomo.focusMin, kind: 'focus' });
       if (res.ok) {
         confetti(70);
-        toast(`🍅 完成 1 个番茄（${res.minutes} 分钟）+${res.gained} 积分`, `今天第 ${res.pomodoros} 个番茄 · 休息一下`);
+        toast(`完成 1 个番茄（${res.minutes} 分钟）+${res.gained} 里程`, `今天第 ${res.pomodoros} 个番茄 · 休息一下`);
       }
       if (disc && disc.messages && disc.messages.length) {
         const msg = disc.messages[0];
@@ -1104,12 +1784,14 @@ async function pomoTick() {
       pomoEnter('break');
     } else {
       beep(1);
-      toast('休息结束，开始下一轮专注吧 💪');
+      toast('休息结束，开始下一轮专注吧');
       pomoEnter('focus');
     }
+    syncFocusLock();
     return;
   }
   updatePomoUI();
+  syncFocusLock();
 }
 
 function updatePomoUI() {
@@ -1135,6 +1817,45 @@ function updatePomoUI() {
   if (ring) {
     const C = 2 * Math.PI * 84;
     ring.style.strokeDashoffset = C * (1 - pct);
+  }
+  syncFocusLock();
+}
+
+/* 专注锁机页：专注期全黑沉浸（大倒计时 + 阿刺一句话），不留花哨按钮 */
+function syncFocusLock() {
+  const on = pomo.phase === 'focus' && !!pomo.timer;
+  let el = document.getElementById('focus-lock');
+  if (!on) { if (el) { el.classList.remove('on'); el.remove(); } return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'focus-lock';
+    el.className = 'focus-lock';
+    el.innerHTML = `
+      <div class="fl-mark">${ACI_MARK}</div>
+      <div class="fl-label">Focus</div>
+      <div class="fl-time" id="fl-time">00:00</div>
+      <div class="fl-quote" id="fl-quote"></div>
+      <button class="fl-exit" id="fl-exit">结束本节专注</button>`;
+    document.body.appendChild(el);
+    el.querySelector('#fl-exit').onclick = async () => {
+      const okGo = await confirmDialog('结束本节专注？', '未完成的番茄不计里程。');
+      if (!okGo) return;
+      await pomoAbort();
+      syncFocusLock();
+    };
+  }
+  el.classList.add('on');
+  const t = el.querySelector('#fl-time');
+  if (t) t.textContent = fmtMMSS(pomo.left || 0);
+  const q = el.querySelector('#fl-quote');
+  if (q && !q.textContent) {
+    const lines = [
+      '你锁住的不是手机，是懒散。',
+      '这一节里，世界不需要你。',
+      '现在逃，刚才那二十分钟就白坐了。',
+      '专注不是感觉，是一个动作接着一个动作。',
+    ];
+    q.textContent = lines[Math.floor(Math.random() * lines.length)];
   }
 }
 
@@ -1269,7 +1990,7 @@ async function camToggle() {
     updateCamBtn();
     // 强制开启：摄像头一开就开始盯学
     if (window.AIWatch && !AIWatch.isRunning()) AIWatch.start(() => camStream);
-    toast('📷 摄像头已共享', '房间成员能看到你的画面；AI 盯学已自动开启');
+    toast('摄像头已共享', '房间成员能看到你的画面；AI 盯学已自动开启');
   } catch (err) {
     toast('无法打开摄像头', '请检查权限与其他程序是否占用', true);
   }
@@ -1299,7 +2020,7 @@ function camStop(silent) {
 function updateCamBtn() {
   const b = $('#cam-toggle');
   if (!b) return;
-  b.textContent = camOn ? '⏹ 关闭摄像头共享' : '📷 开摄像头给房间看';
+  b.textContent = camOn ? '⏹ 关闭摄像头共享' : '开摄像头给房间看';
   b.classList.toggle('warm', camOn);
   b.classList.toggle('ghost', !camOn);
 }
@@ -1315,7 +2036,7 @@ function renderCamStrip() {
     if (m.self) continue;
     html += `<div class="cam-tile" data-cam="${esc(m.id || m.name)}" style="display:none"><img alt=""/><span class="cam-name">${esc(m.name || '同学')}</span></div>`;
   }
-  strip.innerHTML = html || '<div class="cam-empty">📷 还没有人开摄像头 · 点「开摄像头给房间看」自愿共享画面</div>';
+  strip.innerHTML = html || '<div class="cam-empty">还没有人开摄像头 · 点「开摄像头给房间看」自愿共享画面</div>';
   updateCamFrames();
 }
 
@@ -1336,7 +2057,7 @@ function openFrameViewer(kind, key, title) {
     <img id="pv-img" style="width:100%;height:100%;object-fit:cover;display:block" alt=""/>
     <div id="pv-tip" style="position:fixed;top:14px;left:18px;color:#cfe0f2;font-size:13px;
       background:rgba(10,14,22,.72);padding:7px 15px;border-radius:99px;transition:opacity .4s;
-      border:1px solid rgba(120,150,190,.35)">🖥 ${esc(
+      border:1px solid rgba(120,150,190,.35)">${esc(
         title
       )} · 已铺满整屏 · 双击切换 完整显示/原始像素 · 点击或 Esc 退出</div>`;
   const img = mask.querySelector('#pv-img');
@@ -1354,10 +2075,10 @@ function openFrameViewer(kind, key, title) {
     mask.style.cursor = m === 'none' ? 'zoom-in' : 'zoom-out';
     tip.textContent =
       m === 'cover'
-        ? '🖥 已铺满整屏（双击切完整显示）'
+        ? '已铺满整屏（双击切完整显示）'
         : m === 'contain'
-          ? '🖥 完整显示（双击切原始像素）'
-          : '🔍 原始像素，可拖动查看细节（双击还原铺满）';
+          ? '完整显示（双击切原始像素）'
+          : '原始像素，可拖动查看细节（双击还原铺满）';
     tip.style.opacity = '1';
     clearTimeout(tip._t);
     tip._t = setTimeout(() => (tip.style.opacity = '0'), 2600);
@@ -1475,20 +2196,17 @@ function showSourcePicker(list) {
   const screens = list.filter((s) => s.kind === 'screen');
   const wins = list.filter((s) => s.kind !== 'screen').slice(0, 12);
   const card = (s) => `
-    <div class="src-card" data-id="${esc(s.id)}" data-name="${esc(s.name)}">
-      ${s.thumb ? `<img src="${s.thumb}" alt=""/>` : '<div class="src-noimg">无预览</div>'}
-      <div class="src-name">${s.kind === 'screen' ? '🖥 ' : '🪟 '}${esc(s.name)}</div>
+    <div class="src-card" data-id="${esc(s.id)}" data-name="${esc(s.name)}">${s.thumb ? `<img src="${s.thumb}" alt=""/>` : '<div class="src-noimg">无预览</div>'}
+      <div class="src-name">${''}${esc(s.name)}</div>
     </div>`;
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:640px">
       <h2>共享哪个画面给房间？</h2>
-      <p style="font-size:13px;color:var(--text-2);line-height:1.6;margin-bottom:10px">
-        选中的画面会以<strong>约 1 帧/秒的低清缩略图</strong>发给房间成员，随时可以点「停止共享」。
+      <p style="font-size:13px;color:var(--text-2);line-height:1.6;margin-bottom:10px">选中的画面会以<strong>约 1 帧/秒的低清缩略图</strong>发给房间成员，随时可以点「停止共享」。
         你自己不点，没人能看到你的屏幕。
-      </p>
-      ${screens.length ? `<div class="src-sec">整个屏幕</div><div class="src-grid">${screens.map(card).join('')}</div>` : ''}
+      </p>${screens.length ? `<div class="src-sec">整个屏幕</div><div class="src-grid">${screens.map(card).join('')}</div>` : ''}
       ${wins.length ? `<div class="src-sec">某个窗口</div><div class="src-grid">${wins.map(card).join('')}</div>` : ''}
       <div class="form-foot">
         <button class="btn ghost" data-r="0">取消</button>
@@ -1570,7 +2288,7 @@ async function scrStart(id, name) {
   syncRoomState();
   renderScrStrip();
   updateScrBtn();
-  toast('🖥 屏幕已共享', `房间成员能看到「${scrTitle}」的缩略画面，再点一次停止`);
+  toast('屏幕已共享', `房间成员能看到「${scrTitle}」的缩略画面，再点一次停止`);
 }
 
 function scrStop(silent) {
@@ -1600,7 +2318,7 @@ function scrStop(silent) {
 function updateScrBtn() {
   const b = $('#scr-toggle');
   if (!b) return;
-  b.textContent = scrOn ? '⏹ 停止共享屏幕' : '🖥 共享屏幕给房间';
+  b.textContent = scrOn ? '⏹ 停止共享屏幕' : '共享屏幕给房间';
   b.classList.toggle('warm', scrOn);
   b.classList.toggle('ghost', !scrOn);
 }
@@ -1617,7 +2335,7 @@ function renderScrStrip() {
     html += `<div class="scr-tile" data-scr="${esc(m.id || m.name)}" style="display:none"><img alt=""/><span class="scr-name">${esc(m.name || '同学')}</span></div>`;
   }
   strip.innerHTML = html
-    ? `<div class="scr-head">🖥 屏幕共享中 <span class="scr-tip">（自愿分享 · 约 1 帧/秒）</span></div><div class="scr-row">${html}</div>`
+    ? `<div class="scr-head">屏幕共享中 <span class="scr-tip">（自愿分享 · 约 1 帧/秒）</span></div><div class="scr-row">${html}</div>`
     : '';
 }
 
@@ -1649,7 +2367,7 @@ setInterval(() => {
 
 /* ---- 自习房视图 ---- */
 
-const AVATARS = ['🙂', '😀', '😎', '🤓', '🦊', '🐱', '🐼', '🐨', '🐯', '🦁', '🐸', '🦉'];
+const AVATARS = ['我', '刺', '韧', '锐', '静', '野', '稳', '光', '风', '山', '海', '星'];
 
 function renderStudy() {
   const p = state.profile;
@@ -1674,7 +2392,7 @@ function renderStudy() {
         <div class="pomo-wrap">
           <svg width="196" height="196" class="pomo-svg">
             <defs><linearGradient id="pomoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#7c6cff"/><stop offset="100%" stop-color="#17cda8"/>
+              <stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#0d9488"/>
             </linearGradient></defs>
             <circle cx="98" cy="98" r="84" fill="none" stroke="var(--panel-hover)" stroke-width="10"/>
             <circle id="pomo-ring" cx="98" cy="98" r="84" fill="none" stroke="url(#pomoGrad)" stroke-width="10"
@@ -1683,11 +2401,10 @@ function renderStudy() {
           <div class="pomo-center">
             <span class="stage-tag idle" id="pomo-stage">待开始</span>
             <div class="pomo-time" id="pomo-time">25:00</div>
-            <div class="pomo-today">🍅 今天 ${state.todayPomodoro} 个 · 专注 ${state.todayFocus} 分钟</div>
+            <div class="pomo-today">今天 ${state.todayPomodoro} 个 · 专注 ${state.todayFocus} 分钟</div>
           </div>
         </div>
-        <div class="pomo-presets">
-          ${[[25, 5], [45, 10], [60, 15]].map(([f, b]) => `
+        <div class="pomo-presets">${[[25, 5], [45, 10], [60, 15]].map(([f, b]) => `
             <button class="preset ${pomo.focusMin === f ? 'sel' : ''}" data-f="${f}" data-b="${b}" ${pomo.phase !== 'idle' ? 'disabled' : ''}>${f}+${b} 分钟</button>`).join('')}
         </div>
         <div class="pomo-btns">
@@ -1695,7 +2412,7 @@ function renderStudy() {
           <button class="btn ghost" id="pomo-pause" style="display:none">暂停</button>
           <button class="btn ghost" id="pomo-abort" style="display:none">结束</button>
         </div>
-        <div class="pomo-rule">规则：完成 1 个番茄 = 时长 × 0.8 积分（25 分钟 ≈ 20 分），休息不扣分。</div>
+        <div class="pomo-rule">规则：完成 1 个番茄 = 时长 × 0.8 里程（25 分钟 ≈ 20 分），休息不扣分。</div>
       </div>
 
       <div class="panel hr-panel">
@@ -1703,7 +2420,7 @@ function renderStudy() {
         <div class="hr-stage">
           <div class="hr-video-wrap">
             <video id="hr-video" autoplay playsinline muted></video>
-            <div class="hr-overlay" id="hr-overlay">📷<span>开启摄像头后自动测心率</span></div>
+            <div class="hr-overlay" id="hr-overlay"><span>开启摄像头后自动测心率</span></div>
           </div>
           <div class="hr-read">
             <div class="hr-bpm-row"><span class="hr-bpm" id="hr-bpm">--</span><span class="hr-unit">BPM</span></div>
@@ -1720,66 +2437,59 @@ function renderStudy() {
 
     <div class="panel room-panel">
       <div class="section-head" style="margin-bottom:12px">
-        <h3 style="margin:0">多人自习房（局域网）</h3>
-        ${roomJoined ? '<button class="btn small ghost" id="room-leave">退出房间</button>' : ''}
+        <h3 style="margin:0">多人自习房（局域网）</h3>${roomJoined ? '<button class="btn small ghost" id="room-leave">退出房间</button>' : ''}
       </div>
 
       <div class="id-row">
-        <div class="id-avatar" id="id-avatar">${esc(p.avatar || '🙂')}</div>
+        <div class="id-avatar" id="id-avatar">${esc(p.avatar || '')}</div>
         <input class="input" id="id-name" maxlength="12" value="${esc(p.name || '我')}" style="width:150px"/>
         <button class="btn small ghost" id="id-save">保存身份</button>
-        <div class="avatar-row" id="avatar-row">
-          ${AVATARS.map((a) => `<button class="emoji-opt ${a === (p.avatar || '🙂') ? 'sel' : ''}" data-v="${a}">${a}</button>`).join('')}
+        <div class="avatar-row" id="avatar-row">${AVATARS.map((a) => `<button class="emoji-opt ${a === (p.avatar || '') ? 'sel' : ''}" data-v="${a}">${a}</button>`).join('')}
         </div>
-      </div>
-
-      ${
+      </div>${
         roomJoined
           ? `
         <div class="room-live">
-          <span class="room-live-tag ${room.type === 'fun' ? 'fun' : ''}">${room.type === 'fun' ? '🎉 娱乐房' : '● 直播中'}</span>
-          <span>房间码 <b>${esc(room.code || '')}</b>${room.isHost ? ` · 房主IP ${esc(room.ip || '')}` : ''} · 同一 WiFi 输入即可加入</span>
-          ${room.type === 'fun' ? `<span class="fun-left" id="fun-left">⏳ --:--</span>` : ''}
-        </div>
-        ${muteSelf ? `<div class="mute-banner" id="mute-banner">🔇 你已被禁言：${esc(muteSelf.reason || '违反房间规则')} · 剩余 <b id="mute-left">--</b></div>` : ''}
+          <span class="room-live-tag ${room.type === 'fun' ? 'fun' : ''}">${room.type === 'fun' ? '娱乐房' : '● 直播中'}</span>
+          <span>房间码 <b>${esc(room.code || '')}</b>${room.isHost ? ` · 房主IP ${esc(room.ip || '')}` : ''} · 同一 WiFi 输入即可加入</span>${room.type === 'fun' ? `<span class="fun-left" id="fun-left">--:--</span>` : ''}
+        </div>${muteSelf ? `<div class="mute-banner" id="mute-banner">你已被禁言：${esc(muteSelf.reason || '违反房间规则')} · 剩余 <b id="mute-left">--</b></div>` : ''}
         <div class="member-grid" id="member-grid"></div>
         <div class="cam-strip" id="cam-strip"></div>
         <div class="scr-strip" id="scr-strip"></div>
         <div class="cam-row">
-          <button class="btn small ${lanVoice.on ? 'warm' : 'ghost'}" id="mic-toggle" title="点对点语音，不经过任何服务器">${lanVoice.on ? '🔇 关闭语音' : '🎤 开语音'}</button>
-          <button class="btn small ${camOn ? 'warm' : 'ghost'}" id="cam-toggle">${camOn ? '⏹ 关闭摄像头共享' : '📷 开摄像头给房间看'}</button>
-          <button class="btn small warm" id="ai-toggle" title="强制开启：关闭摄像头才会停止">🤖 AI 盯学 · 常开</button>
-          <span class="ai-status" id="ai-status">${AIWatch.isRunning() ? '🤖 盯学中 · 已抓包 ' + (AIWatch.s() ? AIWatch.s().triggers : 0) + ' 次' : ''}</span>
-          <button class="btn small ${scrOn ? 'warm' : 'ghost'}" id="scr-toggle">${scrOn ? '⏹ 停止共享屏幕' : '🖥 共享屏幕给房间'}</button>
+          <button class="btn small ${lanVoice.on ? 'warm' : 'ghost'}" id="mic-toggle" title="点对点语音，不经过任何服务器">${lanVoice.on ? '关闭语音' : '开语音'}</button>
+          <button class="btn small ${camOn ? 'warm' : 'ghost'}" id="cam-toggle">${camOn ? '⏹ 关闭摄像头共享' : '开摄像头给房间看'}</button>
+          <button class="btn small warm" id="ai-toggle" title="强制开启：关闭摄像头才会停止">AI 盯学 · 常开</button>
+          <span class="ai-status" id="ai-status">${AIWatch.isRunning() ? '盯学中 · 已抓包 ' + (AIWatch.s() ? AIWatch.s().triggers : 0) + ' 次' : ''}</span>
+          <button class="btn small ${scrOn ? 'warm' : 'ghost'}" id="scr-toggle">${scrOn ? '⏹ 停止共享屏幕' : '共享屏幕给房间'}</button>
           <span class="chat-tip">强制开启 · 开摄像头即盯学，退出房间自动结束</span>
         </div>
         <div class="ai-fb" id="ai-fb" hidden>
-          <span class="ai-fb-t">🤖 刚才那帧真的是摸鱼吗？</span>
+          <span class="ai-fb-t">刚才那帧真的是摸鱼吗？</span>
           <button class="btn small ghost" id="ai-fb-yes">确实是摸鱼</button>
           <button class="btn small ghost" id="ai-fb-no">我在学习（误判）</button>
           <span class="chat-tip">你的回答会存成训练样本</span>
         </div>
-        <div class="reaction-row">
-          ${['👍', '💪', '🔥', '🎉', '☕'].map((e) => `<button class="react-btn" data-e="${e}">${e}</button>`).join('')}
+        <div class="reaction-row">${['赞', '强', '火', '彩', '茶'].map((e) => `<button class="react-btn" data-e="${e}">${e}</button>`).join('')}
           <span class="react-tip">点一下给全房间加油</span>
-          <button class="btn small ghost" id="room-invite" style="margin-left:auto">📨 拉人</button>
+          <button class="btn small ghost" id="room-invite" style="margin-left:auto">拉人</button>
         </div>
 
         <div class="room-legion" id="room-legion" hidden></div>
 
         <div class="chat-panel">
           <div class="chat-head">
-            <span>💬 房间聊天<span class="lgc-mention" id="chat-unread" hidden>0</span></span>
+            <span>房间聊天<span class="lgc-mention" id="chat-unread" hidden>0</span></span>
             <span class="chat-tip">发广告 / 刷屏 / 重复内容会被自动禁言</span>
           </div>
           <div class="ai-chat-bar" id="ai-chat-bar">
-            <span class="ai-force">🟢 闲聊雷达 · 强制开启</span>
+            <span class="ai-force">闲聊雷达 · 强制开启</span>
             <span class="ai-chat-stat" id="aichat-stat">${aiChatStatText()}</span>
             <span class="ai-chat-pen">闲聊攒到 ${AI_CHAT_LIMIT} 条自动扣 ${AI_CHAT_PENALTY} 分 · 强制扣，不可关闭</span>
           </div>
           <div class="chat-list" id="chat-list"></div>
           <div class="chat-input-row">
-            <button class="btn ghost small" id="chat-attach" title="转发计划 / 房间链接 / 军团链接">📎</button>
+            <button class="btn ghost small" id="chat-attach" title="转发计划 / 房间链接 / 军团链接"></button>
             <div class="lgc-at-wrap">
               <input class="input" id="chat-input" maxlength="200" placeholder="${muteSelf ? '禁言中，暂时不能发言' : '说点什么，@ 可以点名（回车发送）'}" ${muteSelf ? 'disabled' : ''}/>
               <div class="lgc-at-box" id="chat-at-box" hidden></div>
@@ -1788,36 +2498,36 @@ function renderStudy() {
           </div>
           <div class="lgc-attach-menu" id="chat-attach-menu" hidden>
             <div class="lgc-attach-t">转发到房间</div>
-            <button class="lgc-attach-item" data-rattach="plan-all">📋 我的全部计划（.pqplan）</button>
-            <button class="lgc-attach-item" data-rattach="plan-normal">📋 只要普通计划</button>
-            <button class="lgc-attach-item" data-rattach="plan-contract">📋 只要契约计划</button>
-            <button class="lgc-attach-item" data-rattach="room">🏠 我的房间链接</button>
-            <button class="lgc-attach-item" data-rattach="legion">🛡 我的军团链接</button>
-            <button class="lgc-attach-item" data-rattach="aci">🌵 我的阿刺状态</button>
-            <div class="lgc-attach-note">计划里有备注，转发前会再问一次。阿刺状态是 pq:// 短链接，不连账号、不带你的积分明细以外的数据。</div>
+            <button class="lgc-attach-item" data-rattach="plan-all">我的全部计划（.pqplan）</button>
+            <button class="lgc-attach-item" data-rattach="plan-normal">只要普通计划</button>
+            <button class="lgc-attach-item" data-rattach="plan-contract">只要契约计划</button>
+            <button class="lgc-attach-item" data-rattach="room">我的房间链接</button>
+            <button class="lgc-attach-item" data-rattach="legion">我的军团链接</button>
+            <button class="lgc-attach-item" data-rattach="aci">我的阿刺状态</button>
+            <div class="lgc-attach-note">计划里有备注，转发前会再问一次。阿刺状态是 pq:// 短链接，不连账号、不带你的里程明细以外的数据。</div>
           </div>
         </div>`
           : `
         <div class="room-entry">
           <div class="room-box">
-            <div class="room-box-t">🏠 创建自习房</div>
+            <div class="room-box-t">创建自习房</div>
             <p class="room-box-d">你当房主，同一 WiFi 下的朋友凭房间码加入。</p>
             <button class="btn" id="room-create">创建房间</button>
             <div id="room-created"></div>
           </div>
           <div class="room-box fun-box">
-            <div class="room-box-t">🎉 开娱乐房</div>
-            <p class="room-box-d">用积分兑换时长，房间内灰名单应用放行（黑名单仍强制关闭），最长 2 小时。</p>
+            <div class="room-box-t">开娱乐房</div>
+            <p class="room-box-d">用里程兑换时长，房间内灰名单应用放行（黑名单仍强制关闭），最长 2 小时。</p>
             <div class="fun-dur-row">
               <input type="range" id="fun-min" min="10" max="120" step="10" value="30" class="range"/>
               <span class="fun-min-label"><b id="fun-min-val">30</b> 分钟</span>
             </div>
-            <div class="fun-cost-row">消耗 <b id="fun-cost">45</b> 积分 · 余额 <b id="fun-bal">${p.points || 0}</b></div>
+            <div class="fun-cost-row">消耗 <b id="fun-cost">45</b> 里程 · 余额 <b id="fun-bal">${p.points || 0}</b></div>
             <button class="btn warm" id="fun-create" style="width:100%">兑换并开房</button>
-            <button class="btn ghost" id="net-open-fun" style="width:100%;margin-top:8px">🌐 异地开娱乐房（不经服务器）</button>
+            <button class="btn ghost" id="net-open-fun" style="width:100%;margin-top:8px">异地开娱乐房（不经服务器）</button>
           </div>
           <div class="room-box">
-            <div class="room-box-t">🚪 加入房间</div>
+            <div class="room-box-t">加入房间</div>
             <p class="room-box-d">输入房主的 IP 和房间码；也可直接用「拉人」邀请加入。</p>
             <div style="display:flex;gap:8px;margin-bottom:8px">
               <input class="input" id="join-ip" placeholder="房主 IP，如 192.168.1.6" style="flex:1"/>
@@ -1826,22 +2536,21 @@ function renderStudy() {
             <button class="btn" id="room-join" style="width:100%">加入</button>
           </div>
           <div class="room-box net-box">
-            <div class="room-box-t">🌐 异地联机（不经服务器）</div>
+            <div class="room-box-t">异地联机（不经服务器）</div>
             <p class="room-box-d">不在同一个 WiFi 也能一起学：用微信互发一段连接码配对，之后聊天和画面走点对点直传，<b>不经过任何服务器</b>。</p>
             <button class="btn ghost" id="net-open" style="width:100%">打开异地联机</button>
           </div>
           <div class="room-box">
-            <div class="room-box-t">🪟 房间独立窗口</div>
+            <div class="room-box-t">房间独立窗口</div>
             <p class="room-box-d">把局域网房间开成一个<b>单独的窗口</b>（和主界面分开），方便全屏或双屏使用。</p>
             <div style="display:flex;gap:8px">
-              <button class="btn ghost" id="room-win-study" style="flex:1">📚 自习房窗口</button>
-              <button class="btn ghost" id="room-win-fun" style="flex:1">🎉 娱乐房窗口</button>
+              <button class="btn ghost" id="room-win-study" style="flex:1">自习房窗口</button>
+              <button class="btn ghost" id="room-win-fun" style="flex:1">娱乐房窗口</button>
             </div>
           </div>
         </div>`
       }
-    </div>
-  `;
+    </div>`;
 
   bindStudyView(room);
   updatePomoUI();
@@ -1855,7 +2564,7 @@ function bindStudyView(room) {
   $('#pomo-start') && ($('#pomo-start').onclick = () => pomoStart());
   $('#pomo-pause') && ($('#pomo-pause').onclick = () => (pomo.timer ? pomoPause() : pomoResume()));
   $('#pomo-abort') && ($('#pomo-abort').onclick = async () => {
-    const ok = await confirmDialog('结束本节专注？', '未完成的番茄不计积分。');
+    const ok = await confirmDialog('结束本节专注？', '未完成的番茄不计里程。');
     if (ok) pomoAbort();
   });
   $$('.preset').forEach((b) => {
@@ -1879,7 +2588,7 @@ function bindStudyView(room) {
   $('#ai-toggle') &&
     ($('#ai-toggle').onclick = () => {
       if (!AIWatch.isRunning()) return AIWatch.start(() => camStream);
-      toast('🤖 AI 盯学是强制开启的', '想停下来就点「⏹ 关闭摄像头共享」，退出房间也会自动结束', false);
+      toast('AI 盯学是强制开启的', '想停下来就点「⏹ 关闭摄像头共享」，退出房间也会自动结束', false);
     });
   // AI 闲聊雷达：强制常开，只保留「自己聊太多扣分」这一项
   if (window.AIChat) AIChat.preload();
@@ -1919,7 +2628,7 @@ function bindStudyView(room) {
       if (v) {
         const [fid, vote] = v.dataset.vote.split(':');
         if (typeof api.roomChat === 'function') {
-          api.roomChat(`🛡 复核意见 #${fid}:${vote}`).catch(() => {});
+          api.roomChat(`复核意见 #${fid}:${vote}`).catch(() => {});
           v.disabled = true;
           toast('已投票', vote === 'agree' ? '认可这条翻案（≥1 票即转正）' : '不认可（2 票以上否决会直接作废）');
         }
@@ -1959,7 +2668,7 @@ function bindStudyView(room) {
 
   // 身份
   $('#id-save') && ($('#id-save').onclick = async () => {
-    await api.profileUpdate({ name: $('#id-name').value.trim() || '我', avatar: $('#avatar-row .sel')?.dataset.v || '🙂' });
+    await api.profileUpdate({ name: $('#id-name').value.trim() || '我', avatar: $('#avatar-row .sel')?.dataset.v || '' });
     toast('身份已保存', '在自习房中以此昵称出现');
   });
   $$('#avatar-row .emoji-opt').forEach((b) => {
@@ -1989,7 +2698,7 @@ function bindStudyView(room) {
     }
   });
 
-  // 娱乐房：时长滑块 + 积分兑换
+  // 娱乐房：时长滑块 + 里程兑换
   if ($('#fun-min')) {
     const sync = () => {
       const m = Number($('#fun-min').value);
@@ -1998,15 +2707,15 @@ function bindStudyView(room) {
       const cost = Math.ceil(m / 10) * 15;
       const enough = (state.profile.points || 0) >= cost;
       $('#fun-create').disabled = !enough;
-      $('#fun-create').textContent = enough ? '兑换并开房' : `积分不足（差 ${cost - (state.profile.points || 0)} 分）`;
+      $('#fun-create').textContent = enough ? '兑换并开房' : `里程不足（差 ${cost - (state.profile.points || 0)} 分）`;
     };
     $('#fun-min').oninput = sync;
     sync();
     $('#fun-create').onclick = async () => {
       const minutes = Number($('#fun-min').value);
       const cost = Math.ceil(minutes / 10) * 15;
-      if ((state.profile.points || 0) < cost) return toast('积分不足', `需要 ${cost} 分`, true);
-      const ok = await confirmDialog(`花 ${cost} 积分开 ${minutes} 分钟娱乐房？`, '房间内灰名单应用放行，黑名单仍会被强制关闭；时间到自动结束。');
+      if ((state.profile.points || 0) < cost) return toast('里程不足', `需要 ${cost} 分`, true);
+      const ok = await confirmDialog(`花 ${cost} 里程开 ${minutes} 分钟娱乐房？`, '房间内灰名单应用放行，黑名单仍会被强制关闭；时间到自动结束。');
       if (!ok) return;
       const funBtn = $('#fun-create');
       if (funBtn) funBtn.disabled = true;
@@ -2018,7 +2727,7 @@ function bindStudyView(room) {
         // 立刻拉一次最新状态，房主马上进入房间界面（不等广播）
         state = await api.getState();
         renderStudy();
-        toast('🎉 娱乐房已开', `${minutes} 分钟 · 消耗 ${cost} 积分 · 房间码 ${res.code}`);
+        toast('娱乐房已开', `${minutes} 分钟 · 消耗 ${cost} 里程 · 房间码 ${res.code}`);
       } else {
         toast(res.message || '创建失败', '', true);
       }
@@ -2043,9 +2752,9 @@ function bindStudyView(room) {
     if (!info.ok) return info.message || '连不上对方';
     if (info.roomType === 'fun') {
       if (!info.leftMin) return '该娱乐房时间已到';
-      if (!info.enough) return `积分不足：入场需 ${info.fee} 分，当前 ${info.points} 分`;
+      if (!info.enough) return `里程不足：入场需 ${info.fee} 分，当前 ${info.points} 分`;
       const ok = await confirmDialog(
-        `加入娱乐房需 ${info.fee} 积分`,
+        `加入娱乐房需 ${info.fee} 里程`,
         `房间还剩 ${info.leftMin} 分钟，将从余额扣除；加入后灰名单应用放行（黑名单仍强制关闭）。`
       );
       if (!ok) return null;
@@ -2060,9 +2769,9 @@ function bindStudyView(room) {
     state = await api.getState();
     renderStudy();
     if (res.type === 'fun') {
-      toast(`已加入娱乐房 🎉${res.fee ? `（消耗 ${res.fee} 积分）` : ''}`, '房间内灰名单放行');
+      toast(`已加入娱乐房 ${res.fee ? `（消耗 ${res.fee} 里程）` : ''}`, '房间内灰名单放行');
     } else {
-      toast('已加入自习房 🎉');
+      toast('已加入自习房 ');
     }
     return null;
   }
@@ -2119,7 +2828,7 @@ function bindStudyView(room) {
             mod.mute(mid, r.minutes, r.reason);
             toast(`已禁言 ${r.minutes} 分钟`, r.reason + ' · 三次以上会进单人小黑屋（只有你自己看得见）', true);
             alaScold('mute', `${r.reason} · 禁言 ${r.minutes} 分钟`);
-            api.roomChat(`🔇 有人因${r.reason}被禁言 ${r.minutes} 分钟`).catch(() => {});
+            api.roomChat(`有人因${r.reason}被禁言 ${r.minutes} 分钟`).catch(() => {});
             return { ok: false, message: r.reason };
           }
           if (r.level === 'warn') { toast('注意措辞', r.reason + ' · 再犯会被禁言', true); alaScold('warn', r.reason); }
@@ -2150,7 +2859,7 @@ function bindStudyView(room) {
     cin.oninput = () => paintRoomAtBox();
     cin.onblur = () => setTimeout(hideRoomAtBox, 150);
 
-    /* 📎 转发：计划 / 房间 / 军团 */
+    /* 转发：计划 / 房间 / 军团 */
     const ab = $('#chat-attach');
     const am = $('#chat-attach-menu');
     if (ab && am) {
@@ -2186,7 +2895,7 @@ function showInvite(evt) {
   const isFun = evt.roomType === 'fun';
   mask.innerHTML = `
     <div class="modal" style="width:380px">
-      <h2>${isFun ? '🎉 娱乐房邀请' : '📚 自习房邀请'}</h2>
+      <h2>${isFun ? '娱乐房邀请' : '自习房邀请'}</h2>
       <p class="modal-sub"><b>${esc(evt.from)}</b> 邀请你加入${isFun ? '娱乐房' : '自习房'}（房间码 ${esc(evt.code)}）</p>
       <div class="form-foot">
         <button class="btn ghost" data-r="0">忽略</button>
@@ -2199,14 +2908,14 @@ function showInvite(evt) {
     if (e.target === mask || r === '0') return mask.remove();
     if (r === '1') {
       mask.remove();
-      // 先探测：娱乐房加入要确认入场积分
+      // 先探测：娱乐房加入要确认入场里程
       const info = await api.roomProbe({ ip: evt.ip, port: evt.port, code: evt.code });
       if (!info.ok) return toast(info.message || '连不上对方', '', true);
       if (info.roomType === 'fun') {
         if (!info.leftMin) return toast('该娱乐房时间已到', '', true);
-        if (!info.enough) return toast(`积分不足：入场需 ${info.fee} 分，当前 ${info.points} 分`, '', true);
+        if (!info.enough) return toast(`里程不足：入场需 ${info.fee} 分，当前 ${info.points} 分`, '', true);
         const ok = await confirmDialog(
-          `加入娱乐房需 ${info.fee} 积分`,
+          `加入娱乐房需 ${info.fee} 里程`,
           `${evt.from} 的娱乐房还剩 ${info.leftMin} 分钟，将从余额扣除。`
         );
         if (!ok) return;
@@ -2217,7 +2926,7 @@ function showInvite(evt) {
         chatLog = Array.isArray(res.chat) ? res.chat : [];
         muteSelf = null;
         resetAiChat();
-        toast(res.type === 'fun' ? `已加入娱乐房 🎉${res.fee ? `（消耗 ${res.fee} 积分）` : ''}` : '已加入自习房 🎉');
+        toast(res.type === 'fun' ? `已加入娱乐房 ${res.fee ? `（消耗 ${res.fee} 里程）` : ''}` : '已加入自习房 ');
         switchView('study');
       } else {
         toast(res.message || '加入失败', '', true);
@@ -2228,9 +2937,9 @@ function showInvite(evt) {
 
 /* ---- AI 闲聊雷达：判定房间聊天是「工作/学习」还是「摸鱼闲聊」 ---- */
 
-const AI_CHAT_PENALTY = 2;   // 抓包一次扣分
+const AI_CHAT_PENALTY = 2; // 抓包一次扣分
 const AI_CHAT_WINDOW = 5 * 60 * 1000; // 自己闲聊统计窗口
-const AI_CHAT_LIMIT = 3;     // 窗口内闲聊达到几条 → 扣分
+const AI_CHAT_LIMIT = 3; // 窗口内闲聊达到几条 → 扣分
 /* 只有「比较确定是闲聊」才扣分：语音转写本来就含糊，
    0.5 上下摇摆的判定会把「读书声 / 说了句正经话」也算成摸鱼，扣分扣得莫名其妙 */
 const AI_FISH_CONF = 0.7;
@@ -2253,9 +2962,9 @@ function refreshAiChatBar() {
 function classifyChat(msg) {
   if (!aiChatOn || !msg || msg.sys) return;
   if (!window.AIChat || typeof AIChat.classify !== 'function') return;
-  if (/^🤖/.test(String(msg.text || ''))) return; // AI 自己的广播不判
-  if (/^🛡 (翻案待复核|复核意见)/.test(String(msg.text || ''))) return; // 风控复核消息不参与闲聊判定
-  if (/^(🙏 感谢 @|🚩 举报 @|✅ 举报属实)/.test(String(msg.text || ''))) return; // 互助/举报消息不判闲聊
+  if (/^/.test(String(msg.text || ''))) return; // AI 自己的广播不判
+  if (/^(翻案待复核|复核意见)/.test(String(msg.text || ''))) return; // 风控复核消息不参与闲聊判定
+  if (/^(感谢 @|举报 @|举报属实)/.test(String(msg.text || ''))) return; // 互助/举报消息不判闲聊
   aiChatStat = aiChatStat || { total: 0, fish: 0, work: 0, skip: 0 };
   const mine = msg.memberId && msg.memberId === (state?.room?.myId || '');
   AIChat.classify(msg.text)
@@ -2285,9 +2994,9 @@ function patchChatBadge(msg) {
 function chatBadgeHtml(m) {
   if (!aiChatOn || !m || !m.ai) return '';
   const fix = ` data-fix="${esc(m.id || '')}" title="双击（或长按）改判"`;
-  const pend = m.ai.pending != null ? `<span class="chat-badge pending" title="已进候选池，还没进训练集">⏳ 待确认</span>` : '';
-  if (m.ai.label === 'fish') return `<span class="chat-badge fish"${fix}>🐟 闲聊 ${Math.round(m.ai.p * 100)}%</span>${pend}`;
-  if (m.ai.label === 'work') return `<span class="chat-badge work"${fix}>📖 正经事 ${Math.round((1 - m.ai.p) * 100)}%</span>${pend}`;
+  const pend = m.ai.pending != null ? `<span class="chat-badge pending" title="已进候选池，还没进训练集">待确认</span>` : '';
+  if (m.ai.label === 'fish') return `<span class="chat-badge fish"${fix}>闲聊 ${Math.round(m.ai.p * 100)}%</span>${pend}`;
+  if (m.ai.label === 'work') return `<span class="chat-badge work"${fix}>正经事 ${Math.round((1 - m.ai.p) * 100)}%</span>${pend}`;
   return '';
 }
 
@@ -2325,7 +3034,7 @@ function noteMyFish() {
     const left = AI_CHAT_LIMIT - aiChatMine.length;
     if (left <= 2) {
       if (window.PQAlly) window.PQAlly.card('warn', { title: `再聊 ${left} 条我就得跟你一起扣分了`, body: `不是催你，是怕你晚上想起这事难受。`, mood: 'worried' });
-      else toast('🤖 闲聊雷达', `再聊 ${left} 条无关内容就要扣 ${AI_CHAT_PENALTY} 积分`, false);
+      else toast('闲聊雷达', `再聊 ${left} 条无关内容就要扣 ${AI_CHAT_PENALTY} 里程`, false);
     }
     return;
   }
@@ -2334,7 +3043,7 @@ function noteMyFish() {
   if (window.PQAlly) {
     window.PQAlly.card('chat', { title: '咱俩逮到了', body: `不是「系统抓你」，是咱俩一起发现的——那家伙又冒头了。\n扣 ${AI_CHAT_PENALTY} 分，喝口水，回来接着学。`, mood: 'fired' });
   } else {
-    toast(`🤝 我们一起逮到 ${AI_CHAT_LIMIT} 条闲聊`, `扣 ${AI_CHAT_PENALTY} 分 · 回来接着学`, true);
+    toast(`我们一起逮到 ${AI_CHAT_LIMIT} 条闲聊`, `扣 ${AI_CHAT_PENALTY} 分 · 回来接着学`, true);
   }
   if (typeof api.aiPenalty === 'function') {
     api.aiPenalty(-AI_CHAT_PENALTY)
@@ -2363,7 +3072,7 @@ function judgeVoiceText(text) {
         aiChatStat.fish += 1;
         refreshAiChatBar();
         noteMyFish();
-        toast('🎙 语音闲聊', `「${text.slice(0, 24)}」闲聊 ${Math.round(r.p * 100)}%`, false);
+        toast('语音闲聊', `「${text.slice(0, 24)}」闲聊 ${Math.round(r.p * 100)}%`, false);
       } else {
         aiChatStat.work += 1;
         refreshAiChatBar();
@@ -2403,7 +3112,7 @@ function creditEvt(type, note) {
   api.creditEvent({ type, note }).then((r) => {
     if (!r || !r.ok || !r.delta) return;
     if (state && state.credit) state.credit.score = r.score;
-    if (r.score === 0) toast('⛓ 信誉分清零 · 进入失信期', '24 小时内不能借分、不能翻案；好好打卡慢慢爬回来', true);
+    if (r.score === 0) toast('信誉分清零 · 进入失信期', '24 小时内不能借分、不能翻案；好好打卡慢慢爬回来', true);
     else if (r.delta > 0) toast('信誉 +' + r.delta, String(note || ''));
   }).catch(() => {});
 }
@@ -2427,11 +3136,11 @@ function sendThanks(name) {
   if (st.to[name] >= 1) return toast('今天已经感谢过 TA 了', '互刷好感没意义，明天再说', true);
   st.to[name] = 1;
   try { localStorage.setItem(THANKS_KEY, JSON.stringify(st)); } catch (_) {}
-  api.roomChat(`🙏 感谢 @${name}`).catch(() => {});
+  api.roomChat(`感谢 @${name}`).catch(() => {});
   toast('已送出感谢', `对方确认收到后，TA 的联盟贡献会 +2（每天上限）`);
 }
 
-/* 举报：房内 ≥3 位不同同学举报同一人 → 由被举报者客户端记账；举报者收到「✅ 举报属实」回执才加分 */
+/* 举报：房内 ≥3 位不同同学举报同一人 → 由被举报者客户端记账；举报者收到「举报属实」回执才加分 */
 const REPORT_KEY = 'pq-reports-v1';
 function reportState() {
   try {
@@ -2461,10 +3170,10 @@ async function sendReport(name, reason) {
   saveReportState(st);
   if (totalN >= 5 && totalOk === 0) {
     creditEvt('report_bad', '多次举报均未核实，标记恶意举报，举报权重降为 0');
-    toast('🚩 举报权重已降为 0', '7 天内 5 次举报 0 次核实，先别再举报了', true);
+    toast('举报权重已降为 0', '7 天内 5 次举报 0 次核实，先别再举报了', true);
     return;
   }
-  api.roomChat(`🚩 举报 @${name}：${reason}`).catch(() => {});
+  api.roomChat(`举报 @${name}：${reason}`).catch(() => {});
   toast('已提交举报', '需要房里 3 位不同同学同时举报并经核实，才会记账');
 }
 
@@ -2508,7 +3217,7 @@ async function openFlipDialog(id) {
           (fs.direct
             ? '信用良好以上：行为一致才直接采纳，否则仍进候选池。'
             : '信用未达「良好」：只能进候选池，冷静 30 分钟后二次确认或由相似翻案佐证才进训练集。') +
-          (fs.rookie ? `\n🐣 新手期还剩 ${fs.rookieLeft} 天：这次改判只在本机生效，样本不进训练集、不上传。` : '')
+          (fs.rookie ? `\n新手期还剩 ${fs.rookieLeft} 天：这次改判只在本机生效，样本不进训练集、不上传。` : '')
         : '翻案风控未加载，本次不可提交。'),
     [{ label: '确认提交' }, { label: '算了', ghost: true }]
   );
@@ -2526,21 +3235,21 @@ async function openFlipDialog(id) {
     msg.ai = { label: truth === 1 ? 'fish' : 'work', p: truth === 1 ? 0.99 : 0.01, fixed: true };
     patchChatBadge(msg);
     toast(
-      g.rookie ? '✅ 已改判（本机生效）' : '✅ 翻案已采纳',
+      g.rookie ? '已改判（本机生效）' : '翻案已采纳',
       g.rookie ? g.message + ' · 新手期样本只作参考，不进训练集、不上传' : g.message + '（已同时写入训练集）'
     );
   } else {
     msg.ai = Object.assign({}, msg.ai, { pending: truth });
     patchChatBadge(msg);
     toast(
-      '⏳ 已进候选池',
+      '已进候选池',
       g.message +
         (g.rookie ? ' · 新手期复核通过也只作参考，不进训练集' : ' · 还不能改判，先去「设置 → AI 自训练 → 翻案候选池」走复核')
     );
     /* 众包复核：在房间里就发一条「待复核」，其他同学可一票认可 / 不认可（取多数） */
     if (roomJoined && typeof api.roomChat === 'function') {
       const preview = String(msg.text || '').replace(/[\r\n]+/g, ' ').slice(0, 18);
-      api.roomChat(`🛡 翻案待复核 #${g.flip.id}：「${preview}」→ ${truth ? '闲聊' : '正经事'}`).catch(() => {});
+      api.roomChat(`翻案待复核 #${g.flip.id}：「${preview}」→ ${truth ? '闲聊' : '正经事'}`).catch(() => {});
     }
   }
   if (currentView === 'settings') renderSettings();
@@ -2582,7 +3291,7 @@ function bindAiFeedback() {
     syncFlipContext();
     const g = FlipGuard.request({
       kind: 'image',
-      text: '📷 画面帧 · AI 判摸鱼',
+      text: '画面帧 · AI 判摸鱼',
       from: 1,
       to: truth,
       reason: FLIP_REASONS[pick],
@@ -2592,7 +3301,7 @@ function bindAiFeedback() {
     FlipGuard.attachSample(g.flip.id, s && s.id);
     const c = AITrain.counts();
     toast(
-      g.rookie ? '✅ 画面已改判（本机生效）' : g.direct ? '✅ 画面样本已采纳' : '⏳ 画面样本进了候选池',
+      g.rookie ? '画面已改判（本机生效）' : g.direct ? '画面样本已采纳' : '画面样本进了候选池',
       g.rookie
         ? g.message + ' · 新手期画面样本只用来校准你自己看，不进训练集、不上传'
         : g.direct
@@ -2624,15 +3333,14 @@ function alaEnginePanelHTML() {
   const net = (B.alaCfgApi.net && B.alaCfgApi.net()) || { on: false, endpoint: '' };
   const tts = (B.alaCfgApi.tts && B.alaCfgApi.tts()) || { on: false, endpoint: '', speed: 1 };
   const st = mode === 'table'
-    ? '⚡ 极速模式（手动选定）'
+    ? '极速模式（手动选定）'
     : (info && info.ok
-        ? `🧠 已接上：${esc(info.model)}`
-        : `⚡ 极速模式（${netReason(info && info.detail)}，先查表兜底）`);
+        ? `已接上：${esc(info.model)}`
+        : `极速模式（${netReason(info && info.detail)}，先查表兜底）`);
   return `
     <div class="panel">
       <h3>阿刺引擎 <span class="tag">本地优先 + 模型</span></h3>
-      <div class="sd" style="margin:4px 0 12px">
-        问进度/积分/连击这些，本机现算秒回、不编数。
+      <div class="sd" style="margin:4px 0 12px">问进度/里程/连击这些，本机现算秒回、不编数。
         复杂些的才交给模型——<b>提示词里限死了：只说本机数据，不编，答不了就说不知道</b>。
         模型接不上时<b>自动用极速应答兜底</b>，软件照常能用。
       </div>
@@ -2793,7 +3501,7 @@ function alaEnginePanelHTML() {
           <div class="st">动手能力 <span class="tag">接模型后可用</span></div>
           <div class="sd">模型只负责<b>提议</b>：阿刺把要做的事列成卡片，你点「就这么办」才真的落地；要守护密码的照旧要密码；删计划只会降级成「停用」，不删库。
             关掉哪一项，阿刺就不干哪一项；不想挨个关，直接打开<b>只读模式</b>——三项一次全关，退出时恢复你原来的设置。
-            <br/>嫌这里深？阿刺面板右上角有个 <b>🖐</b> 按钮，一键切；<b>右键点浮标</b>也能切，不用进设置。</div>
+            <br/>嫌这里深？阿刺面板右上角有个 <b>只读</b> 按钮，一键切；<b>右键点浮标</b>也能切，不用进设置。</div>
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;font-size:12px">
           <label class="sd" style="display:flex;gap:6px;align-items:center;cursor:pointer;margin-bottom:2px">
@@ -2837,15 +3545,15 @@ function bindAlaEnginePanel() {
     const info = B.info().ala;
     const el = $('#ala-status');
     if (!el) return;
-    if (mode === 'table') { el.textContent = '⚡ 极速模式（手动选定）'; return; }
+    if (mode === 'table') { el.textContent = '极速模式（手动选定）'; return; }
     el.textContent = info && info.ok
-      ? `🧠 已接上：${info.model}`
-      : `⚡ 极速模式（${netReason(info && info.detail)}，先查表兜底）`;
+      ? `已接上：${info.model}`
+      : `极速模式（${netReason(info && info.detail)}，先查表兜底）`;
   };
   const afterSave = (probe) => {
     paintStatus();
     const st = $('#ala-status');
-    if (st && probe) st.textContent = '⏳ 正在探测模型…';
+    if (st && probe) st.textContent = '正在探测模型…';
     if (probeTimer) clearTimeout(probeTimer);
     probeTimer = setTimeout(() => {
       if (probe) API.probe();
@@ -2895,7 +3603,7 @@ function bindAlaEnginePanel() {
       probeTimer = setTimeout(() => {
         API.set(readMeituan());
         const st = $('#ala-status');
-        if (st) st.textContent = mk.value.trim() ? '⏳ 正在验证 Key…' : '⚡ 还没填 Key';
+        if (st) st.textContent = mk.value.trim() ? '正在验证 Key…' : '还没填 Key';
         if (mk.value.trim()) API.probe();
         setTimeout(paintStatus, 1200);
       }, 600);
@@ -2936,7 +3644,7 @@ function bindAlaEnginePanel() {
   if (probe) {
     probe.onclick = () => {
       const st = $('#ala-status');
-      if (st) st.textContent = '⏳ 正在探测模型…';
+      if (st) st.textContent = '正在探测模型…';
       API.probe();
       setTimeout(paintStatus, 1500);
     };
@@ -2981,8 +3689,8 @@ function bindAlaEnginePanel() {
       const r = await API.ttsProbe();
       if (ttsSt) {
         ttsSt.textContent = r && r.ok
-          ? `✅ ${r.model || 'MeloTTS-ZH'} · ${r.endpoint}`
-          : `🎙 ${netReason(r && r.detail)} · 改用系统语音，不影响使用`;
+          ? `${r.model || 'MeloTTS-ZH'} · ${r.endpoint}`
+          : `${netReason(r && r.detail)} · 改用系统语音，不影响使用`;
       }
     };
   }
@@ -2992,8 +3700,8 @@ function bindAlaEnginePanel() {
       if (ttsSt) ttsSt.textContent = '正在念…';
       const r = await API.speak('我是阿刺，今天欠的账我记着呢。');
       if (ttsSt) ttsSt.textContent = r && r.ok
-        ? (r.via === 'melo' ? '✅ 用的是 MeloTTS-ZH' : '✅ 用的是系统语音（本机服务没开，音色普通但能听）')
-        : `⚠️ 念不出来：${netReason(r && r.detail)}`;
+        ? (r.via === 'melo' ? '用的是 MeloTTS-ZH' : '用的是系统语音（本机服务没开，音色普通但能听）')
+        : `念不出来：${netReason(r && r.detail)}`;
     };
   }
 
@@ -3092,8 +3800,7 @@ function aciCompanionPanelHTML() {
           <div class="sd">不连账号。留言匿名上传，换台设备能看见；图片压缩后最多 3 张。删掉的是本机的那份，已上传的不会被追溯删除。</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-          <select class="select" id="aci-gb-board">
-            ${(window.PQGuestbook ? PQGuestbook.BOARDS : ['挨扎日记', '驯刺补遗', '发疯现场', '晒晒阿刺', '计划分享']).map((b) => `<option>${esc(b)}</option>`).join('')}
+          <select class="select" id="aci-gb-board">${(window.PQGuestbook ? PQGuestbook.BOARDS : ['挨扎日记', '驯刺补遗', '发疯现场', '晒晒阿刺', '计划分享']).map((b) => `<option>${esc(b)}</option>`).join('')}
           </select>
           <input class="input" id="aci-gb-text" maxlength="2000" placeholder="匿名骂两句，不用留名" style="flex:1;min-width:180px" />
           <button class="btn small" id="aci-gb-send">投进刺窝</button>
@@ -3128,12 +3835,12 @@ function bindAciCompanionPanel() {
   async function refresh() {
     try {
       current = await S.snapshot(true);
-      status(`${skinEmoji(current.skinId)} ${esc(current.skinName)} · ${esc(current.name)} ｜ 心情：${esc(current.mood)} ｜ 🔥 ${current.streak} 天`);
+      status(`${skinEmoji(current.skinId)} ${esc(current.skinName)} · ${esc(current.name)} ｜ 心情：${esc(current.mood)} ｜ ${current.streak} 天`);
       return current;
     } catch (_) { status('阿刺状态还没就绪，先导出本机数据也行。'); return null; }
   }
   function skinEmoji(id) {
-    return { cactus: '🌵', rose: '🌹', hedgehog: '🦔', chestnut: '🌰', porcupine: '🦡' }[id] || '🌵';
+    return { cactus: '', rose: '玫', hedgehog: '猬', chestnut: '栗', porcupine: '豪' }[id] || '';
   }
   async function snap() { return current || await refresh(); }
   async function companionOp(op, payload) {
@@ -3342,44 +4049,38 @@ function aiTrainPanelHTML() {
   const fmt = (t) => (t ? new Date(t).toLocaleDateString('zh-CN') : '');
   const sel = (kind, cur, list) => `
     <select class="select" id="ai-tr-${kind}-sel" style="max-width:230px">
-      <option value="official" ${cur === 'official' ? 'selected' : ''}>官方模型（预置）</option>
-      ${list
+      <option value="official" ${cur === 'official' ? 'selected' : ''}>官方模型（预置）</option>${list
         .map(
-          (m) =>
-            `<option value="${m.id}" ${cur === m.id ? 'selected' : ''}>${esc(m.name)} ${fmt(m.at)} · ${Math.round(m.acc * 100)}%</option>`
+          (m) =>`<option value="${m.id}" ${cur === m.id ? 'selected' : ''}>${esc(m.name)} ${fmt(m.at)} · ${Math.round(m.acc * 100)}%</option>`
         )
         .join('')}
     </select>`;
-  const cur = (m, extra) =>
-    m ? `<b>${esc(m.name)}</b> · 样本 ${m.n} · 训练集 ${Math.round(m.acc * 100)}%${m.hold != null ? ` · 留出验证 ${Math.round(m.hold * 100)}%` : ''}${extra || ''}` : '<b>官方模型</b> · 出厂预置';
+  const cur = (m, extra) =>m ? `<b>${esc(m.name)}</b> · 样本 ${m.n} · 训练集 ${Math.round(m.acc * 100)}%${m.hold != null ? ` · 留出验证 ${Math.round(m.hold * 100)}%` : ''}${extra || ''}` : '<b>官方模型</b> · 出厂预置';
   return `
     <div class="panel">
       <h3>AI 自训练 <span class="tag">本地训练</span></h3>
-      <div class="sd" style="margin:4px 0 12px">
-        「闲聊雷达」和「画面盯学」现在都是<b>强制开启</b>，不给关。它们不是死的：
-        你可以纠正它的判断（点聊天里的 🐟/📖 徽章、抓包后在房间里回答「刚才真在摸鱼吗」），
+      <div class="sd" style="margin:4px 0 12px">「闲聊雷达」和「画面盯学」现在都是<b>强制开启</b>，不给关。它们不是死的：
+        你可以纠正它的判断（点聊天里的「闲聊 / 正经事」徽章、抓包后在房间里回答「刚才真在摸鱼吗」），
         攒够样本后在下面训练<b>自己的模型</b>，随时可以切回官方模型。
         全部在本机训练，模型权重只有几 KB。
       </div>
 
       <div class="ai-tr-grid">
         <div class="ai-tr-card">
-          <div class="ai-tr-t">💬 闲聊雷达</div>
+          <div class="ai-tr-t">闲聊雷达</div>
           <div class="ai-tr-n">文字样本 <b>${c.text}</b> 条（闲聊 ${c.textFish} / 正经 ${c.text - c.textFish}）</div>
           <div class="ai-tr-m">${cur(i.text.model)}</div>
           <div class="ai-tr-act">
-            <button class="btn small" id="ai-tr-text">训练文字模型</button>
-            ${sel('text', i.text.active, T.modelList('text'))}
+            <button class="btn small" id="ai-tr-text">训练文字模型</button>${sel('text', i.text.active, T.modelList('text'))}
           </div>
           <div class="ai-tr-hint">冻结官方语义特征，只重训最后一层（约 1 秒）</div>
         </div>
         <div class="ai-tr-card">
-          <div class="ai-tr-t">📷 画面盯学</div>
+          <div class="ai-tr-t">画面盯学</div>
           <div class="ai-tr-n">画面样本 <b>${c.image}</b> 条（摸鱼 ${c.imageFish} / 认真 ${c.image - c.imageFish}）</div>
           <div class="ai-tr-m">${cur(i.image.model, i.image.model && i.image.model.w ? ` · T=${i.image.model.w.T} b=${i.image.model.w.b}` : '')}</div>
           <div class="ai-tr-act">
-            <button class="btn small" id="ai-tr-image">训练画面校准</button>
-            ${sel('image', i.image.active, T.modelList('image'))}
+            <button class="btn small" id="ai-tr-image">训练画面校准</button>${sel('image', i.image.active, T.modelList('image'))}
           </div>
           <div class="ai-tr-hint">整只 CNN 无法在手机/浏览器里重训，这里学的是「温度 + 阈值」校准</div>
         </div>
@@ -3391,21 +4092,19 @@ function aiTrainPanelHTML() {
         <button class="btn small ghost" id="ai-tr-sync">立即同步</button>
       </div>
       <div class="ai-tr-msg" id="ai-tr-msg">${i.lastSync ? '上次同步：' + new Date(i.lastSync).toLocaleString('zh-CN') : '还没同步过 · 未登录时训练集只存本机'}</div>
-      <div class="sd" style="margin:10px 0 0;opacity:.75">
-        模型来源与许可：画面模型 MobileNetV3-Small（BSD-3）· 文字编码器 gte-small-zh（Apache-2.0）·
+      <div class="sd" style="margin:10px 0 0;opacity:.75">模型来源与许可：画面模型 MobileNetV3-Small（BSD-3）· 文字编码器 gte-small-zh（Apache-2.0）·
         语音识别 Vosk 小模型 + vosk-browser（Apache-2.0）· 推理 ONNX Runtime（MIT）。
         早期画面模型来自 Mind+/YOLOv8（AGPL-3.0），已为规避许可传染整体替换；
         完整清单见安装目录「开源许可声明.txt」。
       </div>
       <div class="ai-tr-pool" style="margin-top:14px;border-top:1px dashed var(--line);padding-top:12px">
-        <div class="ai-tr-t">🛡 翻案候选池 ${
+        <div class="ai-tr-t">翻案候选池 ${
           fg ? `<span class="tag">信用 ${fg.score} · ${fg.tier}</span>` : '<span class="tag">风控未加载</span>'
         }</div>
-        <div class="sd" style="margin:4px 0 8px">
-          ${
+        <div class="sd" style="margin:4px 0 8px">${
             fg
               ? `今日翻案 <b>${fg.used}/${fg.quota}</b> · 权重 <b>${fg.weight}</b> · 待确认 <b>${fg.pending}</b> 条 · 已采纳 ${fg.confirmed} · 观察 ${fg.probation || 0} · 已回滚 ${fg.rolledback}` +
-                (fg.locked ? ' · 🔒 <b>今日已锁定</b>' : '')
+                (fg.locked ? ' · <b>今日已锁定</b>' : '')
               : '翻案风控模块未加载'
           }
           <br/>规则：双击（或长按）徽章 → 选理由 → 信用「良好」以上才直接采纳，其余进候选池；
@@ -3413,21 +4112,19 @@ function aiTrainPanelHTML() {
           候选 / 回滚的样本不参与训练、不上传云端。
           ${
             fg && fg.rookie
-              ? `<br/><b>🐣 新手期还剩 ${fg.rookieLeft} 天</b>：这期间翻的案照常改判（只在本机生效），
+              ? `<br/><b>新手期还剩 ${fg.rookieLeft} 天</b>：这期间翻的案照常改判（只在本机生效），
                  但样本记入「观察」，<b>不进训练池、不上传</b> —— 先熟悉判断口径，再当教材。
                  观察样本<b>不会自动转正</b>，过新手期后新的翻案才正常进训练集。`
               : ''
           }
-        </div>
-        ${
+        </div>${
           pool.length
             ? pool
                 .map((f) => {
                   const to = f.to ? '闲聊' : '正经事';
                   const wait = f.cooled ? '' : ` · 冷静期还剩 ${f.waitMin} 分钟`;
                   return `<div class="ai-tr-poolrow" data-fid="${f.id}" style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)">
-                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                      ${f.kind === 'image' ? '📷' : '💬'} ${f.rookie ? '🐣 ' : ''}${esc(String(f.text || '').slice(0, 26))}
+                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.kind === 'image' ? '' : ''} ${''}${esc(String(f.text || '').slice(0, 26))}
                       <span class="chat-tip">→ ${to} · ${esc(f.reason)} · 权重 ${f.weight}${wait}${f.peer ? ' · 已有相似佐证' : ''}${
                         f.votes && (f.votes.yes || f.votes.no) ? ` · 房间票 认可 ${f.votes.yes} / 不认可 ${f.votes.no}` : ''
                       }</span>
@@ -3443,11 +4140,10 @@ function aiTrainPanelHTML() {
           <button class="btn small ghost" id="fg-purge">清理已回滚记录</button>
           <button class="btn small ghost" id="fg-reset">清空本机翻案记录</button>
           <span class="chat-tip">样本池 ${c.pool || 0} 条待确认 · ${c.rolledback || 0} 条已回滚${c.probation ? ` · ${c.probation} 条新手观察（不训练）` : ''}</span>
-        </div>
-        ${
+        </div>${
           audits.length
             ? `<div class="sd" style="margin-top:8px;line-height:1.7;opacity:.8">最近审计：${audits
-                .map((a) => `${new Date(a.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} ${a.kind === 'image' ? '📷' : '💬'}→${a.to ? '闲聊' : '正经事'} ${a.status}${a.auto ? '(自动)' : ''}`)
+                .map((a) => `${new Date(a.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} ${a.kind === 'image' ? '' : ''}→${a.to ? '闲聊' : '正经事'} ${a.status}${a.auto ? '(自动)' : ''}`)
                 .join(' · ')}</div>`
             : ''
         }
@@ -3478,9 +4174,8 @@ function pkRepoPanelHTML() {
   return `
     <div class="panel">
       <h3>军团 PK 布告栏</h3>
-      <div class="sd" style="margin-bottom:10px;opacity:.85">
-        布告栏是<b>你自己的私有仓库</b>：一个军团一个文件，各写各的，不会出现「最后写的人覆盖前面 49 个人」。
-        上传的只有聚合数字（军团码 / 人数 / 每日出操率），没有名字、没有计划、没有积分。
+      <div class="sd" style="margin-bottom:10px;opacity:.85">布告栏是<b>你自己的私有仓库</b>：一个军团一个文件，各写各的，不会出现「最后写的人覆盖前面 49 个人」。
+        上传的只有聚合数字（军团码 / 人数 / 每日出操率），没有名字、没有计划、没有里程。
         写回带签名与主备双写，被改了能验出来，也能从每小时的快照回滚。
       </div>
       <div class="set-row"><div class="set-info"><div class="st">仓库</div><div class="sd">格式：用户名/仓库名，例如 wya/pq-board。私有仓库，只在军团主的电脑上填。</div></div></div>
@@ -3490,21 +4185,15 @@ function pkRepoPanelHTML() {
         <input class="input" id="pk-branch" placeholder="分支（默认 main）" value="${esc(p.branch || 'main')}" />
       </div>
       <div class="set-row" style="margin-top:14px"><div class="set-info"><div class="st">GitHub 授权</div><div class="sd">用官方 OAuth 登录：点一下 → 浏览器里输一次 6 位码 → 完成。不用去后台生成 token，也不用手动粘贴。<br/>只有你点按钮才会登录——软件不会自己去连 GitHub。</div></div></div>
-      <div class="lg-actions" style="margin-top:8px">
-        ${p.oauthAt ? `<span class="lg-chip">已授权 ${esc(p.tokenMask || '')}</span>` : ''}
-        <button class="btn" id="pk-oauth-login" type="button">${p.oauthAt ? '重新授权' : '用 GitHub 登录'}</button>
-        ${p.oauthAt ? '<button class="btn ghost" id="pk-oauth-out" type="button">退出登录</button>' : ''}
+      <div class="lg-actions" style="margin-top:8px">${p.oauthAt ? `<span class="lg-chip">已授权 ${esc(p.tokenMask || '')}</span>` : ''}
+        <button class="btn" id="pk-oauth-login" type="button">${p.oauthAt ? '重新授权' : '用 GitHub 登录'}</button>${p.oauthAt ? '<button class="btn ghost" id="pk-oauth-out" type="button">退出登录</button>' : ''}
         <button class="btn ghost" id="pk-token-auto" type="button">检测本机凭据</button>
       </div>
       <div id="pk-oauth-code" class="sd" style="margin-top:8px;display:none"></div>
       <div class="sd" id="pk-token-state" style="margin-top:6px">正在读取授权状态…（不会去碰系统凭据助手）</div>
       <details style="margin-top:8px">
         <summary class="sd" style="cursor:pointer">还没有 OAuth App？点这里看一次性配置</summary>
-        <div class="sd" style="margin-top:6px;line-height:1.7">
-          1. 打开 <a href="#" id="pk-oauth-app-link">GitHub → Settings → Developer settings → OAuth Apps</a>，点 New OAuth App；<br>
-          2. 名字随便填（例如 PlanQuest），Homepage 填 <code>https://example.com</code>，<b>回调地址留空</b>；<br>
-          3. 建好后勾上 <b>Enable Device Flow</b>，把 <b>Client ID</b> 复制到下面。<br>
-          4. Client ID 是公开信息，不是密钥；它只代表「哪个应用在申请授权」，授权范围仍由你在浏览器里确认。
+        <div class="sd" style="margin-top:6px;line-height:1.7">1. 打开 <a href="#" id="pk-oauth-app-link">GitHub → Settings → Developer settings → OAuth Apps</a>，点 New OAuth App；<br>2. 名字随便填（例如 PlanQuest），Homepage 填 <code>https://example.com</code>，<b>回调地址留空</b>；<br>3. 建好后勾上 <b>Enable Device Flow</b>，把 <b>Client ID</b> 复制到下面。<br>4. Client ID 是公开信息，不是密钥；它只代表「哪个应用在申请授权」，授权范围仍由你在浏览器里确认。
         </div>
         <div class="lg-fields" style="margin-top:8px">
           <input class="input" id="pk-oauth-client" placeholder="OAuth App 的 Client ID（例如 Iv1.xxxxxxxx）" value="${esc(p.oauthClientId || '')}" />
@@ -3581,7 +4270,7 @@ function bindAiTrainPanel() {
       try {
         const r = await T.sync();
         say(r.message, !r.ok);
-        if (r.ok) toast('☁ 训练集已同步', r.message);
+        if (r.ok) toast('训练集已同步', r.message);
       } catch (err) {
         say('同步失败：' + (err.message || err), true);
       }
@@ -3607,10 +4296,10 @@ function bindAiTrainPanel() {
               r.before.accTrain * 100
             )}%），已切到「${r.model.name}」`
           );
-          toast('💬 文字模型训练完成', `样本 ${r.model.n} 条 · 已自动切换到新模型`);
+          toast('文字模型训练完成', `样本 ${r.model.n} 条 · 已自动切换到新模型`);
           /* 离线评估兜底：留出验证集偏低 = 候选池里可能混着错标，先别训练太自信 */
           if (r.after.hold != null && r.after.hold < 0.6) {
-            say(`⚠️ 留出验证只有 ${Math.round(r.after.hold * 100)}%：训练集可能掺了错标，建议先到下方「翻案候选池」清理再过一遍`, true);
+            say(`留出验证只有 ${Math.round(r.after.hold * 100)}%：训练集可能掺了错标，建议先到下方「翻案候选池」清理再过一遍`, true);
           }
         }
       } catch (err) {
@@ -3633,7 +4322,7 @@ function bindAiTrainPanel() {
             2
           )}, b=${r.b.toFixed(2)}），已切到「${r.model.name}」`
         );
-        toast('📷 画面校准完成', `样本 ${r.model.n} 条 · 判定阈值已按你的习惯调整`);
+        toast('画面校准完成', `样本 ${r.model.n} 条 · 判定阈值已按你的习惯调整`);
       } catch (err) {
         say('训练失败：' + (err.message || err), true);
       }
@@ -3694,7 +4383,7 @@ function bindAiTrainPanel() {
       applyConfirmedFlip(id);
       syncFlipContext();
       toast(
-        r.rookie ? '✅ 翻案已确认（新手期）' : '✅ 翻案已确认',
+        r.rookie ? '翻案已确认（新手期）' : '翻案已确认',
         r.rookie
           ? '改判已生效，但这一条只记入观察 —— 新手期翻的案不进训练集、不上传云端'
           : r.via === 'room'
@@ -3773,15 +4462,15 @@ function roomChatText(m, roster) {
       .map((seg) => {
         if (!seg.link) return esc(seg.text);
         if (seg.link.kind === 'room') {
-          return `<button class="btn small ghost" data-room="${esc(seg.link.ip)}|${Number(seg.link.port) || 0}|${esc(seg.link.code)}">🏠 进房间 ${esc(seg.link.code)}</button>`;
+          return `<button class="btn small ghost" data-room="${esc(seg.link.ip)}|${Number(seg.link.port) || 0}|${esc(seg.link.code)}">进房间 ${esc(seg.link.code)}</button>`;
         }
         if (seg.link.kind === 'pk') {
           const rawPk = encodeURIComponent(JSON.stringify(seg.link));
-          return `<button class="btn small pk-challenge" data-pk="${esc(rawPk)}">⚔️ 应战 ${esc(seg.link.name)}（战力 ${Number(seg.link.rate) || 0}）</button>`;
+          return `<button class="btn small pk-challenge" data-pk="${esc(rawPk)}">应战 ${esc(seg.link.name)}（战力 ${Number(seg.link.rate) || 0}）</button>`;
         }
         if (seg.link.kind === 'aci') return aciLinkButton(seg.link);
         const raw = encodeURIComponent(JSON.stringify(seg.link));
-        return `<button class="btn small ghost" data-legion="${esc(raw)}">🛡 加入军团 ${esc(seg.link.code)}</button>`;
+        return `<button class="btn small ghost" data-legion="${esc(raw)}">加入军团 ${esc(seg.link.code)}</button>`;
       })
       .join('');
   };
@@ -3796,7 +4485,7 @@ function roomAttachHTML(m) {
   const lk = m && m.link;
   if (!lk || lk.kind !== 'plan') return '';
   return `<div class="lgc-link plan">
-      <div class="lgc-link-t">📋 计划包 · <b>${esc(lk.name || '计划')}</b> · ${Number(lk.count) || 0} 个计划</div>
+      <div class="lgc-link-t">计划包 · <b>${esc(lk.name || '计划')}</b> · ${Number(lk.count) || 0} 个计划</div>
       <button class="btn small" data-planid="${esc(m.id || '')}">预览导入</button>
     </div>`;
 }
@@ -3826,15 +4515,15 @@ async function openPlanPreview(text, from, fromAlias) {
     if (p && p.blocked) alaScold('planban', (p && p.message) || '来路不明的计划文件');
   }
   const pv = p.preview || {};
-  const risk = pv.risk === 'high' ? '⚠️ 押金或惩罚高得离谱，谨慎导入' : pv.risk === 'mid' ? '⚠️ 注意押金与惩罚力度' : '';
+  const risk = pv.risk === 'high' ? '押金或惩罚高得离谱，谨慎导入' : pv.risk === 'mid' ? '注意押金与惩罚力度' : '';
   const lines = [
     p.sourceText || '来源不明',
     `${pv.plans || 0} 个计划 · ${pv.contracts || 0} 个契约 · 押金合计 ¥${pv.deposit || 0}`,
-    `积分规则：奖 ${pv.pointsRules?.reward || 0} 分 / 罚 ${pv.pointsRules?.penalty || 0} 分`,
+    `里程规则：奖 ${pv.pointsRules?.reward || 0} 分 / 罚 ${pv.pointsRules?.penalty || 0} 分`,
     risk,
     (pv.items || []).slice(0, 8).map((x) => `· ${x.title}（${x.kind}${x.remind ? ' · ' + x.remind : ''}）`).join('\n'),
     pv.hidden ? `…还有 ${pv.hidden} 个没列出来` : '',
-    '确认导入后先进 24 小时沙箱：积分变动和契约执行都是虚拟的，不影响主计划；没问题再手动转正，有问题直接删。',
+    '确认导入后先进 24 小时沙箱：里程变动和契约执行都是虚拟的，不影响主计划；没问题再手动转正，有问题直接删。',
   ].filter(Boolean);
   if (!(await confirmDialog('计划预览（二次确认）', lines.join('\n')))) return;
   try {
@@ -3858,7 +4547,7 @@ function renderChat(stick) {
   const follow = typeof stick === 'boolean' ? stick : nearBottom;
   const prevTop = list.scrollTop;
   if (!chatLog.length) {
-    list.innerHTML = '<div class="chat-empty">还没有人说话，打个招呼吧 👋</div>';
+    list.innerHTML = '<div class="chat-empty">还没有人说话，打个招呼吧 </div>';
     return;
   }
   const roster = roomRoster();
@@ -3872,18 +4561,18 @@ function renderChat(stick) {
       const mm = String(t.getMinutes()).padStart(2, '0');
       const atMe =
         m.from !== meName && !!window.PQLegionChat && window.PQLegionChat.mentionsMe(m.text, meName);
-      return `<div class="chat-line${atMe ? ' atme' : ''}" data-cid="${esc(m.id || '')}"><span class="chat-av">${esc(m.avatar || '🙂')}</span>
+      return `<div class="chat-line${atMe ? ' atme' : ''}" data-cid="${esc(m.id || '')}"><span class="chat-av">${esc(m.avatar || '')}</span>
         <div class="chat-body"><span class="chat-who">${esc(m.from || '同学')}</span>
         <span class="chat-time">${hh}:${mm}</span>${atMe ? '<span class="lgc-at-me">@ 你</span>' : ''}
         <div class="chat-text">${roomChatText(m, roster)}${roomAttachHTML(m)}<span class="chat-badge-slot">${chatBadgeHtml(m)}</span>${
           m.memberId && m.memberId !== (state?.room?.myId || '') && m.from
             ? `<span class="chat-tools" style="margin-left:6px;white-space:nowrap">
-                <button class="btn small ghost" data-thanks="${esc(m.from)}" title="这人有帮助？感谢一下（联盟贡献）">🙏</button>
-                <button class="btn small ghost" data-report="${esc(m.from)}" title="举报广告/骚扰/挂机（需房内 3 人）">🚩</button></span>`
+                <button class="btn small ghost" data-thanks="${esc(m.from)}" title="这人有帮助？感谢一下（联盟贡献）"></button>
+                <button class="btn small ghost" data-report="${esc(m.from)}" title="举报广告/骚扰/挂机（需房内 3 人）"></button></span>`
             : ''
         }${
           (() => {
-            const v = /^🛡 翻案待复核 #([a-z0-9]+)：/i.exec(String(m.text || ''));
+            const v = /^翻案待复核 #([a-z0-9]+)：/i.exec(String(m.text || ''));
             if (!v || m.memberId === (state?.room?.myId || '')) return '';
             return `<span class="flip-vote" style="margin-left:6px;white-space:nowrap">
               <button class="btn small ghost" data-vote="${v[1]}:agree">认可</button>
@@ -3937,15 +4626,15 @@ function handleReputationMsg(msg) {
   const mine = msg.memberId && msg.memberId === (state?.room?.myId || '');
 
   /* 别人感谢我 → 联盟贡献 +2（对方点了按钮 = 对方确认） */
-  const t = /^🙏 感谢 @(.+)$/.exec(text);
+  const t = /^感谢 @(.+)$/.exec(text);
   if (t && !mine && t[1].trim() === me) {
     creditEvt('help_ok', '房间答疑/帮助被同学确认');
-    toast('🙏 有人感谢了你的帮助', '联盟贡献 +2（每天有上限）');
+    toast('有人感谢了你的帮助', '联盟贡献 +2（每天有上限）');
     return;
   }
 
   /* 我被举报 → 房内 ≥3 位不同同学 → 自己记账（-10，进入失信观察） */
-  const r = /^🚩 举报 @([^：:]+)[：:](.*)$/.exec(text);
+  const r = /^举报 @([^：:]+)[：:](.*)$/.exec(text);
   if (r && r[1].trim() === me && !mine) {
     const st = reportState();
     const tgt = (st.targets[me] = st.targets[me] || { reporters: [], reasons: [] });
@@ -3957,14 +4646,14 @@ function handleReputationMsg(msg) {
       tgt.settled = true;
       saveReportState(st);
       api.creditEvent({ type: 'online_bad', note: `被 ${tgt.reporters.length} 位同学举报并核实（${tgt.reasons.slice(0, 2).join('、')}）` }).catch(() => {});
-      api.roomChat(`✅ 举报属实：${tgt.reasons.slice(0, 2).join('、') || '违规行为'}（已记账）`).catch(() => {});
-      toast('🚩 你被房内核实举报', '信誉分 -2 起，注意摄像头前的行为', true);
+      api.roomChat(`举报属实：${tgt.reasons.slice(0, 2).join('、') || '违规行为'}（已记账）`).catch(() => {});
+      toast('你被房内核实举报', '信誉分 -2 起，注意摄像头前的行为', true);
     }
     return;
   }
 
   /* 举报属实回执 → 曾经举报过我的人加分（只认自己发过的举报） */
-  const ok = /^✅ 举报属实/.exec(text);
+  const ok = /^举报属实/.exec(text);
   if (ok && !mine) {
     const st = reportState();
     Object.keys(st.mine || {}).forEach((name) => {
@@ -3976,9 +4665,9 @@ function handleReputationMsg(msg) {
   }
 }
 
-/* 房间公投回执：🛡 复核意见 #<flipId>:agree / deny —— 取多数，≥1 认可即转正 */
+/* 房间公投回执：复核意见 #<flipId>:agree / deny —— 取多数，≥1 认可即转正 */
 function handleRoomVoteMsg(msg) {
-  const m = /^🛡 复核意见 #([a-z0-9]+):(agree|deny)/i.exec(String((msg && msg.text) || '').trim());
+  const m = /^复核意见 #([a-z0-9]+):(agree|deny)/i.exec(String((msg && msg.text) || '').trim());
   if (!m || !window.FlipGuard || !window.AITrain) return;
   const me = (state && state.room && state.room.myId) || '';
   const voter = msg.memberId || msg.from || 'anon';
@@ -3988,7 +4677,7 @@ function handleRoomVoteMsg(msg) {
   if (r.status === 'rollback') {
     const info = FlipGuard.audit(300).find((f) => f.id === m[1]);
     if (info && info.sampleId) AITrain.setSampleStatus(info.sampleId, 'rollback');
-    toast('🛡 房间复核：翻案被否', `认可 ${r.yes} · 不认可 ${r.no}，样本已作废`, true);
+    toast('房间复核：翻案被否', `认可 ${r.yes} · 不认可 ${r.no}，样本已作废`, true);
     creditEvt('flip_bad', '翻案被房间多数否决');
   } else if (r.yes >= 1 && r.yes > r.no) {
     const c = FlipGuard.confirm(m[1]);
@@ -3996,7 +4685,7 @@ function handleRoomVoteMsg(msg) {
       if (c.sampleId) AITrain.setSampleStatus(c.sampleId, c.status || 'confirmed');
       applyConfirmedFlip(m[1]);
       toast(
-        c.rookie ? '✅ 房间同学认可了这条翻案（新手期）' : '✅ 房间同学认可了这条翻案',
+        c.rookie ? '房间同学认可了这条翻案（新手期）' : '房间同学认可了这条翻案',
         c.rookie
           ? `认可 ${r.yes} · 不认可 ${r.no}，改判生效，但新手期样本只记观察、不进训练集`
           : `认可 ${r.yes} · 不认可 ${r.no}，样本已进训练集`
@@ -4004,7 +4693,7 @@ function handleRoomVoteMsg(msg) {
       creditEvt('flip_ok', '翻案经房间同学认可（众包核实）');
     }
   } else {
-    toast('🛡 房间复核收到一票', `认可 ${r.yes} · 不认可 ${r.no}`);
+    toast('房间复核收到一票', `认可 ${r.yes} · 不认可 ${r.no}`);
   }
   if (currentView === 'settings') renderSettings();
 }
@@ -4042,8 +4731,8 @@ function startFunTick() {
       const left = Math.max(0, room.funEndsAt - Date.now());
       const m = Math.floor(left / 60000);
       const s = Math.floor((left % 60000) / 1000);
-      $('#fun-left').textContent = `⏳ 剩余 ${m}:${String(s).padStart(2, '0')}`;
-      if (left <= 0) $('#fun-left').textContent = '⏳ 时间到';
+      $('#fun-left').textContent = `剩余 ${m}:${String(s).padStart(2, '0')}`;
+      if (left <= 0) $('#fun-left').textContent = '时间到';
     }
     if (muteSelf && Date.now() >= muteSelf.until) {
       muteSelf = null;
@@ -4068,23 +4757,22 @@ async function openInviteDialog() {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:440px">
-      <h2>📨 拉人进房间</h2>
+      <h2>拉人进房间</h2>
       <p class="modal-sub">同一 WiFi 下开着本应用的同学会自动出现，点一下就能邀请。也可以把阿刺（虚拟战友）拉进来陪你。</p>
       <div class="peer-list" id="peer-list">
         <div class="peer-row" style="background:rgba(23,205,168,0.08)">
-          <span class="peer-av">🌵</span>
+          <span class="peer-av"></span>
           <div class="peer-main">
             <div class="peer-name">阿刺（我的战友）</div>
             <div class="peer-meta">虚拟成员 · 陪聊 / PK / 战术建议</div>
           </div>
           <button class="btn small" data-companion="1">拉进来</button>
-        </div>
-        ${
+        </div>${
           peers.length
             ? peers
                 .map(
                   (p) => `<div class="peer-row">
-              <span class="peer-av">${esc(p.avatar || '🙂')}</span>
+              <span class="peer-av">${esc(p.avatar || '')}</span>
               <div class="peer-main">
                 <div class="peer-name">${esc(p.name)}</div>
                 <div class="peer-meta">${p.room ? `在${p.room.type === 'fun' ? '娱乐房' : '自习房'} · ${esc(p.room.code)}` : '未在房间'} · ${esc(p.ip)}</div>
@@ -4104,7 +4792,7 @@ async function openInviteDialog() {
     if (t === mask || t.dataset.close) return mask.remove();
     if (t.dataset.companion) {
       const r = await api.roomCompanion(true);
-      if (r && r.ok) { toast('阿刺进房了 🌵', r.message); t.textContent = '已进房'; t.disabled = true; }
+      if (r && r.ok) { toast('阿刺进房了 ', r.message); t.textContent = '已进房'; t.disabled = true; }
       else toast((r && r.message) || '拉入失败', '', true);
       return;
     }
@@ -4134,7 +4822,7 @@ function renderMembers() {
   const items = roomJoined
     ? (roomMembers.length
         ? roomMembers.map((m) => (m.self ? { ...m, st: myState, name: (state.profile.name || '我') + '（我）' } : m))
-        : [{ self: true, name: (state.profile.name || '我') + '（我）', avatar: state.profile.avatar || '🙂' }])
+        : [{ self: true, name: (state.profile.name || '我') + '（我）', avatar: state.profile.avatar || '' }])
     : [];
 
   if (!roomJoined) {
@@ -4149,15 +4837,15 @@ function renderMembers() {
       const [label, cls] = statusMap[st.status] || statusMap.idle;
       return `
       <div class="member-card">
-        <span class="mc-avatar">${esc(m.avatar || '🙂')}</span>
+        <span class="mc-avatar">${esc(m.avatar || '')}</span>
         <div class="mc-main">
           <div class="mc-name">${esc(m.name || '同学')}</div>
           <div class="mc-meta">
             <span class="mc-dot ${cls}"></span>${label} · 专注 ${st.focus || 0} 分钟
             ${st.cam
-              ? ` · 📷 ❤️ ${st.bpm || '--'} BPM · 信号 ${st.hrq || 0}%`
-              : ' · 📷 未开'}
-            ${st.scr ? ' · 🖥 共享屏幕' : ''}
+              ? ` · ${st.bpm || '--'} BPM · 信号 ${st.hrq || 0}%`
+              : ' · 未开'}
+            ${st.scr ? ' · 共享屏幕' : ''}
           </div>
         </div>
       </div>`;
@@ -4188,16 +4876,16 @@ function bindRoomEvents() {
       const mineById = meId ? roomMembers.find((m) => m.id === meId) : null;
       if (mineById) mineById.self = true;
       if (state && state.profile) {
-        const mine = roomMembers.find((m) => m.name === (state.profile.name || '我') && m.avatar === (state.profile.avatar || '🙂'));
+        const mine = roomMembers.find((m) => m.name === (state.profile.name || '我') && m.avatar === (state.profile.avatar || ''));
         if (mine) mine.self = true;
-        if (!roomMembers.some((m) => m.self)) roomMembers.unshift({ name: state.profile.name || '我', avatar: state.profile.avatar || '🙂', st: {}, self: true });
+        if (!roomMembers.some((m) => m.self)) roomMembers.unshift({ name: state.profile.name || '我', avatar: state.profile.avatar || '', st: {}, self: true });
       }
       renderMembers();
       renderCamStrip();
       renderScrStrip();
       syncLanVoicePeers();
     } else if (evt.type === 'reaction') {
-      if (evt.emoji === '👋') toast(`${evt.emoji} ${evt.from}${evt.text || ''}`);
+      if (evt.emoji === '') toast(`${evt.emoji} ${evt.from}${evt.text || ''}`);
       else if (evt.emoji === '🚪') {
         // 有人退出：把他的摄像头画面清掉
         const gone = roomMembers.find((m) => m.name === evt.from);
@@ -4239,7 +4927,7 @@ function bindRoomEvents() {
       }
     } else if (evt.type === 'chatDenied') {
       if (evt.left) muteSelf = { until: Date.now() + Number(evt.left) * 1000, reason: evt.reason };
-      toast('🔇 你被禁言了', evt.reason || '违反房间发言规则', true);
+      toast('你被禁言了', evt.reason || '违反房间发言规则', true);
       alaScold('mute', evt.reason || '违反房间发言规则');
       if (currentView === 'study') renderStudy();
     } else if (evt.type === 'funEnded') {
@@ -4294,15 +4982,14 @@ function showForceIntro() {
     mask.className = 'modal-mask';
     mask.innerHTML = `
       <div class="modal" style="max-width:470px">
-        <h3>🛡️ 开启强制模式，你会多出这些能力</h3>
+        <h3>开启强制模式，你会多出这些能力</h3>
         <div class="force-intro">
           <div class="fi-row"><b>负分缓冲区</b><span>欠分不再一刀切封禁：-10 分内低价奖励还能换（双倍价），-30 分内靠救赎券，-30 分以下才全锁。</span></div>
           <div class="fi-row"><b>微目标回升</b><span>欠分后只给你「今天打开软件」这种极小步骤，每完成一条负分立刻 -5。</span></div>
-          <div class="fi-row"><b>积分借贷</b><span>急用时可以借分，代价是 7 天效率折扣 + 3 天全勤，按时还清信用更好。</span></div>
+          <div class="fi-row"><b>里程借贷</b><span>急用时可以借分，代价是 7 天效率折扣 + 3 天全勤，按时还清信用更好。</span></div>
           <div class="fi-row"><b>开机自愈</b><span>开机自动拉起守护，不怕手动关掉就一定失效。</span></div>
         </div>
-        <div class="cp-hint" style="margin-top:10px">
-          不开强制模式，上面这些一项都用不到；开了也不会强迫你使用它们——<b>每一档惩罚都写明了怎么解除</b>。
+        <div class="cp-hint" style="margin-top:10px">不开强制模式，上面这些一项都用不到；开了也不会强迫你使用它们——<b>每一档惩罚都写明了怎么解除</b>。
           随时可以用守护密码关闭，关闭本身不扣分、不弹劝说。
         </div>
         <div class="modal-btns">
@@ -4327,7 +5014,7 @@ async function askPassword(title = '需要验证守护密码') {
     mask.className = 'modal-mask';
     mask.innerHTML = `
       <div class="modal" style="width:360px">
-        <h2>🔒 ${esc(title)}</h2>
+        <h2>${esc(title)}</h2>
         <input class="input" type="password" id="pw-input" placeholder="输入守护密码"/>
         <div class="form-foot">
           <button class="btn ghost" data-r="0">取消</button>
@@ -4368,11 +5055,10 @@ function guardShowRecoveryCode(code, line) {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:440px">
-      <h3>🔑 收好这张恢复码</h3>
-      ${line ? `<p class="modal-sub">${esc(line)}</p>` : ''}
+      <h3>收好这张恢复码</h3>${line ? `<p class="modal-sub">${esc(line)}</p>` : ''}
       <p class="modal-sub">它锁着强制模式和堡垒模式——<b>一张码开所有的锁</b>。<b>只显示这一次</b>：抄在纸上或存进密码管理器，截图存在电脑里等于没保存。</p>
       <div class="gf-code-box">${esc(code || '')}</div>
-      <p class="ft-err" style="color:var(--danger)">⚠️ 关闭后不再显示。弄丢了只能走邮箱熔断（7 天等待 + 永久违约记录）。</p>
+      <p class="ft-err" style="color:var(--danger)">关闭后不再显示。弄丢了只能走邮箱熔断（7 天等待 + 永久违约记录）。</p>
       <div class="modal-btns"><button class="btn" id="g-code-ok">我抄好了</button></div>
     </div>`;
   document.body.appendChild(mask);
@@ -4396,12 +5082,10 @@ async function openGuardForgot() {
 
   mask.innerHTML = `
     <div class="modal" style="width:520px;max-height:86vh;overflow:auto">
-      <h3>🛟 忘记守护密码</h3>
-      <p class="modal-sub">这是全局守护密码，锁着强制模式和堡垒模式。找回分三层，越往下代价越大——但你永远不会被锁在外面。</p>
-
-      ${fi.needsEnroll ? `
+      <h3>忘记守护密码</h3>
+      <p class="modal-sub">这是全局守护密码，锁着强制模式和堡垒模式。找回分三层，越往下代价越大——但你永远不会被锁在外面。</p>${fi.needsEnroll ? `
       <div class="gf-block" style="border-color:#ff9f43">
-        <div class="gf-head">⚠️ 先补登记救援信息 <span>老密码</span></div>
+        <div class="gf-head">先补登记救援信息 <span>老密码</span></div>
         <div class="gf-body">
           <div class="gf-recall">这个守护密码是「忘记密码」功能上线前设的，还没有提示和恢复码。现在补上——否则真忘了就只能走 7 天熔断。需要先输对现在的密码。</div>
           <input class="input" id="gf-e-pw" type="password" placeholder="现在的守护密码">
@@ -4414,8 +5098,7 @@ async function openGuardForgot() {
 
       <div class="gf-block">
         <div class="gf-head">① 密码提示 · 冷却回溯 <span>${fi.hasHint ? '已登记' : '未登记'}</span></div>
-        <div class="gf-body">
-          ${fi.cooldownMs > 0
+        <div class="gf-body">${fi.cooldownMs > 0
             ? `<div class="gf-warn">冷却中，还剩 ${guardFmtCooldown(fi.cooldownMs)}。</div>
                <div class="gf-recall">你设置密码那天，完成了什么任务？<br>那天是周几？天气怎么样？<br>密码长度是几位？包含特殊字符吗？</div>`
             : `<input class="input" id="gf-pw" type="password" placeholder="想起来就直接输入守护密码">
@@ -4427,8 +5110,7 @@ async function openGuardForgot() {
 
       <div class="gf-block">
         <div class="gf-head">② 一次性恢复码 <span>${fi.hasRecovery ? '可用（仅一次）' : (fi.recoveryUsed ? '已用掉' : '未生成')}</span></div>
-        <div class="gf-body">
-          ${fi.hasRecovery
+        <div class="gf-body">${fi.hasRecovery
             ? `<input class="input" id="gf-code" type="text" placeholder="PQ-XXXX-XXXX-XXXX">
                <button class="btn small" id="gf-rec">用恢复码清除守护密码</button>`
             : '<div class="gf-recall">这张码只在设置密码时显示一次。找找你当时抄的纸，或密码管理器。</div>'}
@@ -4438,8 +5120,7 @@ async function openGuardForgot() {
 
       <div class="gf-block">
         <div class="gf-head">③ 邮箱验证熔断 <span>${melt.emailVerified ? '等待中' : '终极手段'}</span></div>
-        <div class="gf-body">
-          ${meltStage}
+        <div class="gf-body">${meltStage}
           ${!melt.emailVerified
             ? `<div class="gf-recall">既想不起密码、又找不到恢复码时的最后手段。验证备用邮箱后进入 <b>7 天等待期</b>，每天发提醒邮件（回复 STOP 可取消），到期清除守护密码，档案永久记一笔违约。</div>
                <div class="gf-recall">备用邮箱：${esc(fi.backupEmail || '未登记')}</div>
@@ -4462,7 +5143,7 @@ async function openGuardForgot() {
   const done = async (r, errId) => {
     if (r && r.ok) {
       mask.remove();
-      toast('🛟', r.line || '完成', true);
+      toast('', r.line || '完成', true);
       try { if (typeof refreshFortressUI === 'function') await refreshFortressUI(); } catch (_) {}
       return true;
     }
@@ -4530,7 +5211,7 @@ async function openGuardMailSetup() {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:460px;max-height:86vh;overflow:auto">
-      <h3>📮 熔断邮件通道（SMTP）</h3>
+      <h3>熔断邮件通道（SMTP）</h3>
       <p class="modal-sub">用自己的邮箱发熔断验证码和每日提醒。服务器、账号、授权码只保存在本机，PlanQuest 不上传、不代发。</p>
       <input class="input" id="gm-host" placeholder="SMTP 服务器，如 smtp.qq.com" value="${esc(cfg.host || '')}">
       <div style="display:flex;gap:8px">
@@ -4560,7 +5241,7 @@ async function openGuardMailSetup() {
   $('#gm-save', mask).onclick = async () => {
     await api.guardMailSet(collect());
     mask.remove();
-    toast('📮', 'SMTP 已保存到本机', true);
+    toast('', 'SMTP 已保存到本机', true);
   };
   $('#gm-test', mask).onclick = async () => {
     await api.guardMailSet(collect());
@@ -4581,8 +5262,7 @@ async function renderGuard() {
         <h3 style="margin:0">${icon} ${title}</h3>
       </div>
       <p class="list-desc">${desc}</p>
-      <div class="list-chips" id="chips-${key}">
-        ${g[key].length ? g[key].map((n) => `<span class="pc-chip">${esc(n)}<button data-del="${key}|${esc(n)}">✕</button></span>`).join('') : '<span class="mit-empty">暂无</span>'}
+      <div class="list-chips" id="chips-${key}">${g[key].length ? g[key].map((n) => `<span class="pc-chip">${esc(n)}<button data-del="${key}|${esc(n)}">✕</button></span>`).join('') : '<span class="mit-empty">暂无</span>'}
       </div>
       <div class="list-addrow" data-key="${key}">
         <select class="select proc-select" style="flex:1"><option value="">从运行中的进程选择…</option></select>
@@ -4595,9 +5275,7 @@ async function renderGuard() {
     <div class="view-head">
       <div class="view-title">守护 · 强制模式</div>
       <div class="view-sub">名单管理需要密码 · 违规应用会被强制关闭</div>
-    </div>
-
-    ${typeof fortressPanelHTML === 'function' ? fortressPanelHTML() : ''}
+    </div>${typeof fortressPanelHTML === 'function' ? fortressPanelHTML() : ''}
 
     ${
       g.hasPassword
@@ -4621,18 +5299,16 @@ async function renderGuard() {
       <div class="set-row" style="border:0;padding-top:0">
         <div class="set-info">
           <div class="st">强制模式 ${g.enabled ? '<span style="color:var(--danger);font-size:12px">（运行中）</span>' : ''}</div>
-          <div class="sd">
-            开启后：<b>黑名单</b>应用随时强制关闭；没有计划进行中时，<b>灰名单</b>也会被关闭；
-            弹窗提醒 60 秒不处理记 1 次忽略，累计 5 次扣 15 积分。
+          <div class="sd">开启后：<b>黑名单</b>应用随时强制关闭；没有计划进行中时，<b>灰名单</b>也会被关闭；
+            弹窗提醒 60 秒不处理记 1 次忽略，累计 5 次扣 15 里程。
           </div>
           <div class="sd" style="margin-top:6px">
-            📋 <b>名单外软件</b>（三张名单都没有、且正在使用）会弹窗提醒，同一软件满 5 次扣 15 积分；
+            <b>名单外软件</b>（三张名单都没有、且正在使用）会弹窗提醒，同一软件满 5 次扣 15 里程；
             提醒窗口里可以直接「全部关闭」。
-          </div>
-          ${
+          </div>${
             g.isAdmin
-              ? '<div class="admin-ok">✅ 当前以管理员权限运行，强制关闭对任何软件都有效</div>'
-              : `<div class="admin-warn">⚠️ 当前是普通权限：以管理员运行的软件无法被关闭${g.enabled ? '，应用将自动提权重启' : ''}</div>
+              ? '<div class="admin-ok">当前以管理员权限运行，强制关闭对任何软件都有效</div>'
+              : `<div class="admin-warn">当前是普通权限：以管理员运行的软件无法被关闭${g.enabled ? '，应用将自动提权重启' : ''}</div>
                  <button class="btn small warm" id="g-admin">以管理员身份重启</button>`
           }
         </div>
@@ -4640,26 +5316,21 @@ async function renderGuard() {
       </div>
     </div>
 
-    <div class="force-stat">
-      🗓️ 本月强制模式开启 <b>${(state.force && state.force.monthDays) || 0}/${(state.force && state.force.monthTotal) || 30}</b> 天
+    <div class="force-stat">本月强制模式开启 <b>${(state.force && state.force.monthDays) || 0}/${(state.force && state.force.monthTotal) || 30}</b> 天
       · 连续 <b>${(state.force && state.force.streak) || 0}</b> 天
       <span style="color:var(--dim)">（关掉不扣分、不弹劝说，这里只记你开了多少天）</span>
-    </div>
-
-    ${
+    </div>${
       g.escalated
         ? `<div class="panel" style="border-color:var(--danger)">
-        <h3 style="color:var(--danger);margin-top:0">⛔ 积分为负 · 名单已升级</h3>
-        <p class="list-desc" style="margin-bottom:0">
-          当前积分 <b>${g.points}</b>：<b>灰名单按黑名单处理</b>（强制模式期间随时关闭）；
+        <h3 style="color:var(--danger);margin-top:0">里程为负 · 名单已升级</h3>
+        <p class="list-desc" style="margin-bottom:0">当前里程 <b>${g.points}</b>：<b>灰名单按黑名单处理</b>（强制模式期间随时关闭）；
           <b>普通软件按灰名单处理</b>（没有计划进行中时关闭）；
-          <b>计划放行的普通进程已全部禁用</b>（转正后自动恢复）。积分回到正数后自动恢复原状。
+          <b>计划放行的普通进程已全部禁用</b>（转正后自动恢复）。里程回到正数后自动恢复原状。
         </p>
       </div>
       <div class="panel">
-        <h3>⏳ 灰名单兑换时长（负分期间可用）</h3>
-        <p class="list-desc">把灰名单软件兑换成一条<b>临时计划</b>：从现在起 N 分钟内只放行该软件，时段结束自动失效，<b>第二天自动删除</b>。每个软件每天最多兑换 <b>30 分钟</b>；价格与娱乐房一致（每 10 分钟 15 积分），负分状态下照常扣分——兑换越多，走出负分越慢。</p>
-        ${
+        <h3>灰名单兑换时长（负分期间可用）</h3>
+        <p class="list-desc">把灰名单软件兑换成一条<b>临时计划</b>：从现在起 N 分钟内只放行该软件，时段结束自动失效，<b>第二天自动删除</b>。每个软件每天最多兑换 <b>30 分钟</b>；价格与娱乐房一致（每 10 分钟 15 里程），负分状态下照常扣分——兑换越多，走出负分越慢。</p>${
           g.graylist.length
             ? g.graylist
                 .map((n) => {
@@ -4670,7 +5341,7 @@ async function renderGuard() {
                     .filter((m) => m <= left)
                     .map((m) => `<button class="btn small" data-redeem="${esc(n)}|${m}">${m} 分钟（${Math.ceil(m / 10) * (state.grayRedeem?.costPer10 || 15)} 分）</button>`)
                     .join(' ');
-                  return `<div class="set-row"><div class="set-info"><div class="st">⚠️ ${esc(n)}</div><div class="sd">今日已兑换 ${used} 分钟 · 今日还剩 ${left} 分钟</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${btns || '<span class="mit-empty">今日已兑换满 30 分钟</span>'}</div></div>`;
+                  return `<div class="set-row"><div class="set-info"><div class="st">${esc(n)}</div><div class="sd">今日已兑换 ${used} 分钟 · 今日还剩 ${left} 分钟</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${btns || '<span class="mit-empty">今日已兑换满 30 分钟</span>'}</div></div>`;
                 })
                 .join('')
             : '<p class="list-desc">灰名单是空的，先在下面把软件加入灰名单。</p>'
@@ -4679,27 +5350,25 @@ async function renderGuard() {
         : ''
     }
 
-    <div class="guard-grid">
-      ${listCard('whitelist', '白名单', '✅', '随时可用，任何模式下都不会被关闭。')}
-      ${listCard('graylist', '灰名单', '⚠️', '没有计划进行中的时段会被强制关闭，计划开始后自动放行。')}
-      ${listCard('blacklist', '黑名单', '⛔', '强制模式开启期间始终强制关闭。')}
+    <div class="guard-grid">${listCard('whitelist', '白名单', '', '随时可用，任何模式下都不会被关闭。')}
+      ${listCard('graylist', '灰名单', '', '没有计划进行中的时段会被强制关闭，计划开始后自动放行。')}
+      ${listCard('blacklist', '黑名单', '!', '强制模式开启期间始终强制关闭。')}
     </div>
 
     <div class="panel">
       <h3>惩罚规则</h3>
-      <div class="set-row"><div class="set-info"><div class="st">弹窗提醒忽略</div><div class="sd">60 秒内不打卡 / 不点稍后 / 不跳过，记 1 次；每累计 ${g.strikeLimit} 次扣 ${g.strikeDeduct} 积分。</div></div></div>
-      <div class="set-row"><div class="set-info"><div class="st">名单外普通软件</div><div class="sd">只弹提醒，<b>不扣积分</b>。常用就加白名单；只是某个计划要用，就写进那个计划的「计划内需要的软件」。</div></div></div>
-      <div class="set-row"><div class="set-info"><div class="st">唯一会扣积分的计划操作</div><div class="sd">计划里<b>新放行非白名单普通软件</b>扣 10 积分（修改标题 / 时间 / 星期、只放行白名单软件、暂停、重新启用、删除，全部不扣分）。</div></div></div>
+      <div class="set-row"><div class="set-info"><div class="st">弹窗提醒忽略</div><div class="sd">60 秒内不打卡 / 不点稍后 / 不跳过，记 1 次；每累计 ${g.strikeLimit} 次扣 ${g.strikeDeduct} 里程。</div></div></div>
+      <div class="set-row"><div class="set-info"><div class="st">名单外普通软件</div><div class="sd">只弹提醒，<b>不扣里程</b>。常用就加白名单；只是某个计划要用，就写进那个计划的「计划内需要的软件」。</div></div></div>
+      <div class="set-row"><div class="set-info"><div class="st">唯一会扣里程的计划操作</div><div class="sd">计划里<b>新放行非白名单普通软件</b>扣 10 里程（修改标题 / 时间 / 星期、只放行白名单软件、暂停、重新启用、删除，全部不扣分）。</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">计划内需要的软件</div><div class="sd">计划里可以指定放行的进程，计划时段内可用；同一进程累计不超过 1 小时，用满后按普通软件处理。不能与黑/灰名单重叠。</div></div></div>
-      <div class="set-row"><div class="set-info"><div class="st">积分为负 → 名单升级</div><div class="sd">强制模式下，积分变成负数时灰名单升级为黑名单、普通非白名单软件升级为灰名单、计划放行的普通进程全部禁用；积分转正后自动恢复。负分期间可在上方把灰名单软件兑换成临时计划（每项每天最多 30 分钟，第二天删除）。</div></div></div>
+      <div class="set-row"><div class="set-info"><div class="st">里程为负 → 名单升级</div><div class="sd">强制模式下，里程变成负数时灰名单升级为黑名单、普通非白名单软件升级为灰名单、计划放行的普通进程全部禁用；里程转正后自动恢复。负分期间可在上方把灰名单软件兑换成临时计划（每项每天最多 30 分钟，第二天删除）。</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">计划放行额度</div><div class="sd">${
         Object.entries((g.planUsage && g.planUsage.remain) || {})
           .map(([k, v]) => `${esc(k)} 剩余 ${v} 分钟`)
           .join(' · ') || '当前没有正在使用的计划放行软件（每个进程上限 60 分钟）'
       }</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">当前忽略计数</div><div class="sd">${Object.entries(g.strikes || {}).map(([k, v]) => `${esc(planName(k))}：${v} 次`).join(' · ') || '暂无忽略记录'}</div></div></div>
-    </div>
-  `;
+    </div>`;
 
   bindGuard();
   if (typeof bindFortressPanel === 'function') bindFortressPanel();
@@ -4742,10 +5411,10 @@ function bindGuard() {
         mask.className = 'modal-mask';
         mask.innerHTML = `
           <div class="modal" style="width:440px">
-            <h3>🔑 收好这张恢复码</h3>
+            <h3>收好这张恢复码</h3>
             <p class="modal-sub">忘记守护密码时，它可以清除密码并让你重设。<b>只显示这一次</b>——抄在纸上或存进密码管理器，截图保存在电脑里等于没保存。</p>
             <div class="gf-code-box">${esc(res.recoveryCode)}</div>
-            <p class="ft-err" style="color:var(--danger)">⚠️ 关闭后不再显示。弄丢了只能走邮箱熔断（7 天等待 + 永久违约记录）。</p>
+            <p class="ft-err" style="color:var(--danger)">关闭后不再显示。弄丢了只能走邮箱熔断（7 天等待 + 永久违约记录）。</p>
             <div class="modal-btns"><button class="btn" id="g-code-ok">我抄好了</button></div>
           </div>`;
         document.body.appendChild(mask);
@@ -4769,10 +5438,10 @@ function bindGuard() {
       const res = await api.guardToggle({ enabled: target, password: pw });
       if (res.ok) {
         if (res.elevating) {
-          toast('🛡️ 强制模式已开启 · 正在申请管理员权限', '应用会自动重启，请在 UAC 弹窗点「是」');
+          toast('强制模式已开启 · 正在申请管理员权限', '应用会自动重启，请在 UAC 弹窗点「是」');
           return;
         }
-        toast(target ? '🛡️ 强制模式已开启' : '强制模式已关闭', target ? '黑名单应用将被强制关闭' : '');
+        toast(target ? '强制模式已开启' : '强制模式已关闭', target ? '黑名单应用将被强制关闭' : '');
         renderGuard();
       } else if (res.needPassword) {
         toast('密码不对', '', true);
@@ -4794,12 +5463,12 @@ function bindGuard() {
       const cost = Math.ceil(minutes / 10) * (state.grayRedeem?.costPer10 || 15);
       const ok = await confirmDialog(
         `给「${name}」兑换 ${minutes} 分钟？`,
-        `将扣除 ${cost} 积分（负分时会扣得更深），生成一条临时计划：${minutes} 分钟内只放行该软件，明天自动删除。`
+        `将扣除 ${cost} 里程（负分时会扣得更深），生成一条临时计划：${minutes} 分钟内只放行该软件，明天自动删除。`
       );
       if (!ok) return;
       const res = await api.guardRedeemGray({ name, minutes });
       if (res.ok) {
-        toast('⏳ 兑换成功', res.message);
+        toast('兑换成功', res.message);
         renderGuard();
       } else {
         toast(res.message || '兑换失败', '', true);
@@ -4859,16 +5528,14 @@ function creditLevelHTML() {
     return `<div class="rp-lv ${open ? 'on' : ''}">
       <div class="rp-lv-t">
         <b>${lv.key} ${lv.name}</b>
-        <span class="rp-lv-min">≥ ${lv.min} 分</span>
-        ${
+        <span class="rp-lv-min">≥ ${lv.min} 分</span>${
           open
             ? '<span class="rp-chip on">已具备</span>'
             : `<span class="rp-chip">还差 ${Math.max(0, lv.min - score)} 分</span>`
         }
       </div>
       <div class="rp-lv-d">${esc(lv.title)} · ${esc(lv.desc)}</div>
-      <ul class="rp-ps">
-        ${mine
+      <ul class="rp-ps">${mine
           .map(
             (p) => `<li class="${p.unlocked ? '' : 'off'}">
               <b>${esc(p.name)}</b>${p.coming ? '<span class="rp-tag">规划中</span>' : ''}
@@ -4880,10 +5547,8 @@ function creditLevelHTML() {
     </div>`;
   }).join('');
   return `<div class="rp-block">
-    <div class="rp-head">
-      信誉等级 <b>${cur.key || '—'} ${esc(cur.name)}</b>
-      <span class="rp-sub">${cur.key ? esc(cur.title) : '先把分修回来'}</span>
-      ${cur.next ? `<span class="rp-next">再 ${cur.nextIn} 分到 ${cur.next.key} ${esc(cur.next.name)}</span>` : '<span class="rp-next">已到最高档</span>'}
+    <div class="rp-head">信誉等级 <b>${cur.key || '—'} ${esc(cur.name)}</b>
+      <span class="rp-sub">${cur.key ? esc(cur.title) : '先把分修回来'}</span>${cur.next ? `<span class="rp-next">再 ${cur.nextIn} 分到 ${cur.next.key} ${esc(cur.next.name)}</span>` : '<span class="rp-next">已到最高档</span>'}
     </div>
     <div class="rp-lvs">${lvs}</div>
     <div class="rp-foot">等级只决定「能做什么」，不决定「你是谁」。分数不能买，只能靠打卡、守约、帮人一点点攒。</div>
@@ -4906,26 +5571,21 @@ function repPanelHTML() {
     </div>`;
   return `
     <div class="panel">
-      <h3>🛡 信誉分 <span class="tag">${sc} · ${tierName}</span></h3>
-      <div class="sd" style="margin:2px 0 10px">
-        与借分共用一套分（0~160）。三支柱（近 30 天）：
+      <h3>信誉分 <span class="tag">${sc} · ${tierName}</span></h3>
+      <div class="sd" style="margin:2px 0 10px">与借分共用一套分（0~160）。三支柱（近 30 天）：
         <b>诚实度 ${pil.honest > 0 ? '+' : ''}${pil.honest}</b> ·
         <b>联盟贡献 ${pil.ally > 0 ? '+' : ''}${pil.ally}</b> ·
-        <b>成长 ${pil.growth > 0 ? '+' : ''}${pil.growth}</b>
-        ${cr.jailed ? ' · ⛓ <b>失信期</b>' : ''}
+        <b>成长 ${pil.growth > 0 ? '+' : ''}${pil.growth}</b>${cr.jailed ? ' · <b>失信期</b>' : ''}
       </div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-        ${card('翻案准确率', cnt(rep.flips, 'ok', 'bad'), '核实 / 被推翻')}
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${card('翻案准确率', cnt(rep.flips, 'ok', 'bad'), '核实 / 被推翻')}
         ${card('举报有效度', cnt(rep.reports, 'ok', 'bad'), '属实 / 恶意')}
         ${card('贷款守约', cnt(rep.loans, 'ok', 'bad'), '守约 / 逾期')}
         ${card('助人被确认', (rep.help && rep.help.ok) || 0, '次')}
         ${card('联机稳定', (rep.online && rep.online.ok) || 0, `次 · 挂机 ${(rep.online && rep.online.bad) || 0}`)}
         ${card('成长加分', (rep.growth && rep.growth.ok) || 0, '次全勤/纪录')}
-      </div>
-      ${
+      </div>${
         led.length
-          ? `<div class="sd" style="margin-top:10px;line-height:1.9;max-height:120px;overflow:auto;border-top:1px dashed var(--line);padding-top:8px">
-              最近账本：${led
+          ? `<div class="sd" style="margin-top:10px;line-height:1.9;max-height:120px;overflow:auto;border-top:1px dashed var(--line);padding-top:8px">最近账本：${led
                 .slice(0, 8)
                 .map((e) => `${new Date(e.at).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })} <b style="color:${e.delta > 0 ? '#2a8f53' : '#d43b40'}">${e.delta > 0 ? '+' : ''}${e.delta}</b> ${esc(String(e.note || '').slice(0, 18))}`)
                 .join('<br/>')}
@@ -4946,31 +5606,32 @@ function renderStats() {
       <div class="view-sub">坚持就是最好的奖励</div>
     </div>
 
+    ${identityPanelHTML()}
+
+    ${cogRhythmHTML()}
+
     <div class="tiles">
-      <div class="tile"><div class="v">${p.points}</div><div class="t">总积分</div></div>
-      <div class="tile"><div class="v" style="color:var(--amber)">🔥 ${p.streak}</div><div class="t">当前连续（天）</div></div>
+      <div class="tile"><div class="v">${p.points}</div><div class="t">累计里程</div></div>
+      <div class="tile"><div class="v">${p.streak}</div><div class="t">当前连续（天）</div></div>
       <div class="tile"><div class="v">${p.bestStreak || 0}</div><div class="t">最长连续（天）</div></div>
       <div class="tile"><div class="v">${p.totalDone}</div><div class="t">累计打卡（次）</div></div>
-      <div class="tile"><div class="v">🍅 ${state.todayPomodoro}</div><div class="t">今日番茄</div></div>
+      <div class="tile"><div class="v">${state.todayPomodoro}</div><div class="t">今日番茄</div></div>
       <div class="tile"><div class="v">${state.todayFocus}</div><div class="t">今日专注（分钟）</div></div>
       <div class="tile"><div class="v">${p.focusMinutes || 0}</div><div class="t">累计专注（分钟）</div></div>
-    </div>
-
-    ${repPanelHTML()}
+    </div>${repPanelHTML()}
 
     <div class="panel">
       <h3>等级</h3>
       <div class="lv-line">
         <span class="now">Lv.${p.level}</span>
-        <span class="next">距离 Lv.${p.level + 1} 还需 ${p.levelNeed - p.levelCur} 积分</span>
+        <span class="next">距离 Lv.${p.level + 1} 还需 ${p.levelNeed - p.levelCur} 里程</span>
       </div>
       <div class="bar" style="height:10px"><div class="bar-fill" style="width:${Math.min(100, (p.levelCur / p.levelNeed) * 100)}%"></div></div>
     </div>
 
     <div class="panel">
       <h3>近 7 天打卡</h3>
-      <div class="week-chart">
-        ${state.week
+      <div class="week-chart">${state.week
           .map((w) => {
             const h = Math.max(6, (w.done / maxDue) * 100);
             return `
@@ -4991,8 +5652,8 @@ function renderStats() {
       <div class="heatmap" id="month-heatmap"></div>
       <div class="hm-legend">完成度：<i style="background:#ff8a80"></i>0% <i style="background:#a5e8a5"></i>低 <i style="background:#5fce6b"></i>中 <i style="background:#1f9d3d"></i>高（全绿=全勤）</div>
       <div class="row-btns">
-        <button class="btn small ghost" id="print-calendar">🖨️ 打印/截图本月日历图</button>
-        <button class="btn small ghost" id="export-csv">📊 导出 Excel 明细</button>
+        <button class="btn small ghost" id="print-calendar">打印 / 截图本月日历图</button>
+        <button class="btn small ghost" id="export-csv">导出 Excel 明细</button>
       </div>
     </div>
 
@@ -5014,8 +5675,7 @@ function renderStats() {
 
     <div class="panel">
       <h3>徽章（${state.badges.filter((b) => b.unlocked).length}/${state.badges.length}）</h3>
-      <div class="badge-grid">
-        ${state.badges
+      <div class="badge-grid">${state.badges
           .map(
             (b) => `
           <div class="badge ${b.unlocked ? 'on' : ''}">
@@ -5031,10 +5691,9 @@ function renderStats() {
       <h3>分享</h3>
       <div class="sd" style="margin-bottom:10px">生成打卡海报或复制应用链接。海报内容<b>默认全部隐藏</b>，需要你在面板里逐项勾选才会显示。</div>
       <div class="row-btns">
-        <button class="btn small" id="open-share">🖼️ 生成分享海报</button>
+        <button class="btn small" id="open-share">生成分享海报</button>
       </div>
-    </div>
-  `;
+    </div>`;
 
   renderHeatmap();
   drawTrendChart();
@@ -5060,6 +5719,8 @@ function renderStats() {
       api.reviewSetItems({ weekKey: isoWeekKey(new Date()), items });
     };
   });
+  bindIdentityPanel();
+  bindCognitionPanel();
 }
 
 /* 分享面板：把今日数据交给 PQShare，由面板里的勾选项决定画出哪些字段 */
@@ -5197,22 +5858,19 @@ function renderGoals() {
 
     <div class="row-btns" style="margin-bottom:14px">
       <button class="btn" id="goal-add">＋ 设定新目标</button>
-    </div>
-
-    ${
+    </div>${
       goals.length
         ? goals.map((g) => renderGoalCard(g)).join('')
-        : '<div class="empty"><div class="big">🎯</div><p>还没有目标。设定一个，如「3 个月减重 5 公斤」「一年读完 24 本书」。</p></div>'
+        : '<div class="empty"><div class="big"></div><p>还没有目标。设定一个，如「3 个月减重 5 公斤」「一年读完 24 本书」。</p></div>'
     }
 
-    <div class="section-head"><div class="section-title">📁 契约项目 · 子任务进「今日」金边打卡，未完成按天扣钱</div></div>
+    <div class="section-head"><div class="section-title">契约项目 · 子任务进「今日」金边打卡，未完成按天扣钱</div></div>
     <div class="row-btns" style="margin-bottom:12px">
       <button class="btn" id="cp-add">＋ 新建契约项目</button>
-    </div>
-    ${
+    </div>${
       cProjects.length
         ? cProjects.map((c) => renderContractProjectCard(c)).join('')
-        : '<div class="empty"><div class="big">🤝</div><p>还没有契约项目。建一个，给项目定时长和每日罚金，再往里加子任务——子任务会出现在「今日」里（金边），到期前项目和任务都删不掉。</p></div>'
+        : '<div class="empty"><div class="big"></div><p>还没有契约项目。建一个，给项目定时长和每日契约金，再往里加子任务——子任务会出现在「今日」里（金边），到期前项目和任务都删不掉。</p></div>'
     }
   `;
 
@@ -5234,21 +5892,20 @@ function heatGridHtml(heat) {
       }
       const owe = d.owe ? ` style="box-shadow:inset 0 0 0 2px var(--danger,#e5484d)"` : '';
       const tip = d.due
-        ? `${d.key}${d.isToday && !d.future ? '（今日实时）' : ''}：完成 ${d.done}/${d.due}（${d.pct}%）${d.owe ? ` · 应扣 ¥${d.owe}` : ' · 不扣钱'}`
-        : `${d.key}：无契约任务，不扣钱`;
+        ? `${d.key}${d.isToday && !d.future ? '（今日实时）' : ''}：完成 ${d.done}/${d.due}（${d.pct}%）${d.owe ? ` · 契约金 ¥${d.owe}` : ' · 不计契约金'}`
+        : `${d.key}：无契约任务，不计契约金`;
       return `<div class="heat-cell" title="${tip}"${owe}><span style="background:${bg}"></span></div>`;
     })
     .join('');
   return `
     <div class="cp-heat">
       <div class="cp-heat-top">
-        <div class="st">🔥 本项目近 35 天</div>
-        <div class="cp-owe-total">累计应扣 <b style="color:var(--amber)">¥${heat.totalOwe}</b></div>
+        <div class="st">本项目近 35 天</div>
+        <div class="cp-owe-total">累计契约金 <b class="owe-amt">¥${heat.totalOwe}</b></div>
       </div>
       <div class="heat-grid">${cells}</div>
       <div class="sd" style="margin-top:8px">格子越黄完成度越高；带红边表示当天有应扣（今日那格是实时预估，补做完就归零）。悬停看明细。</div>
-    </div>
-  `;
+    </div>`;
 }
 
 function renderContractProjectCard(c) {
@@ -5260,51 +5917,46 @@ function renderContractProjectCard(c) {
     ? `<div class="rp-list">${unpaid
         .map(
           ([k, s]) => `
-        <div class="rp-item"><span>💰 ${k} 完成度 ${s.pct}% · 应扣 <b style="color:var(--amber)">¥${s.owe}</b></span>
+        <div class="rp-item"><span>${k} 完成度 ${s.pct}% · 应扣 <b class="owe-amt">¥${s.owe}</b></span>
         <button class="btn small" data-cppaid="${c.id}|${k}">这笔已交</button></div>`
         )
         .join('')}</div>`
     : c.oweTotal
-      ? `<div class="sd" style="margin-top:8px">✅ 应扣款都已标记已交，累计 ¥${c.oweTotal}</div>`
+      ? `<div class="sd" style="margin-top:8px">应扣款都已标记已交，累计 ¥${c.oweTotal}</div>`
       : '';
   return `
     <div class="panel contract-card cp-card">
       <div class="goal-top">
         <div class="goal-info">
-          <div class="goal-title">📁 ${esc(c.title)} ${c.expired ? '<span class="cp-tag">已到期</span>' : `<span class="cp-tag live">第 ${c.dayIndex}/${c.days} 天</span>`}</div>
-          <div class="sd">${c.start} ~ ${c.endDate} · 每日罚金上限 ¥${c.stake} · 今日 ${c.todayDone}/${c.todayCount}${c.noTaskToday ? '（今日无任务，不扣钱）' : (c.todayOwe ? ` · 今日应扣 ¥${c.todayOwe}` : ' · 今日已全做完，不扣钱')} · 累计应扣 ¥${c.oweTotal}${c.oweUnpaid ? `（未交 ¥${c.oweUnpaid}）` : ''}</div>
+          <div class="goal-title">${esc(c.title)} ${c.expired ? '<span class="cp-tag">已到期</span>' : `<span class="cp-tag live">第 ${c.dayIndex}/${c.days} 天</span>`}</div>
+          <div class="sd">${c.start} ~ ${c.endDate} · 每日契约金上限 ¥${c.stake} · 今日 ${c.todayDone}/${c.todayCount}${c.noTaskToday ? '（今日无任务，不计契约金）' : (c.todayOwe ? ` · 今日契约金 ¥${c.todayOwe}` : ' · 今日已全做完，不计契约金')} · 累计契约金 ¥${c.oweTotal}${c.oweUnpaid ? `（未交 ¥${c.oweUnpaid}）` : ''}</div>
           <div class="bar" style="height:8px;margin-top:8px"><div class="bar-fill" style="width:${c.progressPct}%"></div></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
-          <button class="btn small" data-cpadd="${c.id}">＋ 添加契约任务</button>
-          ${
+          <button class="btn small" data-cpadd="${c.id}">＋ 添加契约任务</button>${
             c.expired
               ? `<button class="icon-btn del" data-cpdel="${c.id}" title="删除项目（含其全部子任务）">✕</button>`
-              : '<span class="cp-tag" title="契约未到期，项目和任务都不能删除">🔒 到期前不可删除</span>'
+              : '<span class="cp-tag" title="契约未到期，项目和任务都不能删除">到期前不可删除</span>'
           }
         </div>
-      </div>
-      ${unpaidHtml}
+      </div>${unpaidHtml}
       ${heatGridHtml(c.heat)}
-      <div class="ms-list">
-        ${
+      <div class="ms-list">${
           tasks.length
             ? tasks
                 .map(
                   (p) => `
           <div class="mit-item ${p.enabled ? '' : 'off'}">
-            <span class="mit-ico">${esc(p.icon)}</span>
+            <span class="mit-ico">${planIconSvg(p.icon)}</span>
             <span class="mit-text">${esc(p.title)} <span class="sd">· ${p.when === 'boot' ? '开机时' : p.time} · ${p.points} 分 · ${(p.days || []).map((d) => DAYS[d]).join('')}</span></span>
-            <span class="cp-tag" title="契约任务创建后不可修改">🔒 不可改</span>
-            ${c.expired ? `<button class="icon-btn del" data-cptdel="${p.id}" title="删除任务">✕</button>` : ''}
+            <span class="cp-tag" title="契约任务创建后不可修改">不可改</span>${c.expired ? `<button class="icon-btn del" data-cptdel="${p.id}" title="删除任务">✕</button>` : ''}
           </div>`
                 )
                 .join('')
             : '<div class="mit-empty">还没有子任务，点「＋ 添加契约任务」创建第一个</div>'
         }
       </div>
-    </div>
-  `;
+    </div>`;
 }
 
 function bindContractProjectActions() {
@@ -5326,7 +5978,7 @@ function bindContractProjectActions() {
     btn.onclick = async () => {
       const [id, date] = btn.dataset.cppaid.split('|');
       await api.contractProjectPay({ id, date });
-      toast('💰 已标记为已交', '请确认转账已完成');
+      toast('已标记为已交', '请确认转账已完成');
     };
   });
   $$('[data-cptdel]').forEach((el) => {
@@ -5344,21 +5996,20 @@ function openContractProjectForm() {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="max-width:440px">
-      <h3>📁 新建契约项目</h3>
+      <h3>新建契约项目</h3>
       <div class="form-col">
         <input class="input" id="cp-title" maxlength="40" placeholder="项目名称，如：考研复习冲刺"/>
         <div class="form-row">
           <input class="input" id="cp-stake" type="number" min="1" max="9999" value="10" title="每天未全部完成时的应扣金额" style="flex:0 0 110px"/>
-          <select class="select" id="cp-days">
-            ${[7, 14, 21, 30, 60, 100, 180, 365].map((d) => `<option value="${d}" ${d === 30 ? 'selected' : ''}>时长 ${d} 天</option>`).join('')}
+          <select class="select" id="cp-days">${[7, 14, 21, 30, 60, 100, 180, 365].map((d) => `<option value="${d}" ${d === 30 ? 'selected' : ''}>时长 ${d} 天</option>`).join('')}
           </select>
         </div>
         <input class="input" id="cp-witness" maxlength="20" placeholder="见证人（可选）：写下他的名字，或留空"/>
         <div class="cp-hint">项目从今天开始，持续所选天数。子任务会出现在「今日」（金边），
         每天没全部完成就按完成度扣钱（最高 ¥<span id="cp-stake-v">10</span>/天），第二天在「今日」顶部显示昨日应扣。
-        <b>项目与子任务到期前都不可删除</b>；创建任务不扣积分。
-        <br/>📌 拆成每天能做完的一小步，比只写一个远大目标更容易坚持——这也是这里要求你先建子任务、再建项目的原因。
-        <br/>👤 见证人只存在你自己的设备上，不会联网、不会通知对方；你可以把生成的那段话自己发给他。</div>
+        <b>项目与子任务到期前都不可删除</b>；创建任务不扣里程。
+        <br/>拆成每天能做完的一小步，比只写一个远大目标更容易坚持——这也是这里要求你先建子任务、再建项目的原因。
+        <br/>见证人只存在你自己的设备上，不会联网、不会通知对方；你可以把生成的那段话自己发给他。</div>
       </div>
       <div class="modal-btns">
         <button class="btn ghost" id="cp-cancel">取消</button>
@@ -5381,7 +6032,7 @@ function openContractProjectForm() {
       await api.witnessSet({ projectId: r.project.id, name: witnessName });
     }
     mask.remove();
-    toast('📁 契约项目已创建', '去项目卡片里添加子任务吧');
+    toast('契约项目已创建', '去项目卡片里添加子任务吧');
   };
   setTimeout(() => $('#cp-title', mask).focus(), 50);
 }
@@ -5401,14 +6052,13 @@ function renderGoalCard(g) {
           <div class="ring-center"><div class="ring-num">${g.percent}%</div><div class="ring-cap">${g.done}/${g.total}</div></div>
         </div>
         <div class="goal-info">
-          <div class="goal-title">${esc(g.icon)} ${esc(g.title)}</div>
+          <div class="goal-title">${planIconSvg(g.icon)} ${esc(g.title)}</div>
           <div class="sd">${g.deadline ? `截止：${esc(g.deadline)} · ` : ''}已完成 ${g.done} / ${g.total} 个里程碑</div>
           <div class="bar" style="height:8px;margin-top:8px"><div class="bar-fill" style="width:${g.percent}%"></div></div>
         </div>
         <button class="icon-btn del" data-goaldel="${g.id}" title="删除目标">✕</button>
       </div>
-      <div class="ms-list">
-        ${(g.milestones || [])
+      <div class="ms-list">${(g.milestones || [])
           .map(
             (m) => `
           <div class="mit-item ${m.done ? 'done' : ''}">
@@ -5423,8 +6073,7 @@ function renderGoalCard(g) {
         <input class="input" data-msinput="${g.id}" maxlength="40" placeholder="添加每月/每周子目标，如：第一个月读 2 本"/>
         <button class="btn" data-msadd="${g.id}">＋ 添加</button>
       </div>
-    </div>
-  `;
+    </div>`;
 }
 
 function bindGoalActions() {
@@ -5460,11 +6109,11 @@ function openGoalForm() {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="max-width:440px">
-      <h3>🎯 设定新目标</h3>
+      <h3>设定新目标</h3>
       <div class="form-col">
         <input class="input" id="g-title" maxlength="40" placeholder="目标，如：一年读完 24 本书"/>
         <div class="form-row">
-          <select class="select" id="g-icon">${['🎯', '💪', '📚', '🏃', '💰', '🧘'].map((i) => `<option>${i}</option>`).join('')}</select>
+          <select class="select" id="g-icon">${ICONS.map((k) => `<option value="${k}">${k}</option>`).join('')}</select>
           <input class="input" id="g-deadline" type="date" title="截止日期（可选）"/>
         </div>
         <textarea class="input" id="g-ms" rows="4" placeholder="里程碑，每行一个，如：&#10;第 1 个月读完 2 本&#10;第 2 个月读完 2 本&#10;第 3 个月读完 2 本"></textarea>
@@ -5500,8 +6149,7 @@ function updatePanelHTML() {
   return `
     <div class="panel" style="margin-top:14px">
       <h3>版本更新</h3>
-      <div class="sd" style="line-height:1.7">
-        下载源已内置（GitHub / R2 / pixeldrain / MediaFire / GoFile 五源自动切换），
+      <div class="sd" style="line-height:1.7">下载源已内置（GitHub / R2 / pixeldrain / MediaFire / GoFile 五源自动切换），
         <b>这里不用填写</b>。要换成自己的源，见安装目录「使用说明.txt」的「安装源」一节。
       </div>
       <div class="form-foot" style="justify-content:flex-start;gap:8px;margin-top:10px">
@@ -5515,8 +6163,7 @@ function updatePanelHTML() {
         <button class="btn ghost" id="pq-up-comp" style="margin-top:8px">下载所选组件</button>
         <span id="pq-up-comp-msg" class="sd" style="margin-left:8px">不勾选就一个字节都不下。</span>
       </div>
-      <div class="form-hint" style="margin-top:10px">
-        新版本下到独立目录，<b>不覆盖正在运行的 exe</b>；计划数据在 %APPDATA%\\PlanQuest\\，换版本自动沿用，无需迁移。
+      <div class="form-hint" style="margin-top:10px">新版本下到独立目录，<b>不覆盖正在运行的 exe</b>；计划数据在 %APPDATA%\\PlanQuest\\，换版本自动沿用，无需迁移。
         想重装或换版本，用「PlanQuest-安装助手.exe」；它不提权、只解压；开机自启请在上面的开关里开启（会写 HKCU 注册表）。
       </div>
     </div>`;
@@ -5550,7 +6197,7 @@ function bindUpdatePanel() {
       watchStage();
       try {
         const d = await api.updateInstall();
-        toast(d && d.ok ? '✅ 更新完成' : '更新没成功', (d && d.message) || '未知结果', !(d && d.ok));
+        toast(d && d.ok ? '更新完成' : '更新没成功', (d && d.message) || '未知结果', !(d && d.ok));
         const s = stage(); if (s) s.textContent = (d && d.message) || '更新结束';
       } catch (e) {
         const s = stage(); if (s) s.textContent = '更新出错：' + ((e && e.message) || e);
@@ -5566,7 +6213,7 @@ function bindUpdatePanel() {
       watchStage();
       const d = await api.updateDownload();
       get.disabled = false; get.textContent = '只下载';
-      toast(d && d.ok ? '✅ 下载完成' : '下载没成功', (d && d.message) || '未知结果', !(d && d.ok));
+      toast(d && d.ok ? '下载完成' : '下载没成功', (d && d.message) || '未知结果', !(d && d.ok));
       const s = stage(); if (s && d && !d.ok) s.textContent = d.message || '下载失败';
     };
   };
@@ -5594,13 +6241,10 @@ function renderSettings() {
     <div class="view-head">
       <div class="view-title">设置</div>
       <div class="view-sub">开机自启 · 提醒 · 外观</div>
-    </div>
-
-    ${msgCenterPanelHtml()}
+    </div>${msgCenterPanelHtml()}
 
     <div class="panel">
-      <h3>启动与提醒</h3>
-      ${
+      <h3>启动与提醒</h3>${
         IS_DESKTOP || IS_NATIVE
           ? `
       <div class="set-row">
@@ -5640,8 +6284,7 @@ function renderSettings() {
           <div class="st">稍后提醒间隔</div>
           <div class="sd">弹窗点「稍后」后，隔多久再次提醒。</div>
         </div>
-        <select class="select" data-setval="snoozeMinutes">
-          ${[5, 10, 15, 30].map((m) => `<option value="${m}" ${s.snoozeMinutes === m ? 'selected' : ''}>${m} 分钟</option>`).join('')}
+        <select class="select" data-setval="snoozeMinutes">${[5, 10, 15, 30].map((m) => `<option value="${m}" ${s.snoozeMinutes === m ? 'selected' : ''}>${m} 分钟</option>`).join('')}
         </select>
       </div>
       <div class="set-row">
@@ -5665,9 +6308,7 @@ function renderSettings() {
         </div>
         <button class="btn small" id="replay-guide">重新播放</button>
       </div>
-    </div>
-
-    ${
+    </div>${
       IS_DESKTOP
         ? `
     <div class="panel">
@@ -5738,9 +6379,8 @@ function renderSettings() {
       </div>
       <div class="set-row" style="align-items:flex-start">
         <div class="set-info">
-          <div class="st">⚠️ P2P 联机风险与免责声明</div>
-          <div class="sd">
-            ① <b>打洞风险：</b>直连模式靠 NAT 打洞在路由器/防火墙上开出一条通往你电脑的直连通道，<b>外部设备有可能借此向你的电脑发送恶意数据包</b>；软件已做两层防护（WebRTC 强制 DTLS 加密 + 消息白名单，非本协议的数据包一律丢弃），但无法替代杀毒软件和系统防火墙。
+          <div class="st">P2P 联机风险与免责声明</div>
+          <div class="sd">① <b>打洞风险：</b>直连模式靠 NAT 打洞在路由器/防火墙上开出一条通往你电脑的直连通道，<b>外部设备有可能借此向你的电脑发送恶意数据包</b>；软件已做两层防护（WebRTC 强制 DTLS 加密 + 消息白名单，非本协议的数据包一律丢弃），但无法替代杀毒软件和系统防火墙。
             ② 直连模式下双方 IP 互相可见；纯中继模式下对端 IP 藏在 TURN 之后，但中继服务器可以看到。
             ③ 只和你<b>信任的人</b>配对：拿到邀请码/连接码的人就能与你建立连接，<b>不要把连接码发到群里或公开场合</b>；怀疑连接码泄露就立刻重新配对。
             ④ 加密边界：军团为 AES-GCM 端到端加密；房间为 WebRTC 自带 DTLS 加密。<b>对方设备上的数据本软件无法保护</b>，联机时不要泄露敏感信息。
@@ -5748,8 +6388,7 @@ function renderSettings() {
             ⑥ 免责：使用异地联机 / 军团功能产生的任何数据泄露、损失或与他人纠纷，由使用者自行承担；未成年人请在监护人指导下使用。
           </div>
         </div>
-      </div>
-      ${
+      </div>${
         s.netMode === 'relay'
           ? `<div class="set-row" style="align-items:flex-start">
         <div class="set-info">
@@ -5779,9 +6418,7 @@ function renderSettings() {
           <option value="light" ${s.theme === 'light' ? 'selected' : ''}>浅色</option>
         </select>
       </div>
-    </div>
-
-    ${renderShopPanel()}
+    </div>${renderShopPanel()}
 
     <div class="panel">
       <h3>数据</h3>
@@ -5814,27 +6451,24 @@ function renderSettings() {
         </div>
         <button class="btn small" id="open-share-set">分享</button>
       </div>
-    </div>
-
-    ${updatePanelHTML()}
+    </div>${updatePanelHTML()}
     ${renderCloudPanel()}
     ${lkPanelHTML()}
     <div class="panel">
       <div class="set-row">
-        <div class="set-info"><div class="st">🏰 堡垒模式</div>
+        <div class="set-info"><div class="st">堡垒模式</div>
         <div class="sd">开关已移到「守护」页，和强制模式放在一起——锁自己这事儿，别在设置里藏着。</div></div>
         <button class="btn small ghost" id="goto-guard-fortress">去守护</button>
       </div>
       <div class="set-row" style="border-top:1px solid var(--line)">
-        <div class="set-info"><div class="st">🔑 忘记守护密码</div>
+        <div class="set-info"><div class="st">忘记守护密码</div>
         <div class="sd">全局守护密码（强制模式 + 堡垒模式共用）。三层救援：密码提示 → 一次性恢复码 → 邮箱验证熔断（7 天）。密码只在本机存哈希，无法直接找回——但不会把你永久锁在外面。</div></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
           <button class="btn small ghost" id="guard-forgot">忘记密码</button>
           <button class="btn small ghost" id="guard-mail">邮件通道</button>
         </div>
       </div>
-    </div>
-    ${typeof PQRulesUI !== 'undefined' ? PQRulesUI.html() : ''}
+    </div>${typeof PQRulesUI !== 'undefined' ? PQRulesUI.html() : ''}
   `;
 
   const gotoFortress = $('#goto-guard-fortress');
@@ -6040,7 +6674,7 @@ function renderSettings() {
       const r = await api.focusToggle(want);
       if (r.ok) {
         toast(
-          want ? '🔒 专注模式已开启' : '桌面图标已恢复',
+          want ? '专注模式已开启' : '桌面图标已恢复',
           want
             ? r.restarted
               ? '已隐藏桌面图标（切换时任务栏闪一下属正常）'
@@ -6066,7 +6700,7 @@ function renderSettings() {
       state = await api.getState();
       renderSettings();
       toast(
-        want ? '👁 护眼模式已开启' : '护眼模式已关闭',
+        want ? '护眼模式已开启' : '护眼模式已关闭',
         want ? `${ecPlan} 分钟后第一次提醒 · 每轮：眼保健操 + 息屏 ${ecRest} 分钟` : ''
       );
     };
@@ -6120,8 +6754,7 @@ function planFileBarHTML() {
   return (
     '<div class="tb-file" id="plan-file-bar">' +
     PLAN_FILE_BTNS.map(
-      (b) =>
-        `<button class="tb-file-btn" data-pf="${b.act}" title="${esc(b.title)}"><i>${b.ico}</i><span>${b.label}</span></button>`
+      (b) =>`<button class="tb-file-btn" data-pf="${b.act}" title="${esc(b.title)}"><i>${b.ico}</i><span>${b.label}</span></button>`
     ).join('') +
     '</div>'
   );
@@ -6205,13 +6838,13 @@ async function planFileExport() {
 
 /* ================= .pqplan 覆盖：阿刺审讯 / 编辑不应用 / 扣刺播报 / 翻旧账 =================
  * 口径：新增计划按新建扣分、覆盖掉的按删除扣分；只打开编辑不扣分不应用；
- *      覆盖必须过审讯，点确认才扣刺 + 记逃兵标签，点取消啥事没有。 */
+ * 覆盖必须过审讯，点确认才扣刺 + 记逃兵标签，点取消啥事没有。 */
 
 function PO() { return window.PQPlanOverwrite || null; }
 
 function overwriteSay(text, mood, toastText, cover) {
   try {
-    /* 顶罪演出：系统先报「检测到违规操作，扣除 N 积分」，
+    /* 顶罪演出：系统先报「检测到违规操作，扣除 N 里程」，
      * 隔半秒阿刺自己跳出来插话 —— 扛不扛由他定，界面不摆概率、不给开关。 */
     if (cover && cover.systemNotice) {
       if (window.PQBuddy && typeof PQBuddy.push === 'function') PQBuddy.push('sys', cover.systemNotice);
@@ -6257,12 +6890,12 @@ function overwritePreview(picked, mode, scope) {
   return { diff, ctx, cost, plan: effPlan, inq: m.interrogation(diff, effPlan, cost, ctx) };
 }
 
-/* 覆盖后强制「阿刺审讯」：确认扣积分 + 记逃兵标签，取消啥事没有 */
+/* 覆盖后强制「阿刺审讯」：确认扣里程 + 记逃兵标签，取消啥事没有 */
 function interrogateDialog(inq, plan) {
   return new Promise((resolve) => {
     const mask = document.createElement('div');
     mask.className = 'modal-mask pq-inq-mask';
-    const emoji = (state && state.profile && state.profile.avatar) || '🌵';
+    const emoji = (state && state.profile && state.profile.avatar) || '';
     mask.innerHTML = `
       <div class="modal pq-inq" style="width:470px">
         <div class="pq-inq-head">
@@ -6638,7 +7271,7 @@ async function lanVoiceStart() {
   if (window.VoiceASR) {
     VoiceASR.attach(lanVoice.stream, judgeVoiceText).catch(() => {});
   }
-  toast('🎤 已开麦', '房间里的成员现在能听到你说话');
+  toast('已开麦', '房间里的成员现在能听到你说话');
   if (currentView === 'study') renderStudy();
 }
 
@@ -6653,7 +7286,7 @@ function lanVoiceStop(silent) {
     lanVoice.stream = null;
   }
   if (was && !silent) {
-    toast('🔇 已闭麦', '其他人听不到你了');
+    toast('已闭麦', '其他人听不到你了');
     if (currentView === 'study') renderStudy();
   }
 }
@@ -6669,8 +7302,7 @@ function lkPanelHTML() {
   return `
     <div class="panel">
       <h3>连麦语音 <span class="tag">开房间用</span></h3>
-      <div class="sd" style="margin:4px 0 10px">
-        你开房间时，成员能跟你和其他人实时语音。到
+      <div class="sd" style="margin:4px 0 10px">你开房间时，成员能跟你和其他人实时语音。到
         <b>cloud.livekit.io</b> 免费注册一个项目，在 Settings → Keys 里建一个 Key，
         把下面三项填进来（密钥只存在这台电脑上，成员拿到的是限房间限时的门票）。
         不配置也不影响房间，只是没有语音。
@@ -6685,8 +7317,7 @@ function lkPanelHTML() {
         <button class="btn small" id="lk-save">保存</button>
         <button class="btn small ghost" id="lk-clear">清除</button>
       </div>
-    </div>
-  `;
+    </div>`;
 }
 
 async function bindLkPanel() {
@@ -6731,17 +7362,17 @@ async function bindLkPanel() {
   };
 }
 
-/* ================= 积分商城 ================= */
+/* ================= 里程商城 ================= */
 
-const SHOP_ICONS = ['🎮', '📺', '🍫', '☕', '🎁', '🏀', '🎵', '😴'];
+const SHOP_ICONS = ['◻', '◈', '◇', '◉', '✦', '△', '♪', '☾'];
 
-/* 阿刺强化态补给（与 src/aci-core.js SUPPLIES 的 id/points 口径一致）——在积分商城兑换 */
+/* 阿刺强化态补给（与 src/aci-core.js SUPPLIES 的 id/points 口径一致）——在里程商城兑换 */
 const ACI_SUPPLY_CATALOG = [
-  { id: 'deepAnalysis', name: '深度分析', icon: '🔍', points: 30, desc: '历史挖掘、趋势报告' },
-  { id: 'replyForMe',   name: '代回消息', icon: '💬', points: 50, desc: '好友区/军团代拟回复' },
-  { id: 'pkTactics',    name: 'PK 战术建议', icon: '⚔️', points: 30, desc: '针对对手的策略' },
-  { id: 'defyGuard',    name: '抗命担保', icon: '🛡️', points: 80, desc: '替你扛一次后果' },
-  { id: 'forceReview',  name: '强制复盘', icon: '📋', points: 20, desc: '低完成率时弹窗复盘' },
+  { id: 'deepAnalysis', name: '深度分析', icon: '', points: 30, desc: '历史挖掘、趋势报告' },
+  { id: 'replyForMe', name: '代回消息', icon: '', points: 50, desc: '好友区/军团代拟回复' },
+  { id: 'pkTactics', name: 'PK 战术建议', icon: '', points: 30, desc: '针对对手的策略' },
+  { id: 'defyGuard', name: '抗命担保', icon: '', points: 80, desc: '替你扛一次后果' },
+  { id: 'forceReview', name: '强制复盘', icon: '', points: 20, desc: '低完成率时弹窗复盘' },
 ];
 
 function ticketLeft() {
@@ -6760,10 +7391,9 @@ function renderShopPanel() {
         <div class="si-icon">${it.icon}</div>
         <div class="si-info">
           <div class="st">${esc(it.name)}${it.type === 'ticket' ? `<span class="tag">灰名单放行 ${it.minutes} 分钟</span>` : ''}</div>
-          <div class="sd">消耗 <b>${it.cost}</b> 积分</div>
+          <div class="sd">消耗 <b>${it.cost}</b> 里程</div>
         </div>
-        <button class="btn small ${points < it.cost ? 'ghost' : ''}" data-redeem="${it.id}" ${points < it.cost ? 'disabled' : ''}>兑换</button>
-        ${it.custom ? `<button class="icon-btn" data-shopdel="${it.id}" title="删除">✕</button>` : ''}
+        <button class="btn small ${points < it.cost ? 'ghost' : ''}" data-redeem="${it.id}" ${points < it.cost ? 'disabled' : ''}>兑换</button>${it.custom ? `<button class="icon-btn" data-shopdel="${it.id}" title="删除">✕</button>` : ''}
       </div>`
     )
     .join('');
@@ -6786,15 +7416,14 @@ function renderShopPanel() {
     pen.key === 'ok'
       ? ''
       : `<div class="pen-banner ${pen.key}">
-          <div class="pen-t">${pen.label}：积分 ${state.profile.points} · 兑换规则</div>
+          <div class="pen-t">${pen.label}：里程 ${state.profile.points} · 兑换规则</div>
           <div class="pen-b">${
             pen.key === 'light'
               ? `还能换 ¥${pen.cheapMax} 以内的低价奖励，但价格是平时的 ${pen.mult} 倍。`
               : pen.key === 'mid'
                 ? '只能先领「救赎券」：完成 5 个微目标后解锁一次兑换。'
-                : '兑换全部锁定。先打卡把积分拉回 -30 以上，一档一档回来。'
-          }</div>
-          ${pen.key === 'mid'
+                : '兑换全部锁定。先打卡把里程拉回 -30 以上，一档一档回来。'
+          }</div>${pen.key === 'mid'
             ? rescue && !rescue.usedAt
               ? `<div class="pen-x">救赎挑战进度 ${rescue.done}/${rescue.need}${rescue.unlocked ? ' · 已解锁，可用一次' : ''}</div>`
               : '<button class="btn small" id="rescue-start">领取救赎券挑战</button>'
@@ -6808,25 +7437,20 @@ function renderShopPanel() {
   const cnt = (o, k1, k2) => `${(o && o[k1]) || 0} / ${(o && o[k2]) || 0}`;
   const creditHtml = `
     <div class="panel credit-panel">
-      <h3>🛡 信誉分（与借分共用一套分 · 0~160）</h3>
+      <h3>信誉分（与借分共用一套分 · 0~160）</h3>
       <div class="credit-grid">
         <div><b>${sc}</b><span>信誉分 · ${tierName}</span></div>
         <div><b>${credit.limit ?? 80}</b><span>可借额度</span></div>
         <div><b>${Math.round((credit.rate ?? 0.2) * 100)}%</b><span>还款期效率折扣</span></div>
-      </div>
-      ${
+      </div>${
         window.PQCreditPriv
-          ? `<div class="sd" style="margin:2px 0 8px">
-              等级 <b>${PQCreditPriv.levelOf(sc).key || '—'} ${esc(PQCreditPriv.levelOf(sc).name)}</b>
-              · 可借额度按等级给（受限 30 / 基础 50 / 社交 80 / 荣耀 120）
+          ? `<div class="sd" style="margin:2px 0 8px">等级 <b>${PQCreditPriv.levelOf(sc).key || '—'} ${esc(PQCreditPriv.levelOf(sc).name)}</b>· 可借额度按等级给（受限 30 / 基础 50 / 社交 80 / 荣耀 120）
               · 三档特权清单在「成就」页
              </div>`
           : ''
       }
-      <div class="sd" style="margin:2px 0 10px">
-        三支柱（近 30 天）：<b>诚实度 ${pil.honest > 0 ? '+' : ''}${pil.honest}</b> ·
-        <b>联盟贡献 ${pil.ally > 0 ? '+' : ''}${pil.ally}</b> · <b>成长 ${pil.growth > 0 ? '+' : ''}${pil.growth}</b>
-        ${credit.jailed ? ' · ⛓ <b>失信期</b>' : ''}
+      <div class="sd" style="margin:2px 0 10px">三支柱（近 30 天）：<b>诚实度 ${pil.honest > 0 ? '+' : ''}${pil.honest}</b> ·
+        <b>联盟贡献 ${pil.ally > 0 ? '+' : ''}${pil.ally}</b> · <b>成长 ${pil.growth > 0 ? '+' : ''}${pil.growth}</b>${credit.jailed ? ' · <b>失信期</b>' : ''}
       </div>
       <div class="rep-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px">
         <div class="rep-card" style="padding:8px 10px;border:1px solid var(--line);border-radius:10px">
@@ -6853,11 +7477,9 @@ function renderShopPanel() {
           <div style="font-size:11px;color:var(--text-3)">成长加分</div>
           <div><b>${(rep.growth && rep.growth.ok) || 0}</b> <span class="chat-tip">次全勤/纪录</span></div>
         </div>
-      </div>
-      ${
+      </div>${
         led.length
-          ? `<div class="sd" style="line-height:1.9;max-height:110px;overflow:auto;border-top:1px dashed var(--line);padding-top:8px">
-              最近账本：${led
+          ? `<div class="sd" style="line-height:1.9;max-height:110px;overflow:auto;border-top:1px dashed var(--line);padding-top:8px">最近账本：${led
                 .slice(0, 8)
                 .map((e) => `${new Date(e.at).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })} <b style="color:${e.delta > 0 ? '#2a8f53' : '#d43b40'}">${e.delta > 0 ? '+' : ''}${e.delta}</b> ${esc(String(e.note || '').slice(0, 18))}`)
                 .join('<br/>')}
@@ -6869,10 +7491,10 @@ function renderShopPanel() {
           ? `<div class="credit-loan">
               <div>已借 <b>${credit.loan.amount}</b> 分 · ${credit.loan.due} 前还清（还剩 ${credit.dueIn} 天）</div>
               <div>进度：赚回 ${Math.min(credit.loan.earned, credit.loan.amount)}/${credit.loan.amount} 分 · 偿债任务 ${credit.loan.taskDone}/${credit.loan.taskNeed} 天全勤</div>
-              <div class="credit-warn">还款期内每笔打卡积分按 ${Math.round((credit.rate ?? 0.2) * 100)}% 折扣计入效率损失。</div>
+              <div class="credit-warn">还款期内每笔打卡里程按 ${Math.round((credit.rate ?? 0.2) * 100)}% 折扣计入效率损失。</div>
             </div>`
           : credit.cushion === false
-            ? `<div class="credit-warn" style="margin-top:8px">🔒 借分只在强制模式下开放 —— 先去「守护」页打开强制模式。没开就说明这一局你还不需要缓冲垫，分自己挣。</div>`
+            ? `<div class="credit-warn" style="margin-top:8px">借分只在强制模式下开放 —— 先去「守护」页打开强制模式。没开就说明这一局你还不需要缓冲垫，分自己挣。</div>`
             : `<div class="credit-act">
               <button class="btn small" id="credit-borrow">借 ${credit.limit ?? 80} 分</button>
               <span class="sd">代价：7 天内效率 -${Math.round((credit.rate ?? 0.2) * 100)}%，并完成 3 天全勤。按时还清信用 +10、额度翻倍。</span>
@@ -6880,33 +7502,32 @@ function renderShopPanel() {
       }
       ${
         Date.now() < (credit.blockUntil || 0)
-          ? `<div class="credit-warn" style="margin-top:8px">⚠️ 失信期至 ${new Date(credit.blockUntil).toLocaleDateString('zh-CN')}，这段时间不能借分</div>`
+          ? `<div class="credit-warn" style="margin-top:8px">失信期至 ${new Date(credit.blockUntil).toLocaleDateString('zh-CN')}，这段时间不能借分</div>`
           : ''
       }
     </div>`;
 
   return `
     <div class="panel shop-panel">
-      <h3>积分商城</h3>
-      ${penHtml}
+      <h3>里程商城</h3>${penHtml}
       ${
         left > 0
-          ? `<div class="shop-ticket">🎟️ 娱乐券生效中：灰名单应用已放行 <b>${left}</b> 分钟（黑名单仍强制关闭）</div>`
+          ? `<div class="shop-ticket">娱乐券生效中：灰名单应用已放行 <b>${left}</b> 分钟（黑名单仍强制关闭）</div>`
           : ''
       }
       <div class="shop-balance">
         <div class="v">${points}</div>
-        <div class="t">可用积分</div>
+        <div class="t">可用里程</div>
       </div>
       <div class="shop-items">${items || '<div class="sd">暂无商品</div>'}</div>
       <div class="aci-supply-shop" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
-        <div class="st" style="margin-bottom:6px">🌵 阿刺强化态补给 <span class="sd">（兑换后阿刺记下这项能力；它状态好时也会自己启动，消耗它的能量，每周最多 3 次）</span></div>
+        <div class="st" style="margin-bottom:6px">阿刺强化态补给 <span class="sd">（兑换后阿刺记下这项能力；它状态好时也会自己启动，消耗它的能量，每周最多 3 次）</span></div>
         <div class="shop-items">${ACI_SUPPLY_CATALOG.map((s) => `
           <div class="shop-item ${points < s.points ? 'locked' : ''}">
             <div class="si-icon">${s.icon}</div>
             <div class="si-info">
               <div class="st">${esc(s.name)} <span class="sd">${esc(s.desc)}</span></div>
-              <div class="sd">消耗 <b>${s.points}</b> 积分</div>
+              <div class="sd">消耗 <b>${s.points}</b> 里程</div>
             </div>
             <button class="btn small ${points < s.points ? 'ghost' : ''}" data-supply-redeem="${s.id}" ${points < s.points ? 'disabled' : ''}>兑换</button>
           </div>`).join('')}</div>
@@ -6914,20 +7535,17 @@ function renderShopPanel() {
       <div class="shop-add">
         <input class="input" id="shop-name" placeholder="奖励名称，如：奶茶一杯" maxlength="24" />
         <select class="select" id="shop-icon">${SHOP_ICONS.map((i) => `<option value="${i}">${i}</option>`).join('')}</select>
-        <input class="input num" id="shop-cost" type="number" min="10" max="5000" value="50" title="所需积分：普通奖励至少 10 分，娱乐券至少 50 分" />
+        <input class="input num" id="shop-cost" type="number" min="10" max="5000" value="50" title="所需里程：普通奖励至少 10 分，娱乐券至少 50 分" />
         <select class="select" id="shop-type">
           <option value="plain">普通奖励</option>
           <option value="ticket">娱乐券（放行灰名单）</option>
         </select>
-        <select class="select" id="shop-minutes" style="display:none">
-          ${[15, 30, 60, 120].map((m) => `<option value="${m}">${m} 分钟</option>`).join('')}
+        <select class="select" id="shop-minutes" style="display:none">${[15, 30, 60, 120].map((m) => `<option value="${m}">${m} 分钟</option>`).join('')}
         </select>
         <button class="btn small" id="shop-add">添加</button>
       </div>
-      <div class="sd" style="margin-top:6px">🔒 设置奖励需守护密码 · 普通奖励 ≥ 10 积分 · 娱乐券（放行灰名单）≥ 50 积分</div>
-      ${history ? `<div class="shop-history"><div class="sd" style="margin-bottom:6px">兑换记录</div>${history}</div>` : ''}
-    </div>
-    ${creditHtml}
+      <div class="sd" style="margin-top:6px">设置奖励需守护密码 · 普通奖励 ≥ 10 里程 · 娱乐券（放行灰名单）≥ 50 里程</div>${history ? `<div class="shop-history"><div class="sd" style="margin-bottom:6px">兑换记录</div>${history}</div>` : ''}
+    </div>${creditHtml}
   `;
 }
 
@@ -6993,16 +7611,16 @@ function bindShopPanel() {
   $$('[data-redeem]').forEach((el) => {
     el.onclick = async () => {
       const r = await api.shopRedeem(el.dataset.redeem);
-      if (r.ok) toast('兑换成功 🎉', r.message);
+      if (r.ok) toast('兑换成功 ', r.message);
       else toast(r.message || '兑换失败', '', true);
     };
   });
-  /* 阿刺强化态补给兑换：走 aciAction，扣积分由主进程统一处理 */
+  /* 阿刺强化态补给兑换：走 aciAction，扣里程由主进程统一处理 */
   $$('[data-supply-redeem]').forEach((el) => {
     el.onclick = async () => {
       if (!api || typeof api.aciAction !== 'function') return toast('此功能需桌面版', '', true);
       const r = await api.aciAction('redeemSupply', { supplyId: el.dataset.supplyRedeem });
-      if (r && r.ok) toast('补给已兑换 🌵', r.message);
+      if (r && r.ok) toast('补给已兑换 ', r.message);
       else toast((r && r.message) || '兑换失败', '', true);
       if (r && r.ok) api.getState().then((s) => ((state = s), render()));
     };
@@ -7047,8 +7665,7 @@ function lgWeekBars(agg) {
   if (!rows.length) return '';
   const label = ['一', '二', '三', '四', '五', '六', '日'];
   return `
-    <div class="lg-bars">
-      ${rows
+    <div class="lg-bars">${rows
         .map((r) => {
           const d = new Date(r.day + 'T00:00:00');
           const wd = (d.getDay() + 6) % 7;
@@ -7080,9 +7697,8 @@ function lgMeshHTML() {
                     : '<span class="lg-chip">未连通</span>';
           return `<div class="lg-peer">
             <span class="lg-peer-n">${esc(p.alias || p.uid.slice(0, 6))}</span>
-            <span class="lg-peer-r">${esc(p.tier)}</span>
-            ${link}
-            <span class="lg-peer-k">${p.encrypted ? '🔒 已加密' : '…协商中'}</span>
+            <span class="lg-peer-r">${esc(p.tier)}</span>${link}
+            <span class="lg-peer-k">${p.encrypted ? '已加密' : '…协商中'}</span>
           </div>`;
         })
         .join('')
@@ -7094,13 +7710,10 @@ function lgMeshHTML() {
       <div class="lg-state"><span class="lg-dot ${i.hostAlive ? 'on' : 'off'}"></span>
         <span>${esc(roleTxt)} · 信令节点：${hostTxt} · ${esc(i.topoText)}</span>
       </div>
-      <div class="sd" style="margin:6px 0 10px;opacity:.8">
-        房主只转发信令（谁在房里、谁跟谁连），聊天与摘要走成员之间的直连，不过房主。
+      <div class="sd" style="margin:6px 0 10px;opacity:.8">房主只转发信令（谁在房里、谁跟谁连），聊天与摘要走成员之间的直连，不过房主。
         每一对成员各自协商一把密钥，房主看不到；${mins} 分钟后自动轮换。
-      </div>
-      ${rows}
-      <div class="lg-hint">
-        打洞失败时先自动升级到 TURN 中继；仍然连不上，说明双方 NAT 太严，
+      </div>${rows}
+      <div class="lg-hint">打洞失败时先自动升级到 TURN 中继；仍然连不上，说明双方 NAT 太严，
         建议装 Tailscale / ZeroTier 组一张虚拟局域网，再连就会显示「组网」。
       </div>
     </div>`;
@@ -7166,11 +7779,11 @@ function pkMatchText(p) {
 function pkBannerText(b) {
   switch (b.kind) {
     case 'win':
-      return '🏆 胜利旗帜已升起（24 小时）—— 全团下周积分效率 +5%。';
+      return '胜利旗帜已升起（24 小时）—— 全团下周里程效率 +5%。';
     case 'lose':
-      return '⚔ 再接再厉（24 小时）—— 钢铁意志徽章已发放，下周积分效率 +3% 安慰奖。';
+      return '再接再厉（24 小时）—— 钢铁意志徽章已发放，下周里程效率 +3% 安慰奖。';
     case 'draw':
-      return '🤝 旗鼓相当 —— 差距不到每天 1%，双方各得一枚徽章，输赢都不痛不痒。';
+      return '旗鼓相当 —— 差距不到每天 1%，双方各得一枚徽章，输赢都不痛不痒。';
     default:
       return '';
   }
@@ -7203,23 +7816,23 @@ function pkPanelHtml(p, L) {
     ? `<div class="lg-hint">本周我方出操率：${p.myDays.map((d) => `${d.day.slice(5)} ${d.pct}%`).join(' · ')}</div>`
     : '';
   const badgeTxt = p.badges && p.badges.length
-    ? `<div class="lg-chips">${p.badges.map((b) => `<span class="lg-chip warm">🎖 ${esc(b)}</span>`).join('')}</div>`
+    ? `<div class="lg-chips">${p.badges.map((b) => `<span class="lg-chip warm">${esc(b)}</span>`).join('')}</div>`
     : '';
   const buffTxt = p.buff && p.buff.pct
-    ? `<div class="lg-hint">下周（${esc(p.buff.from)} 起）全团打卡积分效率 +${p.buff.pct}%，自动生效。</div>`
+    ? `<div class="lg-hint">下周（${esc(p.buff.from)} 起）全团打卡里程效率 +${p.buff.pct}%，自动生效。</div>`
     : '';
   const bannerTxt = p.banner ? `<div class="lg-you">${esc(pkBannerText(p.banner))}</div>` : '';
   /* 对决动画：结算横幅新出现时播放一次（含双方出操率与结果） */
   let duelHtml = '';
   if (pkDuel) {
     const d = pkDuel;
-    const resultLabel = { win: '🏆 胜利', lose: '⚔ 失败', draw: '🤝 平局' }[d.kind] || '对决结束';
-    const emoji = d.kind === 'win' ? '🌵🏆' : d.kind === 'lose' ? '🌵💧' : '🌵🤝';
+    const resultLabel = { win: '胜利', lose: '失败', draw: '平局' }[d.kind] || '对决结束';
+    const emoji = d.kind === 'win' ? '' : d.kind === 'lose' ? '' : '';
     duelHtml = `<div class="duel-stage">
       <div class="duel-slash"></div>
-      <div class="duel-side"><span class="duel-emoji">🌵</span><span class="duel-name">我方军团</span><span class="duel-power">${Number(d.mine) || 0}%</span></div>
+      <div class="duel-side"><span class="duel-emoji"></span><span class="duel-name">我方军团</span><span class="duel-power">${Number(d.mine) || 0}%</span></div>
       <div class="duel-vs">VS</div>
-      <div class="duel-side them"><span class="duel-emoji">🛡️</span><span class="duel-name">军团 ${esc(String(d.opponent).slice(0, 8))}</span><span class="duel-power">${Number(d.theirs) || 0}%</span></div>
+      <div class="duel-side them"><span class="duel-emoji"></span><span class="duel-name">军团 ${esc(String(d.opponent).slice(0, 8))}</span><span class="duel-power">${Number(d.theirs) || 0}%</span></div>
     </div>
     <div class="duel-result ${esc(d.kind)}">${resultLabel} · ${emoji}</div>`;
     pkDuel = null; // 只播一次
@@ -7231,15 +7844,14 @@ function pkPanelHtml(p, L) {
     ${duelHtml}
     ${bannerTxt}
     <div class="lg-mood">${stateTxt}</div>
-    <div class="lg-hint">${myTxt}</div>
-    ${oppTxt}
+    <div class="lg-hint">${myTxt}</div>${oppTxt}
     ${days}
     ${reports}
     ${joinBtn}
     ${buffTxt}
     ${badgeTxt}
     ${p.err ? `<div class="lg-err">${esc(p.err)}（会自动重试）</div>` : ''}
-    <div class="lg-note">只比一个指标：出操率（当日打卡人数 ÷ 总人数）—— 比「有多少人在坚持」，不比谁更卷。周一匹配、周日结算，差距折合每天不足 1% 算平局。赛季（每季度）结束时 PK 记录清零，收集的徽章保留。上传到布告栏的只有军团码、人数和每日出操率，没有名字、没有计划、没有积分。</div>`;
+    <div class="lg-note">只比一个指标：出操率（当日打卡人数 ÷ 总人数）—— 比「有多少人在坚持」，不比谁更卷。周一匹配、周日结算，差距折合每天不足 1% 算平局。赛季（每季度）结束时 PK 记录清零，收集的徽章保留。上传到布告栏的只有军团码、人数和每日出操率，没有名字、没有计划、没有里程。</div>`;
 }
 
 function renderLegion() {
@@ -7294,7 +7906,7 @@ function renderLegion() {
           <div class="lg-col">
             <div class="lg-col-t">同步的只有四种状态</div>
             <ul>
-              <li>今日已打卡 ✅</li>
+              <li>今日已打卡 </li>
               <li>今日未打卡</li>
               <li>强制模式中</li>
               <li>负分挣扎中</li>
@@ -7305,16 +7917,14 @@ function renderLegion() {
             <ul>
               <li>计划内容、备注、日记</li>
               <li>具体时长、完成率</li>
-              <li>积分余额、契约金额</li>
+              <li>里程余额、契约金额</li>
               <li>摄像头画面、屏幕内容</li>
               <li>你的真名（昵称可留空）</li>
             </ul>
           </div>
         </div>
         <div class="lg-note">没加入军团时，一个包都不会发出去。加入后也可以随时暂停或退出，退出即停一切外发。</div>
-      </div>
-
-      ${discPanelHTML()}
+      </div>${discPanelHTML()}
 
       <div class="panel">
         <div class="lg-form-t" style="margin-top:0">同一个 WiFi</div>
@@ -7328,8 +7938,7 @@ function renderLegion() {
           <button class="btn" id="lg-create-p2p" ${L.p2p ? '' : 'disabled'}>创建军团</button>
           <button class="btn ghost" id="lg-join-p2p" ${L.p2p ? '' : 'disabled'}>粘贴邀请码加入</button>
         </div>
-        <div class="lg-hint">异地用的是自习房「异地联机」同一套点对点技术：用微信互发一段连接码配对，数据直连，<b>不经过任何服务器</b>。需要双方软件都开着。</div>
-        ${L.p2p ? '' : '<div class="lg-warn">这台设备没有异地通道能力（网页版不支持，手机版暂只支持同一个 WiFi）。</div>'}
+        <div class="lg-hint">异地用的是自习房「异地联机」同一套点对点技术：用微信互发一段连接码配对，数据直连，<b>不经过任何服务器</b>。需要双方软件都开着。</div>${L.p2p ? '' : '<div class="lg-warn">这台设备没有异地通道能力（网页版不支持，手机版暂只支持同一个 WiFi）。</div>'}
         ${L.available ? '' : '<div class="lg-warn">这台设备没有局域网同步能力：电脑版可以创建或加入，手机版可以加入，网页版不支持。</div>'}
 
         <div class="lg-form" id="lg-lan-form" hidden>
@@ -7391,8 +8000,7 @@ function renderLegion() {
       <div class="lg-state">
         <span class="lg-dot ${dot}"></span>
         <span>${roleText} · ${netText} · 军团码 <b>${esc(L.code || '')}</b> · ${stateText}</span>
-      </div>
-      ${L.role === 'host' && L.net === 'lan' ? `<div class="lg-share">把这两行发给同路人：<br><b>${esc(L.ip || '')}</b> · 军团码 <b>${esc(L.code || '')}</b></div>` : ''}
+      </div>${L.role === 'host' && L.net === 'lan' ? `<div class="lg-share">把这两行发给同路人：<br><b>${esc(L.ip || '')}</b> · 军团码 <b>${esc(L.code || '')}</b></div>` : ''}
       ${L.role === 'host' && L.net === 'p2p' ? `<div class="lg-share">异地军团：点下面的「邀请一位成员」生成邀请码，用微信发给对方他自己粘贴即可。</div>` : ''}
       ${L.role === 'member' && L.net === 'p2p' ? `<div class="lg-share">异地成员：连接断开后（关过软件），点「重新配对」让房主再发一次邀请码。</div>` : ''}
 
@@ -7401,8 +8009,7 @@ function renderLegion() {
           <div class="st">同步间隔</div>
           <div class="sd">每隔这么久上报一次状态。越短越勤，但也更费电。</div>
         </div>
-        <select class="select" id="lg-interval">
-          ${[2, 4, 8, 12]
+        <select class="select" id="lg-interval">${[2, 4, 8, 12]
             .map((h) => `<option value="${h}" ${L.intervalH === h ? 'selected' : ''}>${h} 小时</option>`)
             .join('')}
         </select>
@@ -7416,17 +8023,13 @@ function renderLegion() {
       </div>
 
       <div class="lg-actions">
-        <button class="btn" id="lg-sync" ${L.busy ? 'disabled' : ''}>${L.busy ? '同步中…' : '立即同步'}</button>
-        ${L.role === 'host' && L.net === 'p2p' ? '<button class="btn ghost" id="lg-invite">邀请一位成员</button>' : ''}
+        <button class="btn" id="lg-sync" ${L.busy ? 'disabled' : ''}>${L.busy ? '同步中…' : '立即同步'}</button>${L.role === 'host' && L.net === 'p2p' ? '<button class="btn ghost" id="lg-invite">邀请一位成员</button>' : ''}
         ${L.role === 'member' && L.net === 'p2p' ? '<button class="btn ghost" id="lg-repair">重新配对</button>' : ''}
         <button class="btn ghost" id="lg-leave">退出军团</button>
       </div>
-      <div class="lg-note">
-        上次同步 ${lgAgo(L.lastSyncAt)} · ${L.paused ? '已暂停' : '下次 ' + lgLeft(L.leftMs)}
+      <div class="lg-note">上次同步 ${lgAgo(L.lastSyncAt)} · ${L.paused ? '已暂停' : '下次 ' + lgLeft(L.leftMs)}
         ${L.err ? `<span class="lg-err">· ${esc(L.err)}</span>` : ''}
-      </div>
-
-      ${
+      </div>${
         L.role === 'host' && L.net === 'p2p'
           ? `<div class="lg-form" id="lg-invite-box" hidden>
               <div class="lg-form-t">① 让新成员粘贴这段</div>
@@ -7438,22 +8041,17 @@ function renderLegion() {
             </div>`
           : ''
       }
-    </div>
-
-    ${lgMeshHTML()}
+    </div>${lgMeshHTML()}
 
     ${discPanelHTML()}
 
     <div class="panel" id="lg-gov">
       <h3>团内治理</h3>
       <div class="sd">正在读成员目录…</div>
-    </div>
-
-    ${lgChatHTML()}
+    </div>${lgChatHTML()}
 
     <div class="panel">
-      <h3>军团士气</h3>
-      ${
+      <h3>军团士气</h3>${
         agg
           ? `
         <div class="lg-heat">
@@ -7467,53 +8065,46 @@ function renderLegion() {
         </div>
         <div class="lg-mood">${esc(PQLegion.moodText(agg))}</div>
         <div class="lg-chips">
-          <span class="lg-chip">今天 ${agg.today.checked} 人已打卡 · ${agg.today.unchecked} 人未打卡</span>
-          ${agg.today.force ? `<span class="lg-chip warm">${agg.today.force} 人正在强制模式</span>` : ''}
+          <span class="lg-chip">今天 ${agg.today.checked} 人已打卡 · ${agg.today.unchecked} 人未打卡</span>${agg.today.force ? `<span class="lg-chip warm">${agg.today.force} 人正在强制模式</span>` : ''}
           ${agg.today.neg ? `<span class="lg-chip">${agg.today.neg} 人正在负分挣扎</span>` : ''}
-        </div>
-        ${L.you ? `<div class="lg-you">你的位置 · ${posText(L.you)}<span class="lg-you-note">只有你看得见，别人看不到任何名次</span></div>` : ''}
-        <div class="lg-note">士气是全团共享的，不会显示到某个人身上：没有排名、没有点名、没有个人统计表。</div>
-        ${lgWeekBars(agg)}`
+        </div>${L.you ? `<div class="lg-you">你的位置 · ${posText(L.you)}<span class="lg-you-note">只有你看得见，别人看不到任何名次</span></div>` : ''}
+        <div class="lg-note">士气是全团共享的，不会显示到某个人身上：没有排名、没有点名、没有个人统计表。</div>${lgWeekBars(agg)}`
           : '<div class="lg-empty">还没收到过军团概况。到点自动同步一次，或点上面的「立即同步」。</div>'
       }
     </div>
 
     <div class="panel">
-      <h3>这周一起</h3>
-      ${
+      <h3>这周一起</h3>${
         c && c.target
           ? `
         <div class="lg-week">
-          <div class="lg-week-lv">${c.reached ? '✅ 达成' : '⏳ 还差一点'}</div>
+          <div class="lg-week-lv">${c.reached ? '达成' : '还差一点'}</div>
           <div class="lg-week-txt">${esc(PQLegion.weekText(agg))}</div>
           <div class="lg-week-bar"><div class="lg-week-fill" style="width:${pct}%"></div></div>
           <div class="lg-hint">目标：本周全团累计打卡 ${c.target} 次（人均每周 5 天）。只统计「有没有打卡」，不统计时长，也不看谁差多少。</div>
-          <div class="lg-hint">只奖不罚：达标就发一枚集体徽章，次日打卡积分双倍；没凑够就当这周没发生过，不扣分、不降级、不通报。</div>
+          <div class="lg-hint">只奖不罚：达标就发一枚集体徽章，次日打卡里程双倍；没凑够就当这周没发生过，不扣分、不降级、不通报。</div>
         </div>`
           : '<div class="lg-empty">还没有这周的数据。</div>'
       }
     </div>
 
     <div class="panel">
-      <h3>军团 PK</h3>
-      ${pkPanelHtml(pkCache, L)}
+      <h3>军团 PK</h3>${pkPanelHtml(pkCache, L)}
     </div>
 
     <div class="panel">
       <h3>翻车救援</h3>
       <p class="lg-lead">状态变成「负分挣扎中」的人，会在这里被匿名看见 —— 系统不知道是谁，只知道有 ${agg ? agg.today.neg || 0 : 0} 个人正在坑里。</p>
       <div class="lg-actions">
-        <button class="btn" id="lg-lamp">为坑里的人点一盏灯（-5 分）</button>
-        ${myPts < 0 ? '<button class="btn ghost" id="lg-claim">从救援池领一盏灯（+5 分）</button>' : ''}
+        <button class="btn" id="lg-lamp">为坑里的人点一盏灯（-5 分）</button>${myPts < 0 ? '<button class="btn ghost" id="lg-claim">从救援池领一盏灯（+5 分）</button>' : ''}
       </div>
-      <div class="lg-hint">点灯要自己掏 5 分，每天最多 3 盏 —— 积分不会凭空多出来。匿名互助：不记是谁点的、点给谁，只有军团「救援值」会 +1。</div>
+      <div class="lg-hint">点灯要自己掏 5 分，每天最多 3 盏 —— 里程不会凭空多出来。匿名互助：不记是谁点的、点给谁，只有军团「救援值」会 +1。</div>
       <div class="lg-hint">正在负分的人每天可以从救援池里领一盏（+5 分），领完池子就少一盏。没在坑里的人把这个按钮收起来。</div>
       <div class="lg-note">${agg && agg.rescue ? `军团救援池还剩 ${agg.rescue} 盏灯。` : '救援池现在是空的。'}</div>
     </div>
 
     <div class="panel">
-      <h3>军团日志</h3>
-      ${
+      <h3>军团日志</h3>${
         agg && agg.log && agg.log.length
           ? `<ul class="lg-log">${agg.log.map((it) => `<li><span class="lg-log-t">${esc(lgLogTime(it.at))}</span>${esc(lgLogText(it))}</li>`).join('')}</ul>
              <div class="lg-note">日志只记事件，不记人名。</div>`
@@ -7717,22 +8308,21 @@ function lgcTime(at) {
 
 function lgcLinkCard(link) {
   if (link.kind === 'room') {
-    return `<div class="lgc-link"><span class="lgc-link-t">🏠 自习房 · 房间码 <b>${esc(link.code)}</b></span>
+    return `<div class="lgc-link"><span class="lgc-link-t">自习房 · 房间码 <b>${esc(link.code)}</b></span>
       <button class="btn small" data-room="${esc(link.ip)}|${Number(link.port) || 0}|${esc(link.code)}">进入房间</button></div>`;
   }
   if (link.kind === 'legion') {
     const raw = encodeURIComponent(JSON.stringify(link));
-    return `<div class="lgc-link"><span class="lgc-link-t">🛡 军团 · ${link.net === 'p2p' ? '异地' : '同一个 WiFi'} · 军团码 <b>${esc(link.code)}</b></span>
+    return `<div class="lgc-link"><span class="lgc-link-t">军团 · ${link.net === 'p2p' ? '异地' : '同一个 WiFi'} · 军团码 <b>${esc(link.code)}</b></span>
       <button class="btn small" data-legion="${esc(raw)}">加入军团</button></div>`;
   }
   if (link.kind === 'pk') {
     const rawPk = encodeURIComponent(JSON.stringify(link));
-    return `<div class="lgc-link pk-challenge-card"><span class="lgc-link-t">⚔️ PK 挑战 · 来自 <b>${esc(link.name)}</b> · 战力 ${Number(link.rate) || 0} · ${Number(link.days) || 3} 天有效</span>
+    return `<div class="lgc-link pk-challenge-card"><span class="lgc-link-t">PK 挑战 · 来自 <b>${esc(link.name)}</b> · 战力 ${Number(link.rate) || 0} · ${Number(link.days) || 3} 天有效</span>
       <button class="btn small" data-pk="${esc(rawPk)}">应战</button></div>`;
   }
   if (link.kind === 'aci') {
-    return `<div class="lgc-link"><span class="lgc-link-t">🌵 阿刺状态 · <b>${esc(link.name || '阿刺')}</b> · ${esc(link.skinName || '')} · 🔥 ${Number(link.streak) || 0} 天</span>
-      ${aciLinkButton(link)}</div>`;
+    return `<div class="lgc-link"><span class="lgc-link-t">阿刺状态 · <b>${esc(link.name || '阿刺')}</b> · ${esc(link.skinName || '')} · ${Number(link.streak) || 0} 天</span>${aciLinkButton(link)}</div>`;
   }
   return '';
 }
@@ -7770,16 +8360,15 @@ function lgcLogHTML(s) {
       const fold = T && ti && ti.radar === 'full' && T.isChitChat(m.text);
       return `<div class="lgc-msg${mine ? ' mine' : ''}${atMe ? ' atme' : ''}${fold ? ' folded' : ''}">
         <span class="lgc-who">${esc(aliasing)}</span>
-        <span class="lgc-time">${lgcTime(m.at)}</span>
-        ${atMe ? '<span class="lgc-at-me">@ 你</span>' : ''}
+        <span class="lgc-time">${lgcTime(m.at)}</span>${atMe ? '<span class="lgc-at-me">@ 你</span>' : ''}
         ${
           fold
-            ? `<details class="lgc-fold"><summary>💤 雷达折叠：像闲聊，先干活</summary><div class="lgc-text">${lgcTextHTML(m.text, s)}</div></details>`
+            ? `<details class="lgc-fold"><summary>雷达折叠：像闲聊，先干活</summary><div class="lgc-text">${lgcTextHTML(m.text, s)}</div></details>`
             : `<div class="lgc-text">${lgcTextHTML(m.text, s)}</div>`
         }
         ${
           plan
-            ? `<div class="lgc-link plan"><span class="lgc-link-t">📋 计划包 · <b>${esc(plan.name)}</b>（${Number(plan.count) || 0} 个计划 · ${Math.round(String(plan.text || '').length / 1024)} KB）</span>
+            ? `<div class="lgc-link plan"><span class="lgc-link-t">计划包 · <b>${esc(plan.name)}</b>（${Number(plan.count) || 0} 个计划 · ${Math.round(String(plan.text || '').length / 1024)} KB）</span>
                  <button class="btn small" data-planid="${esc(m.id)}">预览导入</button></div>`
             : ''
         }
@@ -7828,8 +8417,7 @@ function lgcHostHTML(s) {
           <div class="st">严格度</div>
           <div class="sd">决定刷屏与复读的阈值，也决定发言需要的信誉分。</div>
         </div>
-        <select class="select" id="lgc-level">
-          ${levels
+        <select class="select" id="lgc-level">${levels
             .map((l) => `<option value="${l.key}" ${r.level === l.key ? 'selected' : ''}>${l.label}（禁言 ${l.muteMin} 分钟 · 信誉 ≥ ${l.floor}）</option>`)
             .join('')}
         </select>
@@ -7839,8 +8427,7 @@ function lgcHostHTML(s) {
           <div class="st">禁言时长</div>
           <div class="sd">违规一次关多久。选「跟随档位」就是每个档位的默认值。</div>
         </div>
-        <select class="select" id="lgc-mute">
-          ${[
+        <select class="select" id="lgc-mute">${[
             [0, '跟随档位'],
             [3, '3 分钟'],
             [5, '5 分钟'],
@@ -7860,8 +8447,7 @@ function lgcHostHTML(s) {
       <div class="lg-actions">
         <button class="btn" id="lgc-save">保存规则</button>
         <span class="chat-tip">改完立即生效，成员那边自动跟上</span>
-      </div>
-      ${muted ? `<div class="lgc-muted-list"><div class="st" style="margin-bottom:6px">正在禁言</div>${muted}</div>` : ''}
+      </div>${muted ? `<div class="lgc-muted-list"><div class="st" style="margin-bottom:6px">正在禁言</div>${muted}</div>` : ''}
     </details>`;
 }
 
@@ -7873,41 +8459,38 @@ function lgChatHTML() {
   const canInvite = !!(room.inRoom && room.isHost);
   const ti = window.__pqTier || null;
   const tierLine = ti
-    ? `<div class="lgc-tier">闲聊档位：<b>${esc(ti.label)}</b> · ${esc(ti.note)}${ti.collective ? ` · 集体任务「${esc(ti.collective.title)}」${ti.collective.status === 'done' ? '✅ 已达成' : `进度 ${ti.collective.progress}% / 基线 ${ti.collective.target}%`}` : ''}</div>`
+    ? `<div class="lgc-tier">闲聊档位：<b>${esc(ti.label)}</b> · ${esc(ti.note)}${ti.collective ? ` · 集体任务「${esc(ti.collective.title)}」${ti.collective.status === 'done' ? '已达成' : `进度 ${ti.collective.progress}% / 基线 ${ti.collective.target}%`}` : ''}</div>`
     : '';
   return `
     <div class="panel" id="lg-chat">
       <h3>军团频道
         <span class="lgc-mention" id="lgc-mention" ${s.mentions ? '' : 'hidden'}>${s.mentions || 0}</span>
         <span class="lgc-tag">${esc(s.rulesText)}</span>
-      </h3>
-      ${tierLine}
+      </h3>${tierLine}
       <div class="lgc-log" id="lgc-log">${lgcLogHTML(s)}</div>
       <div class="lgc-send">
         <div class="lgc-at-wrap">
           <input class="input" id="lgc-in" maxlength="200" placeholder="${esc(s.canSend ? '说点什么，@ 可以点名（200 字以内）' : s.why)}" ${s.canSend ? '' : 'disabled'} />
           <div class="lgc-at-box" id="lgc-at-box" hidden></div>
         </div>
-        <button class="btn ghost" id="lgc-attach" title="转发软件里的东西">📎</button>
-        ${canInvite ? '<button class="btn ghost" id="lgc-invite" title="把房间连接信息发给全团">邀进房间</button>' : ''}
+        <button class="btn ghost" id="lgc-attach" title="转发软件里的东西"></button>${canInvite ? '<button class="btn ghost" id="lgc-invite" title="把房间连接信息发给全团">邀进房间</button>' : ''}
         <button class="btn" id="lgc-send" ${s.canSend ? '' : 'disabled'}>发送</button>
       </div>
       <div class="lgc-attach-menu" id="lgc-attach-menu" hidden>
         <div class="lgc-attach-t">转发到频道</div>
-        <button class="lgc-attach-item" data-attach="plan-all">📋 我的全部计划（.pqplan）</button>
-        <button class="lgc-attach-item" data-attach="plan-normal">📋 只要普通计划</button>
-        <button class="lgc-attach-item" data-attach="plan-contract">📋 只要契约计划</button>
-        <button class="lgc-attach-item" data-attach="room">🏠 我的房间链接</button>
-        <button class="lgc-attach-item" data-attach="legion">🛡 我的军团链接</button>
-        <button class="lgc-attach-item" data-attach="aci">🌵 我的阿刺状态</button>
+        <button class="lgc-attach-item" data-attach="plan-all">我的全部计划（.pqplan）</button>
+        <button class="lgc-attach-item" data-attach="plan-normal">只要普通计划</button>
+        <button class="lgc-attach-item" data-attach="plan-contract">只要契约计划</button>
+        <button class="lgc-attach-item" data-attach="room">我的房间链接</button>
+        <button class="lgc-attach-item" data-attach="legion">我的军团链接</button>
+        <button class="lgc-attach-item" data-attach="aci">我的阿刺状态</button>
         <div class="lgc-attach-note">计划里有备注，转发前会再问一次。阿刺状态是 pq:// 短链接，不连账号。</div>
       </div>
       <div class="lgc-hint" id="lgc-hint">${esc(
         s.canSend
           ? '频道里只有军团成员。@ 昵称可以点名；开了自习房的话，可以直接把房间邀请发到频道里。'
           : s.why
-      )}</div>
-      ${s.isHost ? lgcHostHTML(s) : '<div class="lgc-hint">规则由团长设定，写在频道顶部，全团一致。</div>'}
+      )}</div>${s.isHost ? lgcHostHTML(s) : '<div class="lgc-hint">规则由团长设定，写在频道顶部，全团一致。</div>'}
     </div>`;
 }
 
@@ -7999,14 +8582,13 @@ async function paintRoomLegion() {
   const items = list.length
     ? list
         .map(
-          (m) =>
-            `<button class="rl-item" data-rl-alias="${esc(m.alias || '')}" title="把这间自习房发给他">${esc(
+          (m) =>`<button class="rl-item" data-rl-alias="${esc(m.alias || '')}" title="把这间自习房发给他">${esc(
               m.alias || '成员'
             )} ${govTierChip(m.credit)}</button>`
         )
         .join('')
     : '<span class="rl-empty">团里暂时没有别人</span>';
-  bar.innerHTML = `<span class="rl-t">🛡 军团 <b>${esc(ls.code || '')}</b></span>
+  bar.innerHTML = `<span class="rl-t">军团 <b>${esc(ls.code || '')}</b></span>
     <div class="rl-list">${items}</div>
     <span class="rl-tip">点名字 = 把这间房 @ 给他</span>`;
   bar.hidden = false;
@@ -8079,7 +8661,7 @@ async function aciShareLink() {
 }
 function aciLinkButton(link) {
   const raw = encodeURIComponent(JSON.stringify(link));
-  return `<button class="btn small ghost" data-aci-link="${esc(raw)}">🌵 认领 ${esc(link.name || '阿刺')}</button>`;
+  return `<button class="btn small ghost" data-aci-link="${esc(raw)}">认领 ${esc(link.name || '阿刺')}</button>`;
 }
 async function claimAciFromLink(raw) {
   let link = null;
@@ -8110,7 +8692,7 @@ async function forwardToRoom(what, send) {
     if (what === 'aci') {
       const link = await aciShareLink();
       if (!link) return toast('发不了阿刺链接', '阿刺状态还没准备好', true);
-      const r = await send('🌵 我的阿刺状态：' + link);
+      const r = await send('我的阿刺状态：' + link);
       return r && r.ok ? toast('阿刺状态已发到房间', '') : toast('没发出去', (r && r.message) || '', true);
     }
     if (what === 'room') {
@@ -8292,7 +8874,7 @@ async function acceptPkFromLink(raw) {
   } catch (_) {}
   if (myTickets != null && myTickets < 1) {
     try { if (window.PQBuddy && window.PQBuddy.say) window.PQBuddy.say('没券还想应战？先去换一张，阿刺不打白工。'); } catch (_) {}
-    return toast('没有挑战券', '积分商城换一张，或做满 5 条计划', true);
+    return toast('没有挑战券', '里程商城换一张，或做满 5 条计划', true);
   }
   const ticketHint = myTickets != null ? `你现有 ${myTickets} 张挑战券，应战消耗 1 张。` : '应战消耗 1 张挑战券。';
   const yes = await confirmDialog(
@@ -8316,7 +8898,7 @@ async function acceptPkFromLink(raw) {
       if (window.PQBuddy.say) window.PQBuddy.say(fightLines[Math.floor(Math.random() * fightLines.length)], 'angry');
     } catch (_) {}
   }
-  toast('应战成功 ⚔️', '阿刺已进入战斗状态');
+  toast('应战成功 ', '阿刺已进入战斗状态');
   if (typeof render === 'function') render(false);
 }
 
@@ -8327,7 +8909,7 @@ async function forwardToChannel(C, L, what) {
     if (what === 'aci') {
       const link = await aciShareLink();
       if (!link) return toast('发不了阿刺链接', '阿刺状态还没准备好', true);
-      const r = await C.send('🌵 我的阿刺状态：' + link);
+      const r = await C.send('我的阿刺状态：' + link);
       return r && r.ok ? toast('阿刺状态已发到频道', '') : toast('没发出去', (r && r.message) || '', true);
     }
     if (what === 'room') {
@@ -8412,7 +8994,7 @@ function bindLegionChat(L) {
       kind: 'channel',
       convId: (st && st.code) || 'ch',
       name: '军团频道',
-      avatar: '📣',
+      avatar: '团',
       from: (m && m.alias) || '成员',
       text: (m && m.text) || '',
       id: (m && m.id) || '',
@@ -8602,14 +9184,12 @@ function discPanelHTML() {
   return `
     <div class="panel" id="disc-panel">
       <h3>我的纪律状态</h3>
-      <div class="lg-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
-        ${chip(d.canSpeak !== false, '发言：正常', '发言：受限')}
+      <div class="lg-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${chip(d.canSpeak !== false, '发言：正常', '发言：受限')}
         ${chip(d.canJoinLegion !== false, '军团：正常', banned ? '军团：永久封禁' : '军团：冻结中')}
         ${chip(d.canPk !== false, 'PK：可参加', 'PK：暂不可')}
         <span class="lg-chip">逃兵 ${Number(d.desertCount) || 0} 次</span>
         <span class="lg-chip">挂机作废 ${Number(d.voidCount) || 0} 次</span>
-      </div>
-      ${reasons.length ? `<div class="sd" style="color:var(--amber);margin-bottom:8px">${reasons.map((x) => esc(x)).join('<br>')}</div>` : '<div class="sd" style="margin-bottom:8px">一切正常。扣分只扣「专注期离开」和「挂机刷时长」，正常翻页、敲键盘不会触发。</div>'}
+      </div>${reasons.length ? `<div class="sd" style="color:var(--amber);margin-bottom:8px">${reasons.map((x) => esc(x)).join('<br>')}</div>` : '<div class="sd" style="margin-bottom:8px">一切正常。扣分只扣「专注期离开」和「挂机刷时长」，正常翻页、敲键盘不会触发。</div>'}
       ${frozen && !banned ? `<div class="lg-actions"><button class="btn" id="disc-thaw">连续打卡 3 天，点这里解冻</button><span class="chat-tip">解冻不清空纪录，但逃兵计数会归零</span></div>` : ''}
 
       <h4 style="margin:14px 0 6px">契约任务（押金托管 + 见证人）</h4>
@@ -8623,29 +9203,25 @@ function discPanelHTML() {
       <div class="lg-actions" style="margin-top:8px">
         <button class="btn" id="disc-ct-add">立契约</button>
         <span class="chat-tip">押金 10~100 分，截止时间按小时算</span>
-      </div>
-      ${contracts.length
+      </div>${contracts.length
       ? contracts
         .map((c) => {
           const open = c.status === 'open';
           const late = open && Date.now() > Number(c.dueAt) + 12 * 3600e3;
           return `<div class="fi-row" style="align-items:center">
                   <b>${esc(c.title)}</b>
-                  <span>押 ${Number(c.deposit) || 0} 分 · 见证人 ${esc(c.witness || '—')} · ${open ? (late ? '已过宽限' : fmtLeft(c.dueAt)) : c.status === 'done' ? '已完成' : '已违约'}</span>
-                  ${open ? `<span><button class="btn ghost" data-disc-done="${esc(c.id)}">完成</button><button class="btn ghost" data-disc-fail="${esc(c.id)}">违约</button></span>` : ''}
+                  <span>押 ${Number(c.deposit) || 0} 分 · 见证人 ${esc(c.witness || '—')} · ${open ? (late ? '已过宽限' : fmtLeft(c.dueAt)) : c.status === 'done' ? '已完成' : '已违约'}</span>${open ? `<span><button class="btn ghost" data-disc-done="${esc(c.id)}">完成</button><button class="btn ghost" data-disc-fail="${esc(c.id)}">违约</button></span>` : ''}
                 </div>`;
         })
         .join('')
       : '<div class="sd">还没有进行中的契约。</div>'}
 
-      <h4 style="margin:14px 0 6px">异常标记（提交人工确认）</h4>
-      ${flags.length
+      <h4 style="margin:14px 0 6px">异常标记（提交人工确认）</h4>${flags.length
       ? flags
         .map(
           (f) => `<div class="fi-row" style="align-items:center">
                   <b>${esc(f.detail || f.kind)}</b>
-                  <span>${f.status === 'pending' ? '待确认' : f.status === 'upheld' ? '已坐实' : '已撤销'}</span>
-                  ${f.status === 'pending' ? `<span><button class="btn ghost" data-disc-up="${esc(f.id)}">坐实</button><button class="btn ghost" data-disc-down="${esc(f.id)}">误判</button></span>` : ''}
+                  <span>${f.status === 'pending' ? '待确认' : f.status === 'upheld' ? '已坐实' : '已撤销'}</span>${f.status === 'pending' ? `<span><button class="btn ghost" data-disc-up="${esc(f.id)}">坐实</button><button class="btn ghost" data-disc-down="${esc(f.id)}">误判</button></span>` : ''}
                 </div>`
         )
         .join('')
@@ -8762,8 +9338,7 @@ function govElectionHTML(c) {
           <b>${esc(x.alias || '成员')}</b> ${govTierChip(x.credit)}
           ${e.result === x.uid ? '<span class="lgc-at-me">新团长</span>' : ''}
           <div class="lg-row-sub">${showN ? `得 ${n} 票` : '参选中'}${myVote === x.uid && e.status === 'open' ? ' · 你投给了他' : ''}</div>
-        </div>
-        ${e.status === 'open' && canAct ? `<div class="lg-row-ops"><button class="btn small ${myVote === x.uid ? '' : 'ghost'}" data-gv-el-vote="${esc(x.uid)}">${myVote === x.uid ? '已投' : '投票'}</button></div>` : ''}
+        </div>${e.status === 'open' && canAct ? `<div class="lg-row-ops"><button class="btn small ${myVote === x.uid ? '' : 'ghost'}" data-gv-el-vote="${esc(x.uid)}">${myVote === x.uid ? '已投' : '投票'}</button></div>` : ''}
       </div>`;
     })
     .join('');
@@ -8780,7 +9355,7 @@ function govElectionHTML(c) {
 
   const actions = e.status === 'open'
     ? canAct && !iAmCandidate
-      ? '<div class="lg-actions" style="margin-top:8px"><button class="btn ghost" id="gv-el-campaign">🙋 参选团长</button></div>'
+      ? '<div class="lg-actions" style="margin-top:8px"><button class="btn ghost" id="gv-el-campaign">参选团长</button></div>'
       : iAmCandidate
         ? '<div class="sd" style="margin-top:8px">你是候选人。拉票可以，但别许诺加分——职务不给分，规矩写在这里。</div>'
         : ''
@@ -8788,10 +9363,8 @@ function govElectionHTML(c) {
       ? '<div class="lg-actions" style="margin-top:8px"><button class="btn ghost" id="gv-el-restart">重新发起选举</button></div>'
       : '';
 
-  return `<div class="lg-form-t" style="margin-top:16px">团长选举</div>
-    ${head}
-    <div class="lg-rows" style="margin-top:8px">${candRows || '<div class="sd">还没有人参选。</div>'}</div>
-    ${e.status === 'open' ? `<div class="sd" style="margin-top:6px">已收到 ${Number(e.joined) || 0} 票 · 需要 ≥ ${Number(e.need) || 2} 人参与（在线过半）</div>` : ''}
+  return `<div class="lg-form-t" style="margin-top:16px">团长选举</div>${head}
+    <div class="lg-rows" style="margin-top:8px">${candRows || '<div class="sd">还没有人参选。</div>'}</div>${e.status === 'open' ? `<div class="sd" style="margin-top:6px">已收到 ${Number(e.joined) || 0} 票 · 需要 ≥ ${Number(e.need) || 2} 人参与（在线过半）</div>` : ''}
     ${actions}`;
 }
 
@@ -8807,14 +9380,14 @@ function govRepRankHTML(c) {
   const lv = G.tierOf((c.self && c.self.credit) || 0);
   if (!r) {
     return `<div class="rp-rank">
-      <div class="rp-rank-h">🪪 我在团里的信誉位置</div>
+      <div class="rp-rank-h">我在团里的信誉位置</div>
       <div class="sd">还没同步到别人的信誉等级 —— 等下一次心跳（或团长开一次房间）就能算出来。</div>
       <div class="sd">你自己的等级：<b>${lv.icon} ${lv.name}</b> · 具体分数只有你自己看得到。</div>
     </div>`;
   }
   const width = r.total > 1 ? Math.round(((r.total - r.pos + 1) / r.total) * 100) : 100;
   return `<div class="rp-rank">
-    <div class="rp-rank-h">🪪 我在团里的信誉位置</div>
+    <div class="rp-rank-h">我在团里的信誉位置</div>
     <div class="rp-rank-main">
       <div class="rp-rank-pos"><b>${r.pos}</b><span>/ ${r.total} 位</span></div>
       <div class="rp-rank-meta">
@@ -8844,8 +9417,7 @@ function govRosterRows(cache) {
           <div class="lg-row-sub">${govTierChip(m.credit)} ${govStarChip(m.credit)} ${m.online === false ? '<span class="sd">离线</span>' : ''}</div>
         </div>
         <div class="lg-row-ops">
-          <button class="btn small ghost" data-gvat="${esc(m.uid)}" data-alias="${esc(m.alias || '成员')}" title="在频道里 @ 他">@</button>
-          ${
+          <button class="btn small ghost" data-gvat="${esc(m.uid)}" data-alias="${esc(m.alias || '成员')}" title="在频道里 @ 他">@</button>${
             isMe
               ? ''
               : `<button class="btn small ghost" data-gvroom="${esc(m.uid)}" data-alias="${esc(m.alias || '成员')}" title="把这间自习房发给他">邀进房间</button>`
@@ -8874,7 +9446,7 @@ function govVoteCard(v, cache) {
   const open = v.status === 'open';
   const leftMin = Math.ceil((t.leftMs || 0) / 60e3);
   const statusText =
-    v.status === 'pass' ? '✅ 通过' : v.status === 'fail' ? '❌ 未通过' : v.status === 'void' ? '🚫 已作废（被举报）' : `⏳ 还有 ${leftMin} 分钟`;
+    v.status === 'pass' ? '通过' : v.status === 'fail' ? '未通过' : v.status === 'void' ? '已作废（被举报）' : `还有 ${leftMin} 分钟`;
   const roleName = v.role && G && G.ROLES[v.role] ? G.ROLES[v.role].name : '';
   const bar = `<div class="sd" style="margin-top:6px">同意 ${t.yes} · 反对 ${t.no} · 参与 ${t.joined}/${t.need} 人${t.quorum ? '' : '（人数不足）'}</div>`;
   const btns = open
@@ -8890,8 +9462,7 @@ function govVoteCard(v, cache) {
         <span class="lg-chip">${typeName}${roleName ? ' · ' + roleName : ''}</span>
         <span class="lg-chip ${open ? '' : v.status === 'pass' ? '' : 'warm'}">${statusText}</span>
       </div>
-      <div class="sd">${esc(v.byAlias || '成员')} 发起 · 目标是 ${esc(v.targetAlias || (v.target ? '成员' : '全团'))}</div>
-      ${bar}
+      <div class="sd">${esc(v.byAlias || '成员')} 发起 · 目标是 ${esc(v.targetAlias || (v.target ? '成员' : '全团'))}</div>${bar}
       ${btns}
     </div>`;
 }
@@ -8925,9 +9496,7 @@ function govInnerHTML(cache) {
 
   return `
     <h3>团内治理 <span class="sd" style="font-weight:400">· ${capText}${banLeft}</span></h3>
-    <div class="sd">军团里只看得到「信誉等级」，看不到具体分数。投票是所有人在同一份规则下算出的同一个结果，没有暗箱。</div>
-
-    ${govRepRankHTML(c)}
+    <div class="sd">军团里只看得到「信誉等级」，看不到具体分数。投票是所有人在同一份规则下算出的同一个结果，没有暗箱。</div>${govRepRankHTML(c)}
 
     ${govElectionHTML(c)}
 
@@ -8935,19 +9504,19 @@ function govInnerHTML(cache) {
     ${govSandboxHTML(c)}
     ${
       c.evicted
-        ? `<div class="sd" style="margin-top:10px;color:#c0392b">⚖️ 你已被驱逐。${Date.now() < Number(c.evicted.until || 0) ? '7 天申诉期内，可在下方提交申诉。' : '申诉期已过。'}</div>${
+        ? `<div class="sd" style="margin-top:10px;color:#c0392b">你已被驱逐。${Date.now() < Number(c.evicted.until || 0) ? '7 天申诉期内，可在下方提交申诉。' : '申诉期已过。'}</div>${
             Date.now() < Number(c.evicted.until || 0) && (!c.myAppeal || c.myAppeal.status === 'none')
               ? `<div class="lg-fields" style="margin-top:8px">
                    <textarea class="input" id="gv-appeal-ev" rows="3" maxlength="300" placeholder="申诉证据：写清楚情况（至少 10 个字），申诉成功恢复身份，发起驱逐的团长扣 50 信誉"></textarea>
                    <button class="btn" id="gv-appeal">提交申诉</button>
                  </div>`
               : c.myAppeal && c.myAppeal.status === 'submitted'
-                ? '<div class="sd">📨 申诉已提交，等团长（客服）核对证据。</div>'
+                ? '<div class="sd">申诉已提交，等团长（客服）核对证据。</div>'
                 : ''
           }`
         : ''
     }
-    ${c.abuse ? `<div class="sd" style="margin-top:6px">⚠️ 团长滥用管制 ${c.abuse}/${G.LIMITS.ABUSE_MAX} 次（管制被 3 人否决 / 申诉成功都算），到 3 次自动解除团长职务。</div>` : ''}
+    ${c.abuse ? `<div class="sd" style="margin-top:6px">团长滥用管制 ${c.abuse}/${G.LIMITS.ABUSE_MAX} 次（管制被 3 人否决 / 申诉成功都算），到 3 次自动解除团长职务。</div>` : ''}
 
     <div class="lg-form-t" style="margin-top:14px">团内成员</div>
     <div class="lg-rows">${govRosterRows(c)}</div>
@@ -8973,8 +9542,7 @@ function govInnerHTML(cache) {
 
     <div class="lg-form-t" style="margin-top:18px">职务能做什么</div>
     <div class="lg-rows">${G.ROLE_LIST.map((r) => `<div class="lg-row"><div class="lg-row-main"><b>${r.icon} ${r.name}</b> <span class="sd">${r.desc}</span></div></div>`).join('')}</div>
-    <div class="sd" style="margin-top:8px">职务只给流程上的权限（发起/裁定投票、禁言、看审计），不能换信誉分，也不能改别人的分。任命规则：只走投票、一人一职，谁都不能直接任命——团长也不行；副团长有「提议任命职务」权限，同样只能发起投票。</div>
-  `;
+    <div class="sd" style="margin-top:8px">职务只给流程上的权限（发起/裁定投票、禁言、看审计），不能换信誉分，也不能改别人的分。任命规则：只走投票、一人一职，谁都不能直接任命——团长也不行；副团长有「提议任命职务」权限，同样只能发起投票。</div>`;
 }
 
 function paintGov() {
@@ -8992,8 +9560,7 @@ function govCollectiveHTML(c) {
     const prog = col ? Number(col.progress) || 0 : 0;
     const target = col ? Number(col.target) || 90 : 90;
     return `
-      <div class="lg-form-t" style="margin-top:14px">集体任务（达成全团 +20 分，并解锁 L2 狂欢档）</div>
-      ${
+      <div class="lg-form-t" style="margin-top:14px">集体任务（达成全团 +20 分，并解锁 L2 狂欢档）</div>${
         col
           ? `<div class="lg-row"><div class="lg-row-main">
               <b>${esc(col.title)}</b> <span class="sd">基线 ${target}% · 发起日 ${esc(col.day)}</span>
@@ -9007,8 +9574,7 @@ function govCollectiveHTML(c) {
         isHost
           ? `<div class="lg-fields" style="margin-top:8px">
               <input class="input" id="gv-col-title" maxlength="40" placeholder="集体任务名（如：全员出操）" />
-              <select class="input" id="gv-col-target">
-                ${[60, 70, 80, 90, 100].map((x) => `<option value="${x}" ${x === 90 ? 'selected' : ''}>基线 ${x}%</option>`).join('')}
+              <select class="input" id="gv-col-target">${[60, 70, 80, 90, 100].map((x) => `<option value="${x}" ${x === 90 ? 'selected' : ''}>基线 ${x}%</option>`).join('')}
               </select>
               <button class="btn" id="gv-col-set">发起</button>
             </div>`
@@ -9019,9 +9585,8 @@ function govCollectiveHTML(c) {
   return `
     <div class="lg-form-t" style="margin-top:14px">集体任务</div>
     <div class="lg-row"><div class="lg-row-main">
-      <b>✅ ${esc(col.title)}</b> <span class="sd">已达成（${Number(col.progress) || 0}%）· 全团 +20 分已发，频道解锁 L2 狂欢档</span>
-    </div></div>
-  `;
+      <b>${esc(col.title)}</b> <span class="sd">已达成（${Number(col.progress) || 0}%）· 全团 +20 分已发，频道解锁 L2 狂欢档</span>
+    </div></div>`;
 }
 
 /* 沙箱卡：收到别人的计划包后，24 小时内转正或删除 */
@@ -9029,16 +9594,15 @@ function govSandboxHTML(c) {
   const sb = c.sandbox;
   if (!sb || !sb.present) return '';
   return `
-    <div class="lg-form-t" style="margin-top:14px">📦 沙箱里的计划包（24 小时）</div>
+    <div class="lg-form-t" style="margin-top:14px">沙箱里的计划包（24 小时）</div>
     <div class="lg-row"><div class="lg-row-main">
       <b>${esc((sb.src && sb.src.fromAlias) || '来源不明')}</b> <span class="sd">${esc(sb.sourceText || '')} · 剩 ${esc(sb.leftText || '')}</span>
-      <div class="lg-row-sub">积分变动和契约执行都是虚拟的，转正才落到主计划。</div>
+      <div class="lg-row-sub">里程变动和契约执行都是虚拟的，转正才落到主计划。</div>
     </div>
     <div class="lg-row-ops">
       <button class="btn small" id="gv-sb-promote">转正</button>
       <button class="btn small ghost" id="gv-sb-drop">删除</button>
-    </div></div>
-  `;
+    </div></div>`;
 }
 
 async function refreshGov() {
@@ -9089,9 +9653,9 @@ async function govLeaveFlow() {
         t: 'gve',
         kind: 'election',
         election: r.election,
-        notice: `📢 团长「${alias}」已退团。团长选举已开始，10 分钟后结算：在治理面板参选或投票，票多者接任。`,
+        notice: `团长「${alias}」已退团。团长选举已开始，10 分钟后结算：在治理面板参选或投票，票多者接任。`,
       });
-      ch.sys(`📢 团长「${alias}」已退团。团长选举已开始，10 分钟后结算。`);
+      ch.sys(`团长「${alias}」已退团。团长选举已开始，10 分钟后结算。`);
       /* 给网格一点时间把帧发出去，再断开连接 */
       await new Promise((res) => setTimeout(res, 300));
     }
@@ -9137,7 +9701,7 @@ function bindGovControls() {
         uid: me.uid,
         alias: me.alias,
         credit: me.credit,
-        notice: `🙋 「${me.alias || '成员'}」参选团长`,
+        notice: `「${me.alias || '成员'}」参选团长`,
       });
       await refreshGov();
     };
@@ -9173,9 +9737,9 @@ function bindGovControls() {
         t: 'gve',
         kind: 'election',
         election: r.election,
-        notice: `📢 团长选举已由「${alias}」重新发起，10 分钟后结算：在治理面板参选或投票。`,
+        notice: `团长选举已由「${alias}」重新发起，10 分钟后结算：在治理面板参选或投票。`,
       });
-      if (window.PQLegionChannel) window.PQLegionChannel.sys(`📢 团长选举已重新发起，10 分钟后结算。`);
+      if (window.PQLegionChannel) window.PQLegionChannel.sys(`团长选举已重新发起，10 分钟后结算。`);
       await refreshGov();
     };
 
@@ -9527,16 +10091,16 @@ function friendPactHTML(f, myRate) {
     const doneDays = (p.log || []).filter((x) => x && x.done).length;
     const per = Math.ceil((Number(p.deposit) || 0) / Math.max(1, total));
     return `<div class="fb-pact">
-      <div class="sd">📜 互相契约生效中 · 押金 <b>${p.deposit}</b> 分 · ${p.startDay} → ${p.endDay}（${total} 天）</div>
+      <div class="sd">互相契约生效中 · 押金 <b>${p.deposit}</b> 分 · ${p.startDay} → ${p.endDay}（${total} 天）</div>
       <div class="sd">全勤 ${doneDays} 天 · 漏卡 <b>${missed}</b> 天（漏一天扣 ${per} 分，全勤到期全退）</div>
       <button class="btn small ghost" id="fb-pact-settle" style="margin-top:6px">提前结算</button>
     </div>`;
   }
   if (p && p.status === 'done') {
-    return `<div class="fb-pact"><div class="sd">📜 上一次契约已结束（漏 ${p.missed} 天）。可以立一份新的。</div></div>`;
+    return `<div class="fb-pact"><div class="sd">上一次契约已结束（漏 ${p.missed} 天）。可以立一份新的。</div></div>`;
   }
   return `<div class="fb-pact">
-    <div class="sd">📜 互相契约：双方各押一笔积分，断勤按天扣，全勤到期全退。每晚 21 点后你没打完的卡会自动提醒对方。</div>
+    <div class="sd">互相契约：双方各押一笔里程，断勤按天扣，全勤到期全退。每晚 21 点后你没打完的卡会自动提醒对方。</div>
     <div class="lg-fields" style="margin-top:6px">
       <input class="input" id="fb-pact-deposit" type="number" min="5" max="200" placeholder="押金（5~200 分）" />
       <input class="input" id="fb-pact-days" type="number" min="3" max="30" placeholder="天数（3~30）" />
@@ -9549,7 +10113,7 @@ function friendRankHTML() {
   const R = window.PQFriend;
   if (!R || !friendCache) return '';
   const rows = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
-  const medal = (r) => (r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `${r.rank}.`);
+  const medal = (r) => (`${r.rank}.`);
   return rows
     .map(
       (r) => `<div class="fb-rank-row${r.isMe ? ' me' : ''}">
@@ -9610,16 +10174,13 @@ function renderFriends() {
 
   const chatHTML = f
     ? `<div class="panel" id="fb-chat">
-        <h3>和 ${esc(f.alias || '搭子')} 的私聊 <span class="sd">· ${Number(f.tier) === 2 ? '战友档' : '搭子档'} · ${quota}/${cap} 条今日额度 · 消息 24h 焚毁</span></h3>
-        ${friendTierBadge(Number(f.tier) || 1)} <span class="sd">${esc((window.PQFriend.TIERS && window.PQFriend.TIERS[Number(f.tier)] || {}).desc || '')}</span>
-        ${
+        <h3>和 ${esc(f.alias || '搭子')} 的私聊 <span class="sd">· ${Number(f.tier) === 2 ? '战友档' : '搭子档'} · ${quota}/${cap} 条今日额度 · 消息 24h 焚毁</span></h3>${friendTierBadge(Number(f.tier) || 1)} <span class="sd">${esc((window.PQFriend.TIERS && window.PQFriend.TIERS[Number(f.tier)] || {}).desc || '')}</span>${
           gateMsg && !gateMsg.ok
-            ? `<div class="sd" style="margin-top:8px;color:#c0392b">🚫 ${esc(gateMsg.reason)}</div>`
-            : `<div class="sd" style="margin-top:8px">✅ 可以发：纯文本${Number(f.tier) === 2 ? ' + 打卡截图 + 计划包（二次确认）' : ' + 软件<em>内</em>链接'}。禁图片/文件/外部链接，防微商入口。</div>`
+            ? `<div class="sd" style="margin-top:8px;color:#c0392b">${esc(gateMsg.reason)}</div>`
+            : `<div class="sd" style="margin-top:8px">可以发：纯文本${Number(f.tier) === 2 ? ' + 打卡截图 + 计划包（二次确认）' : ' + 软件<em>内</em>链接'}。禁图片/文件/外部链接，防微商入口。</div>`
         }
         ${friendPactHTML(f, my)}
-        <div class="fb-log" id="fb-log">
-          ${(st.chatMsgs || [])
+        <div class="fb-log" id="fb-log">${(st.chatMsgs || [])
             .map((m) => {
               const left = window.PQFriend.burnLeft(m, Date.now());
               const h = Math.max(0, Math.floor(left / 3600e3));
@@ -9631,24 +10192,23 @@ function renderFriends() {
                 ? fblib.splitLinks(m.text || '').map((seg) => {
                     if (!seg.link) return esc(seg.text);
                     if (seg.link.kind === 'pk') {
-                      return `<button class="btn small pk-challenge" data-pk="${esc(encodeURIComponent(JSON.stringify(seg.link)))}">⚔️ 应战 ${esc(seg.link.name)}（战力 ${Number(seg.link.rate) || 0}）</button>`;
+                      return `<button class="btn small pk-challenge" data-pk="${esc(encodeURIComponent(JSON.stringify(seg.link)))}">应战 ${esc(seg.link.name)}（战力 ${Number(seg.link.rate) || 0}）</button>`;
                     }
                     if (seg.link.kind === 'aci') return aciLinkButton(seg.link);
                     return esc(seg.text); // 好友区不解析 room/legion 链接，避免误入
                   }).join('')
                 : esc(m.text || '');
-              return `<div class="fb-msg${remind ? ' remind' : ''}"><span class="sd">${remind ? '🤖 自动提醒' : '🔥'} ${h}h${min}m 后焚毁</span><div>${bodyHtml}</div></div>`;
+              return `<div class="fb-msg${remind ? ' remind' : ''}"><span class="sd">${remind ? '自动提醒' : ''} ${h}h${min}m 后焚毁</span><div>${bodyHtml}</div></div>`;
             })
             .join('') || '<div class="sd">还没聊过。说第一句（先各自把完成率干到 50%）。</div>'}
         </div>
         <div class="lg-fields" style="margin-top:8px">
           <input class="input" id="fb-text" maxlength="200" placeholder="${gateMsg && !gateMsg.ok ? esc(gateMsg.reason) : '说点正事（纯文本）'}" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} />
           <button class="btn" id="fb-send" ${gateMsg && !gateMsg.ok ? 'disabled' : ''}>发</button>
-          <button class="btn small ghost" id="fb-aci" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} title="转发阿刺状态（pq:// 链接，不连账号）">🌵 阿刺</button>
-          ${
+          <button class="btn small ghost" id="fb-aci" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} title="转发阿刺状态（pq:// 链接，不连账号）">阿刺</button>${
             Number(f.tier) === 2
-              ? `<button class="btn small ghost" id="fb-shot" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} title="打卡截图互证（F2）">📸 截图</button>
-                 <button class="btn small ghost" id="fb-plan" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} title="转发计划包（F2，对方二次确认+沙箱）">📋 计划包</button>`
+              ? `<button class="btn small ghost" id="fb-shot" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} title="打卡截图互证（F2）">截图</button>
+                 <button class="btn small ghost" id="fb-plan" ${gateMsg && !gateMsg.ok ? 'disabled' : ''} title="转发计划包（F2，对方二次确认+沙箱）">计划包</button>`
               : ''
           }
         </div>
@@ -9656,7 +10216,7 @@ function renderFriends() {
     : '';
 
   el.innerHTML = `
-    <h2>🤝 好友区</h2>
+    <h2>好友区</h2>
     <div class="panel">
       <h3>结缘规则 <span class="sd">· 我今日完成率 ${my}%</span></h3>
       <div class="sd">不能搜陌生人私信——防约炮防微商。结缘只走三条正路：<b>双人自习室</b>（同房打卡过）、<b>对赌契约</b>（互为监督人）、<b>问答申请</b>（答对方出的问题）。私聊双方今日完成率 ≥${L.RATE_GATE || 50}% 才能发，两边都摆烂输入框直接灰掉。</div>
@@ -9677,19 +10237,16 @@ function renderFriends() {
       </div>
     </div>
     <div class="panel">
-      <h3>待处理申请 <span class="sd">· ${gateRows ? gateIds.length + ' 条' : '没有'}</span></h3>
-      ${gateRows || '<div class="sd">没有人给你出题。先去自习房和契约里认识人。</div>'}
+      <h3>待处理申请 <span class="sd">· ${gateRows ? gateIds.length + ' 条' : '没有'}</span></h3>${gateRows || '<div class="sd">没有人给你出题。先去自习房和契约里认识人。</div>'}
     </div>
     <div class="panel">
       <h3>任务排行 <span class="sd">· 按今日完成率 · 我完成率 ${my}% · 平分按昵称序</span></h3>
       <div class="fb-rank">${friendRankHTML()}</div>
     </div>
     <div class="panel">
-      <h3>我的搭子 <span class="sd">· ${uids.length}/${L.MAX_FRIENDS || 20} 人 · F1→F2 要双方当日全勤，次日升级；断勤退 F1，连续 ${L.SLUMP_LIMIT || 3} 天断勤自动解缘</span></h3>
-      ${friendRows || '<div class="sd">还没有搭子。</div>'}
+      <h3>我的搭子 <span class="sd">· ${uids.length}/${L.MAX_FRIENDS || 20} 人 · F1→F2 要双方当日全勤，次日升级；断勤退 F1，连续 ${L.SLUMP_LIMIT || 3} 天断勤自动解缘</span></h3>${friendRows || '<div class="sd">还没有搭子。</div>'}
       <div class="lg-fields" style="margin-top:8px"><button class="btn ghost small" id="fb-settle">结算昨日全勤（升级/降档）</button></div>
-    </div>
-    ${chatHTML}
+    </div>${chatHTML}
   `;
 
   bindFriendControls();
@@ -9780,7 +10337,7 @@ function bindFriendControls() {
       const okNow = await confirmDialog('提前结算这份契约？', '漏掉的天照样按天扣押金，扣完剩下的退回。');
       if (!okNow) return;
       const r = await api.friendPactSettle({ uid: friendChatUid });
-      if (r && r.ok) toast(r.pass ? '全勤！押金全退 ✅' : `已结算：漏 ${r.missed} 天，扣 ${r.penalty} 分`, `退回 ${r.refund} 分`);
+      if (r && r.ok) toast(r.pass ? '全勤！押金全退 ' : `已结算：漏 ${r.missed} 天，扣 ${r.penalty} 分`, `退回 ${r.refund} 分`);
       else toast('没结成', (r && r.message) || '', true);
       await friendRefresh();
     };
@@ -9805,7 +10362,7 @@ function bindFriendControls() {
     aciBtn.onclick = async () => {
       const link = await aciShareLink();
       if (!link) return toast('发不了阿刺链接', '阿刺状态还没准备好', true);
-      const r = await api.friendSend({ uid: friendChatUid, text: '🌵 我的阿刺状态：' + link, kind: 'text' });
+      const r = await api.friendSend({ uid: friendChatUid, text: '我的阿刺状态：' + link, kind: 'text' });
       if (!r || !r.ok) {
         toast('没发出去', (r && r.message) || '', true);
         alaScold('friend', (r && r.message) || '门槛没过');
@@ -9816,7 +10373,7 @@ function bindFriendControls() {
   const shot = $('#fb-shot');
   if (shot)
     shot.onclick = async () => {
-      const r = await api.friendSend({ uid: friendChatUid, text: '📸 打卡截图互证（今日全勤）', kind: 'shot' });
+      const r = await api.friendSend({ uid: friendChatUid, text: '打卡截图互证（今日全勤）', kind: 'shot' });
       if (!r || !r.ok) {
         toast('没发出去', (r && r.message) || '', true);
         alaScold('friend', (r && r.message) || '门槛没过');
@@ -9827,7 +10384,7 @@ function bindFriendControls() {
   const plan = $('#fb-plan');
   if (plan)
     plan.onclick = async () => {
-      const r = await api.friendSend({ uid: friendChatUid, text: '📋 转发了一个计划包（导入需二次确认，先进 24h 沙箱）', kind: 'plan' });
+      const r = await api.friendSend({ uid: friendChatUid, text: '转发了一个计划包（导入需二次确认，先进 24h 沙箱）', kind: 'plan' });
       if (!r || !r.ok) {
         toast('没发出去', (r && r.message) || '', true);
         alaScold('friend', (r && r.message) || '门槛没过');
@@ -9844,7 +10401,7 @@ const buddyBridge = {
   friends: () => friendCache,
   addPlan: async (payload, password) => {
     const plan = {
-      icon: '🎯', color: 'indigo', when: 'time', time: '09:00', days: [1, 2, 3, 4, 5],
+      icon: '', color: 'indigo', when: 'time', time: '09:00', days: [1, 2, 3, 4, 5],
       points: 20, allowProcs: [], needConfirm: false, enabled: true, desc: '',
       ...(payload || {}),
     };
@@ -9988,14 +10545,14 @@ function applyTheme() {
 function updateSideCard() {
   const p = state.profile;
   $('#side-lv').textContent = `Lv.${p.level}`;
-  $('#side-streak').textContent = `🔥 ${p.streak} 天`;
+  $('#side-streak').textContent = `连续 ${p.streak} 天`;
   $('#side-bar').style.width = Math.max(0, Math.min(100, (p.levelCur / p.levelNeed) * 100)) + '%';
-  $('#side-lv-sub').textContent = `${p.levelCur} / ${p.levelNeed} 积分`;
+  $('#side-lv-sub').textContent = `${p.levelCur} / ${p.levelNeed} 里程`;
 }
 
 /* ---------------- 微信式消息弹窗（去重 / 不限频合并 / 离线聚合 / 免打扰分粒度） ----------------
  * 引擎在 msg-center.js（纯逻辑可单测），这里只做三件事：
- *   把各路消息喂给它、点弹窗时跳对地方、以及把未读数画成导航小点。
+ * 把各路消息喂给它、点弹窗时跳对地方、以及把未读数画成导航小点。
  */
 function initMsgCenter() {
   if (!window.PQMsgCenter || msgCenter) return;
@@ -10086,7 +10643,7 @@ function notifyRoomMsg(msg, mine) {
     kind: 'room',
     convId: code,
     name: (state && state.room && (state.room.name || state.room.title)) || '自习房',
-    avatar: '🪑',
+    avatar: '房',
     from: msg.from,
     text: msg.text,
     id: msg.id,
@@ -10127,7 +10684,7 @@ function notifyChannelMsgs(C) {
       kind: 'channel',
       convId: code,
       name: '军团频道',
-      avatar: '📣',
+      avatar: '团',
       from: m.alias,
       text: m.text,
       id: m.id,
@@ -10160,7 +10717,7 @@ function startFriendInboxPoll() {
           kind: 'friend',
           convId: uid,
           name: t.alias,
-          avatar: '💬',
+          avatar: '',
           text: t.text,
           id: t.id,
           count: t.count,
@@ -10174,7 +10731,7 @@ function startFriendInboxPoll() {
   friendInboxTimer = setInterval(tick, 15000);
 }
 
-/* 设置页：全局开关 + 静音名单（弹窗上的 🔕 会往这里加） */
+/* 设置页：全局开关 + 静音名单（弹窗上的「静音」会往这里加） */
 function msgCenterPanelHtml() {
   if (!msgCenter) return '';
   const on = msgCenter.getGlobal();
@@ -10188,7 +10745,7 @@ function msgCenterPanelHtml() {
           </div>`
         )
         .join('')
-    : '<div class="sd">还没有静音的会话。弹窗右上角 🔕 可以把「这个人 / 这个房间 / 这个频道」单独静音——静音只是不弹窗，未读照常记着。</div>';
+    : '<div class="sd">还没有静音的会话。弹窗右上角「静音」可以把「这个人 / 这个房间 / 这个频道」单独静音——静音只是不弹窗，未读照常记着。</div>';
   return `
     <div class="panel">
       <h3>消息提醒</h3>
@@ -10200,8 +10757,7 @@ function msgCenterPanelHtml() {
         <div class="switch ${on ? 'on' : ''}" data-msgpop="global"></div>
       </div>
       <div class="mc-list">
-        <div class="st" style="font-size:13px;margin-bottom:6px">单独静音（${list.length}）</div>
-        ${rows}
+        <div class="st" style="font-size:13px;margin-bottom:6px">单独静音（${list.length}）</div>${rows}
       </div>
       <div class="sd" style="margin-top:8px">同一会话刷屏不会刷出十几个窗，只会合成「N 条新消息」；离线堆着的消息也一样，开机只弹一次汇总。</div>
     </div>`;
@@ -10234,11 +10790,96 @@ function switchView(name) {
   render(true, true); // 切换视图必须立即重绘，且新视图从顶部开始，不受「打字中跳过」影响
 }
 
+/* ================= 隐形遮挡守卫 =================
+ * 3.0.0 用户报过一个症状：软件中间有一块看不见的区域，鼠标进去以后滚轮不动、点也没反应。
+ * 病根是「透明但还在吃鼠标」的浮层（固定定位、透明度接近 0、没有文字、面积不小）。
+ * 这里不删任何元素，只把这类图层的 pointer-events 关掉；看得见的东西一律不碰。
+ */
+function installGhostGuard() {
+  const guard = () => {
+    const limit = window.innerWidth * window.innerHeight * 0.06; // 超过视口 6% 才算「一块」，小图标不管
+    $$('body *').forEach((el) => {
+      if (el.dataset.pqGhost === 'off') return;
+      const cs = getComputedStyle(el);
+      if (cs.pointerEvents === 'none') return;
+      if (cs.position !== 'fixed' && cs.position !== 'absolute') return;
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      if (Number(cs.opacity) >= 0.06) return;
+      if ((el.innerText || '').trim()) return; // 有字的是真内容（哪怕在淡出），不动
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height < limit) return;
+      el.style.pointerEvents = 'none';
+      el.dataset.pqGhost = 'off';
+    });
+  };
+  guard();
+  setInterval(guard, 1500);
+
+  /* 滚轮兜底：鼠标落在「自己不会滚」的东西上时，把滚动交给主视图。
+     只在没有任何祖先能滚的情况下接管，所以正常滚动不会被滚两次。 */
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey || e.defaultPrevented) return;
+      if (document.querySelector('.modal-mask')) return; // 弹窗开着就让弹窗自己管，别把背后的页面滚走
+      const view = $('#view');
+      if (!view || view.scrollHeight <= view.clientHeight + 1) return;
+      let n = e.target instanceof Element ? e.target : null;
+      while (n && n !== document.documentElement) {
+        const oy = getComputedStyle(n).overflowY;
+        if (/auto|scroll/.test(oy) && n.scrollHeight > n.clientHeight + 1) return; // 有能滚的祖先，交给它
+        if (n === document.body) break;
+        n = n.parentElement;
+      }
+      const step = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY;
+      const before = view.scrollTop;
+      view.scrollTop = before + step;
+      if (view.scrollTop !== before) e.preventDefault();
+    },
+    { passive: false }
+  );
+}
+
 async function boot() {
   await api.shopInit(); // 首次使用预置默认商城商品
   state = await api.getState();
+  await refreshIdentity();
+  await refreshCognition();
   render();
-  bindRoomEvents();
+  /* 身份系统的两个入场时机：
+   *   没写过誓言 → 强制抛锚（可写一个字，跳过要付心理成本）
+   *   写过但今天还没见过 → 让阿刺先开口，而不是让用户盯着一屏空任务 */
+  if (idn && idn.needVow) setTimeout(() => showVowModal(), 900);
+  else if (idn && !idn.greetedToday) {
+    api.identityGreet().then((g) => {
+      if (g && g.greeting) setTimeout(() => showGreetCard(g.greeting, g.carry), 900);
+    });
+  }
+  /* 上一次是关机 / 强杀 / 直接断掉，不是走弹窗退出的：这条补说一次，
+     不管你是怎么关的，昨天的账都还在这儿 */
+  if (idn && idn.carry && !(idn.greetedToday)) {
+    setTimeout(() => {
+      try {
+        const t = document.createElement('div');
+        t.className = 'greet-toast carry';
+        t.innerHTML = `<div class="greet-aci">${aciMarkSvg(20)}</div><div class="greet-body"><b>昨账未销</b><span>${esc(idn.carry)}</span></div>`;
+        document.body.appendChild(t);
+        requestAnimationFrame(() => t.classList.add('in'));
+        setTimeout(() => t.classList.remove('in'), 8200);
+        setTimeout(() => { try { t.remove(); } catch (_) {} }, 9000);
+      } catch (_) {}
+    }, 7600);
+  }
+  /* 节律提醒：每天最多一次；连续第 4 天起自动闭嘴；生日闭嘴券生效期间完全不说话。
+     刚设誓言时不插话——先让坐标立住，再谈状态。 */
+  if (cog && cog.remind && cog.remind.due && !(cog.halo && cog.halo.silentLeft > 0) && !(idn && idn.needVow)) {
+    setTimeout(() => {
+      showRhythmBanner(cog.remind.line);
+      try { api.cognitionRemindAck(); } catch (_) {}
+    }, 2600);
+  }
+  api.onQuitWarn((payload) => showQuitWarn(payload));  bindRoomEvents();
+  installGhostGuard(); // 隐形遮挡守卫：空浮层不吃鼠标 + 滚轮总能带着页面走
   api.onToast((t) => toast(t.msg, t.sub || '', true));
   initMsgCenter();
   // 调试：?view=study 直接进入指定视图
@@ -10277,6 +10918,7 @@ async function boot() {
   unsubState = api.onState((s) => {
     state = s;
     applyOverwriteState(s && s.overwrite); // 换皮 / 养成冻结标记
+    refreshIdentity(); // 里程 / 称号 / 周报跟着账本走，不另存一份
     render();
   });
 
@@ -10307,8 +10949,7 @@ async function boot() {
   if (window.PQCloud && typeof PQCloud.start === 'function') {
     PQCloud.start({
       workbuddyLogin: false, // 桌面版是本地文件页面，账号授权登录的网页跳转回不来
-      onConflict: () =>
-        confirmDialog(
+      onConflict: () =>confirmDialog(
           '这个账号云端已有数据',
           '点「确定」用云端记录覆盖本机；点「取消」保留本机，并把本机数据上传覆盖云端。'
         ).then((ok) => (ok ? 'remote' : 'local')),
@@ -10324,10 +10965,11 @@ async function boot() {
     });
   }
 
-  // 新手引导：首次打开自动播一次（延迟，避开启动时的其他弹窗）；看完写 guideDone
-  if (window.PQOnboarding && window.PQOnboarding.shouldShow(state.settings)) {
-    setTimeout(() => { if (!Guide.isActive()) Guide.start(); }, 700);
-  }
+  /* 新手引导：首次打开自动播一次。
+   * 顺序硬性规定 —— 先「设置锚点」（契约誓言），再「使用介绍」。
+   * 需要抛锚时这里不启动，等誓言写完/跳过，由 showVowModal 收尾时调 maybeStartGuide()；
+   * 否则 700ms 后直接介绍。两条路都不会同时出现两个弹窗。 */
+  if (!(idn && idn.needVow)) maybeStartGuide(700);
 
   // 每分钟刷新一次「今日」视图，让错过/待打卡状态自动流转
   setInterval(() => {
@@ -10369,6 +11011,27 @@ async function boot() {
 }
 
 boot();
+
+/* ================= 银色启动屏：1.7s 内自动销毁 =================
+ * 纯黑底 + 银色商标，0.3s 淡入 + 一道斜向高光，停留后整体淡出。
+ * 不做「跳过」按钮、不做彩色/旋转特效——它只是遮住初始化那一小段空白。 */
+(function splashBoot() {
+  const el = document.getElementById('splash');
+  if (!el) return;
+  const started = Date.now();
+  const MIN_SHOW = 1200; // 至少停留 1.2s，避免一闪而过像闪屏故障
+  const dismiss = () => {
+    const wait = Math.max(0, MIN_SHOW - (Date.now() - started));
+    setTimeout(() => {
+      el.classList.add('out');
+      setTimeout(() => { try { el.remove(); } catch (_) {} }, 520);
+    }, wait);
+  };
+  if (document.readyState === 'complete') dismiss();
+  else window.addEventListener('load', dismiss, { once: true });
+  /* 兜底：2.2s 后无论加载是否完成都收掉，绝不让启动屏挡住操作 */
+  setTimeout(dismiss, 2200);
+})();
 
 /* ================= 新手引导：首次打开用箭头 + 文字走一遍 =================
  * 步骤表与状态判定在 onboarding.js（双端同源，可单测）；这里只做 DOM 演出。
@@ -10547,9 +11210,9 @@ async function fortressRefresh() {
     if (!window.api || typeof api.fortressTick !== 'function') return null;
     const r = await api.fortressTick();
     fortressView = (r && r.view) || r || null;
-    if (r && r.tick && r.tick.message) toast('🏰 熔断等待中', r.tick.message, true);
+    if (r && r.tick && r.tick.message) toast('熔断等待中', r.tick.message, true);
     if (fortressView && fortressView.released && fortressView.releaseLine) {
-      toast('🏰 堡垒已解除', fortressView.releaseLine, true);
+      toast('堡垒已解除', fortressView.releaseLine, true);
     }
   } catch (_) {}
   const on = !!(fortressView && fortressView.state && fortressView.state !== 'off');
@@ -10561,7 +11224,7 @@ async function fortressRefresh() {
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'fortress-guest-bar';
-      bar.innerHTML = '<span>👤 访客模式：只能查看任务与记录，不能改动任何东西</span><button id="fg-exit">退出访客</button>';
+      bar.innerHTML = '<span>访客模式：只能查看任务与记录，不能改动任何东西</span><button id="fg-exit">退出访客</button>';
       document.body.appendChild(bar);
       const ex = bar.querySelector('#fg-exit');
       if (ex) ex.onclick = () => { fortressGuestMode = false; fortressRefresh(); };
@@ -10585,28 +11248,26 @@ function refreshFortressUI() {
 
 function fortressPanelHTML() {
   const v = fortressView;
-  const head = `<div class="panel fortress-panel"><h3>🏰 堡垒模式</h3>`;
+  const head = `<div class="panel fortress-panel"><h3>堡垒模式</h3>`;
   if (!v || v.state === 'off') {
     return `${head}
       <div class="set-row">
         <div class="set-info">
           <div class="st">把自己锁进堡垒，把钥匙交给自己的决心</div>
           <div class="sd">自愿开启。开启后用<b>你现有的守护密码</b>——和强制模式同一把，不用多记一个。
-          开启后窗口置顶、无法直接关闭或退出。忘记密码走同一套救援：设置 →「🔑 忘记守护密码」，
+          开启后窗口置顶、无法直接关闭或退出。忘记密码走同一套救援：设置 →「忘记守护密码」，
           密码提示 → 一次性恢复码 → 邮箱熔断，一张码开所有的锁。开启后有 24 小时冷静期，可无条件取消（仅一次）。</div>
         </div>
         <button class="btn small" id="ft-open">开启</button>
       </div>
     </div>`;
   }
-  const badge = v.state === 'cooling' ? `🟡 冷静期（${fortressFmtLeft(v.coolingEndsAt - Date.now())}后正式生效）`
-    : v.state === 'meltdown' ? `🔴 熔断等待中（${fortressFmtLeft(v.meltdownEndsAt - Date.now())}后自动解除）`
-    : `🟢 守护中 · 已坚守 ${v.days} 天`;
-  const archive = (v.archive || []).slice(-5).reverse().map((a) =>
-    `<div class="ft-archive-row"><span class="ft-date">${esc(a.date)}</span>${esc(a.note)}</div>`).join('');
+  const badge = v.state === 'cooling' ? `冷静期（${fortressFmtLeft(v.coolingEndsAt - Date.now())}后正式生效）`
+    : v.state === 'meltdown' ? `熔断等待中（${fortressFmtLeft(v.meltdownEndsAt - Date.now())}后自动解除）`
+    : `守护中 · 已坚守 ${v.days} 天`;
+  const archive = (v.archive || []).slice(-5).reverse().map((a) =>`<div class="ft-archive-row"><span class="ft-date">${esc(a.date)}</span>${esc(a.note)}</div>`).join('');
   return `${head}
-    <div class="ft-badge">${badge}</div>
-    ${v.state === 'cooling' ? `
+    <div class="ft-badge">${badge}</div>${v.state === 'cooling' ? `
       <div class="set-row">
         <div class="set-info"><div class="st">冷静期内可无条件取消</div>
         <div class="sd">正式生效后就没有这个按钮了——取消机会只有这一次，想清楚再点。</div></div>
@@ -10630,8 +11291,7 @@ function fortressPanelHTML() {
         ? '堡垒和强制模式共用一把守护密码——救援走同一扇门：密码提示、一次性恢复码、邮箱熔断，一张码开所有的锁。'
         : `密码提示${v.hasHint ? '已设置' : '未设置'} · 恢复码${v.hasRecovery ? '可用（仅一次）' : '已用掉或未生成'} · 身份熔断（密保${v.hasQuestion ? '已设置' : '未设置，可直接发起'}）`}</div></div>
       <button class="btn small ghost" id="ft-forgot">${v.unified ? '去救援' : '救援通道'}</button>
-    </div>
-    ${v.hasGuest ? `<div class="set-row"><div class="set-info"><div class="st">访客模式</div>
+    </div>${v.hasGuest ? `<div class="set-row"><div class="set-info"><div class="st">访客模式</div>
       <div class="sd">只能查看任务与记录，不能改动任何东西。电脑要借给别人时用。</div></div>
       <button class="btn small ghost" id="ft-guest">进入访客</button></div>` : ''}
     <div class="ft-archive"><div class="ft-archive-head">堡垒档案（${v.violations} 次违约记录，永久留存）</div>${archive || '<div class="ft-archive-row">干干净净。继续保持。</div>'}</div>
@@ -10646,7 +11306,7 @@ function bindFortressPanel() {
     const okGo = await confirmDialog('取消堡垒模式？', '冷静期取消仅此一次，不留违约记录。取消后再开启，就没有回头路了。');
     if (!okGo) return;
     const r = await api.fortressCoolingCancel();
-    toast(r.ok ? '🏰 堡垒已拆除' : '取消失败', r.ok ? (r.line || '') : (r.reason || ''), !r.ok);
+    toast(r.ok ? '堡垒已拆除' : '取消失败', r.ok ? (r.line || '') : (r.reason || ''), !r.ok);
     await fortressRefresh();
     refreshFortressUI();
   };
@@ -10672,13 +11332,12 @@ async function openFortressSetup() {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:460px">
-      <h3>🏰 ${hasGuard ? '用你的守护密码' : '设一个守护密码（只有这一个）'}</h3>
+      <h3>${hasGuard ? '用你的守护密码' : '设一个守护密码（只有这一个）'}</h3>
       <p class="modal-sub">${hasGuard
         ? '堡垒和强制模式共用同一把守护密码——不用再背一个新的。输对现在那把就行。'
         : '这把密码同时管强制模式和堡垒模式，后建立即生效。密码提示和备用邮箱是忘密码时的救援通道，必填。'}</p>
       <input class="input" id="ft-pw" type="password" placeholder="${hasGuard ? '现在的守护密码' : '守护密码（不少于 8 位）'}">
-      <input class="input" id="ft-pw2" type="password" placeholder="再输一次">
-      ${hasGuard ? '' : `
+      <input class="input" id="ft-pw2" type="password" placeholder="再输一次">${hasGuard ? '' : `
       <input class="input" id="ft-hint" type="text" maxlength="60" placeholder="密码提示（必填）：如「第一次全马完赛时间」">
       <input class="input" id="ft-mail" type="text" maxlength="120" placeholder="备用邮箱（必填）：熔断验证用">`}
       <input class="input" id="ft-q" type="text" maxlength="60" placeholder="密保问题（可选）：如「我大学宿舍的门牌号」">
@@ -10720,9 +11379,9 @@ async function openFortressSetup() {
     mask.remove();
     if (r.recoveryCode) {
       guardShowRecoveryCode(r.recoveryCode, r.line || '');
-      toast('🏰 堡垒落成', '这把密码以后同时管强制模式和堡垒模式');
+      toast('堡垒落成', '这把密码以后同时管强制模式和堡垒模式');
     } else {
-      toast('🏰 堡垒落成', r.line || '');
+      toast('堡垒落成', r.line || '');
     }
     await fortressRefresh();
     refreshFortressUI();
@@ -10734,14 +11393,13 @@ function fortressShowRecoveryCode(code, line) {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:440px">
-      <h3>🔑 你的备用恢复码</h3>
-      ${line ? `<p class="modal-sub">${esc(line)}</p>` : ''}
+      <h3>你的备用恢复码</h3>${line ? `<p class="modal-sub">${esc(line)}</p>` : ''}
       <div class="ft-code">${esc(code)}</div>
       <p class="modal-sub">此码仅可使用一次，使用后堡垒模式立即解除。请打印 / 截图 / 抄下来——弄丢了，下一层救援就是 48 小时熔断。</p>
       <div class="modal-btns"><button class="btn" id="ft-saved">我已保存</button></div>
     </div>`;
   mask.addEventListener('click', (e) => {
-    if (e.target.closest('#ft-saved') || e.target === mask) { mask.remove(); toast('🏰 堡垒落成', '从现在开始，你没有退路了。'); }
+    if (e.target.closest('#ft-saved') || e.target === mask) { mask.remove(); toast('堡垒落成', '从现在开始，你没有退路了。'); }
   });
   document.body.appendChild(mask);
 }
@@ -10752,7 +11410,7 @@ function openFortressRelease(isRecall) {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:400px">
-      <h3>${isRecall ? '🔑 想起密码了？' : '🏰 解除堡垒模式'}</h3>
+      <h3>${isRecall ? '想起密码了？' : '解除堡垒模式'}</h3>
       <p class="modal-sub">${isRecall
         ? '等待期内自己输对密码解除，不算违约。'
         : '你已坚守一段时间了，确定要放弃吗？密码连错 5 次会锁 30 分钟。'}</p>
@@ -10774,7 +11432,7 @@ function openFortressRelease(isRecall) {
       return;
     }
     mask.remove();
-    toast('🏰', r.line || '', true);
+    toast('', r.line || '', true);
     await fortressRefresh();
     refreshFortressUI();
   };
@@ -10786,18 +11444,17 @@ async function openFortressForgot() {
   const v = fortressView || {};
   if (v.unified) {
     if (typeof api.guardForgotInfo === 'function') { openGuardForgot(); return; }
-    toast('去设置页找回', '堡垒和强制模式共用一把守护密码：设置 → 🔑 忘记守护密码。', true);
+    toast('去设置页找回', '堡垒和强制模式共用一把守护密码：设置 → 忘记守护密码。', true);
     return;
   }
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:460px">
-      <h3>🛟 救援通道</h3>
+      <h3>救援通道</h3>
       <div class="ft-rescue">
         <div class="ft-rescue-row">
-          <div class="ft-step-t">① 密码提示${v.hasHint ? '' : '（未设置）'}</div>
-          ${v.hasHint
+          <div class="ft-step-t">① 密码提示${v.hasHint ? '' : '（未设置）'}</div>${v.hasHint
             ? `<div class="ft-hint-line">提示：<b>${esc(v.hint)}</b></div>
                <input class="input" id="ft-f-pw" type="password" placeholder="想起来就直接输密码解除">
                <button class="btn small" id="ft-f-try">用密码解除</button>
@@ -10805,16 +11462,14 @@ async function openFortressForgot() {
             : '<div class="sd">当初没设提示。下次记得设一个。</div>'}
         </div>
         <div class="ft-rescue-row">
-          <div class="ft-step-t">② 备用恢复码${v.hasRecovery ? '（可用，仅一次）' : '（已用掉或未生成）'}</div>
-          ${v.hasRecovery ? `
+          <div class="ft-step-t">② 备用恢复码${v.hasRecovery ? '（可用，仅一次）' : '（已用掉或未生成）'}</div>${v.hasRecovery ? `
             <input class="input" id="ft-f-code" type="text" placeholder="PQRS-XXXX-XXXX-XXXX">
             <button class="btn small" id="ft-f-rec">用恢复码解除</button>
             <p class="ft-err" id="ft-f-err2"></p>` : ''}
         </div>
         <div class="ft-rescue-row">
           <div class="ft-step-t">③ 身份验证熔断（48 小时等待期）</div>
-          <div class="sd">既忘了密码又丢了恢复码的最后手段。验证密保后进入 48 小时等待期，期间每天提醒一次；到点自动解除，档案记一笔违约。</div>
-          ${v.hasQuestion ? `<div class="ft-hint-line">密保问题：<b>${esc(v.question)}</b></div>
+          <div class="sd">既忘了密码又丢了恢复码的最后手段。验证密保后进入 48 小时等待期，期间每天提醒一次；到点自动解除，档案记一笔违约。</div>${v.hasQuestion ? `<div class="ft-hint-line">密保问题：<b>${esc(v.question)}</b></div>
             <input class="input" id="ft-f-ans" type="text" placeholder="密保答案">` : ''}
           <button class="btn small" id="ft-f-melt">${v.state === 'meltdown' ? '已在熔断等待中' : '发起熔断'}</button>
           <p class="ft-err" id="ft-f-err3"></p>
@@ -10827,7 +11482,7 @@ async function openFortressForgot() {
   const done = async (r) => {
     if (r && r.ok) {
       mask.remove();
-      toast('🏰', r.line || '', true);
+      toast('', r.line || '', true);
       await fortressRefresh();
       refreshFortressUI();
       return true;
@@ -10858,7 +11513,7 @@ function openFortressGuest() {
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:360px">
-      <h3>👤 访客模式</h3>
+      <h3>访客模式</h3>
       <input class="input" id="ft-g-code" type="password" placeholder="访客码">
       <p class="ft-err" id="ft-g-err"></p>
       <div class="modal-btns">
@@ -10874,7 +11529,7 @@ function openFortressGuest() {
     mask.remove();
     fortressGuestMode = true;
     await fortressRefresh();
-    toast('👤 访客模式', r.line || '看可以，动手不行。');
+    toast('访客模式', r.line || '看可以，动手不行。');
   };
 }
 
@@ -10889,10 +11544,9 @@ function openFortressUnlock() {
     mask.id = 'fortress-lock-mask';
     mask.innerHTML = `
       <div class="modal" style="width:420px">
-        <h3>🏰 堡垒守护中${v.days ? ` · 已坚守 ${v.days} 天` : ''}</h3>
+        <h3>堡垒守护中${v.days ? ` · 已坚守 ${v.days} 天` : ''}</h3>
         <p class="modal-sub">退出需要守护密码。你确定要放弃吗？</p>
-        <input class="input" id="ftl-pw" type="password" placeholder="守护密码">
-        ${v.hasHint ? `<div class="ft-hint-line">提示：<b>${esc(v.hint)}</b></div>` : ''}
+        <input class="input" id="ftl-pw" type="password" placeholder="守护密码">${v.hasHint ? `<div class="ft-hint-line">提示：<b>${esc(v.hint)}</b></div>` : ''}
         <p class="ft-err" id="ftl-err"></p>
         <div class="modal-btns" style="flex-wrap:wrap">
           <button class="btn ghost" id="ftl-back">返回应用</button>
@@ -10914,7 +11568,7 @@ function openFortressUnlock() {
       /* 密码对：本次放行退出（堡垒状态已在 release 里解除） */
       mask.remove();
       await api.fortressAllowCloseOnce();
-      toast('🏰', r.line || '你自由了。', true);
+      toast('', r.line || '你自由了。', true);
       await fortressRefresh();
       refreshFortressUI();
       setTimeout(() => { if (window.api && api.fortressQuitNow) api.fortressQuitNow(); }, 600);
@@ -10929,6 +11583,6 @@ function openFortressUnlock() {
   setInterval(() => { if (!document.hidden) fortressRefresh(); }, 60000);
   if (typeof api.onFortressLockPrompt === 'function') api.onFortressLockPrompt(() => openFortressUnlock());
   if (typeof api.onFortressNotice === 'function') {
-    api.onFortressNotice((n) => toast(n && n.title ? n.title : '🏰 堡垒', (n && n.body) || '', true));
+    api.onFortressNotice((n) => toast(n && n.title ? n.title : '堡垒', (n && n.body) || '', true));
   }
 })();

@@ -18,7 +18,7 @@
   var REPO_URL = 'https://github.com/' + REPO_OWNER + '/' + REPO;
   var ISSUES_NEW = REPO_URL + '/issues/new';
   var DISCUSSIONS_URL = REPO_URL + '/discussions';
-  var VERSION = '2.9.11';
+  var VERSION = '3.0.0';
 
   var cached = null;
   var cachedAt = 0;

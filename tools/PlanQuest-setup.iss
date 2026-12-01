@@ -14,8 +14,8 @@
 
 [Setup]
 AppName=PlanQuest
-AppVersion=2.9.11
-AppVerName=PlanQuest 2.9.11
+AppVersion=3.0.0
+AppVerName=PlanQuest 3.0.0
 AppPublisher=PlanQuest
 DefaultDirName={localappdata}\PlanQuest\app
 DefaultGroupName=
@@ -33,7 +33,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 OutputDir=..\dist\releases
-OutputBaseFilename=PlanQuest-2.9.11-setup
+OutputBaseFilename=PlanQuest-3.0.0-setup
 SetupIconFile=..\dist\PlanQuest-win64\PlanQuest.ico
 ; 注意：不要加 [Icons] / [Registry] / [Run] —— 本安装器不改系统
 
