@@ -31,6 +31,9 @@ const livekit = require('./livekit');
 const netroom = require('./netroom');
 const discovery = require('./discovery');
 const guardian = require('./guardian');
+/* 守护密码「忘记密码」三重保险：提示 / 恢复码 / 邮箱熔断 */
+const guardRecovery = require('./pq-guard-recovery');
+const pqMailer = require('./pq-mailer');
 const alaLLM = require('./ala-llm');
 const alaWeb = require('./ala-web');
 const alaTTS = require('./ala-tts');
@@ -152,6 +155,9 @@ function defaultData() {
     focus: {},     // focus['2026-10-27'] = 专注分钟数
     mits: {},      // mits['2026-10-27'] = [{ id, text, done }] 今日三件事
     guardian: { user: '', salt: '', hash: '', whitelist: [], graylist: [], blacklist: [], enabled: false },
+    /* 守护密码找回三重保险（与 guardian 的哈希配套；永不存明文恢复码/验证码） */
+    guardPassword: guardRecovery.ensure({}),
+    guardMail: { host: '', port: 587, secure: false, user: '', pass: '', from: '' }, // 用户自配 SMTP，本机直发
     reminderStrikes: {}, // planId -> 忽略弹窗次数
     shop: { items: [], history: [] }, // 积分商城：商品与兑换记录
     goals: [],     // 目标：[{ id, title, icon, unit, total, deadline, milestones: [{ id, title, done }] }]
@@ -235,6 +241,8 @@ function normalize(d) {
   out.mits = d?.mits && typeof d.mits === 'object' ? d.mits : {};
   out.reminderStrikes = d?.reminderStrikes && typeof d.reminderStrikes === 'object' ? d.reminderStrikes : {};
   out.guardian = { ...base.guardian, ...(d?.guardian && typeof d.guardian === 'object' ? d.guardian : {}) };
+  out.guardPassword = guardRecovery.ensure(d?.guardPassword && typeof d.guardPassword === 'object' ? d.guardPassword : {});
+  out.guardMail = { ...base.guardMail, ...(d?.guardMail && typeof d.guardMail === 'object' ? d.guardMail : {}) };
   out.shop = {
     items: Array.isArray(d?.shop?.items) ? d.shop.items : [],
     history: Array.isArray(d?.shop?.history) ? d.shop.history : [],
@@ -5112,13 +5120,136 @@ function registerIpc() {
     isAdmin: await guardian.isAdmin(),
   }));
 
-  ipcMain.handle('guard:setup', (_e, { user, password }) => {
+  /* ---------------- 守护密码「忘记密码」三重保险 ---------------- *
+   * 全局统一：找回成功后清除 guardian 的哈希，并同步拆除堡垒模式，
+   * 让用户不会被任何一套锁死在电脑外。邮件全部本机直发，不经第三方。 */
+  const guardRecoveryDeps = () => ({
+    verifyPassword: (pw) => guardian.verify(pw),
+    hashSecret: (s) => require('node:crypto').createHash('sha256').update(String(s)).digest('hex'),
+    now: () => Date.now(),
+    sendMail: (to, subject, body) => {
+      const cfg = data.guardMail || {};
+      if (!cfg.host) return Promise.resolve({ ok: false, error: '未配置 SMTP，验证码改为软件内显示' });
+      return pqMailer.sendMail(cfg, to, subject, body);
+    },
+    clearPassword: () => {
+      // 清除全局守护密码 + 同步拆除堡垒（用户可见的「一套密码解开所有锁」）
+      guardian.state.user = '';
+      guardian.state.salt = '';
+      guardian.state.hash = '';
+      guardian.setEnabled(false, hasActivePlan);
+      try {
+        const fd = fortressData();
+        if (fd && fd.status !== 'off') {
+          fd.status = 'off';
+          fd.attempts = 0;
+          fd.lockedUntil = 0;
+          fortressApplyWindow();
+        }
+      } catch (_) {}
+      saveGuardian();
+      saveNow();
+      broadcast();
+    },
+  });
+
+  ipcMain.handle('guard:setup', (_e, { user, password, hint, backupEmail }) => {
     if (guardian.hasPassword()) return { ok: false, message: '密码已设置' };
     if (!password || String(password).length < 4) return { ok: false, message: '密码至少 4 位' };
     guardian.setPassword(user, password);
+    // 提示 + 备用邮箱 + 一次性恢复码（强制登记，找回三重保险的地基）
+    const rec = guardRecovery.setup(data.guardPassword, { password, hint, backupEmail }, guardRecoveryDeps());
+    if (!rec.ok) {
+      // 提示/邮箱不合法 → 回滚密码，避免留下没有救援通道的密码
+      guardian.state.user = ''; guardian.state.salt = ''; guardian.state.hash = '';
+      return { ok: false, message: rec.error };
+    }
     saveGuardian();
+    saveNow();
+    return { ok: true, recoveryCode: rec.code, line: rec.line };
+  });
+
+  /* 忘记密码：总览状态 */
+  ipcMain.handle('guard:forgotInfo', () => guardRecovery.publicInfo(data.guardPassword));
+
+  /* 第一重：输错尝试（3 次显示提示 / 5 次冷却 30 分钟） */
+  ipcMain.handle('guard:forgotAttempt', (_e, password) =>
+    guardRecovery.verifyAttempt(data.guardPassword, password, guardRecoveryDeps()));
+  ipcMain.handle('guard:forgotHint', () => guardRecovery.revealHint(data.guardPassword, guardRecoveryDeps()));
+
+  /* 第二重：一次性恢复码 */
+  ipcMain.handle('guard:forgotRecover', (_e, code) => {
+    const r = guardRecovery.useRecoveryCode(data.guardPassword, code, guardRecoveryDeps());
+    if (r.ok) { saveGuardian(); saveNow(); }
+    return r;
+  });
+
+  /* 第三重：邮箱验证熔断 */
+  ipcMain.handle('guard:forgotMeltRequest', async () => {
+    const r = await guardRecovery.meltdownRequest(data.guardPassword, guardRecoveryDeps());
+    saveNow();
+    return r;
+  });
+  ipcMain.handle('guard:forgotMeltVerify', (_e, code) => {
+    const r = guardRecovery.meltdownVerify(data.guardPassword, code, guardRecoveryDeps());
+    if (r.ok) saveNow();
+    return r;
+  });
+  ipcMain.handle('guard:forgotMeltCancel', (_e, reason) => {
+    const r = guardRecovery.meltdownCancel(data.guardPassword, reason === 'STOP' ? 'STOP' : '本人', Date.now());
+    if (r.ok) saveNow();
+    return r;
+  });
+  ipcMain.handle('guard:forgotMeltTick', () => {
+    const r = guardRecovery.meltdownTick(data.guardPassword, guardRecoveryDeps());
+    if (r.cleared || r.actions.length) saveNow();
+    return r;
+  });
+
+  /* SMTP 配置（用户本机自配，仅保存在本地数据文件） */
+  ipcMain.handle('guard:mailGet', () => ({ ...(data.guardMail || {}) }));
+  ipcMain.handle('guard:mailSet', (_e, cfg) => {
+    const c = cfg || {};
+    data.guardMail = {
+      host: String(c.host || '').trim(),
+      port: Number(c.port) || 587,
+      secure: !!c.secure,
+      user: String(c.user || '').trim(),
+      pass: String(c.pass || ''),
+      from: String(c.from || c.user || '').trim(),
+    };
+    saveNow();
     return { ok: true };
   });
+  ipcMain.handle('guard:mailTest', async () => {
+    const cfg = data.guardMail || {};
+    if (!cfg.host) return { ok: false, error: '先填 SMTP 服务器' };
+    const to = cfg.from || cfg.user;
+    const r = await pqMailer.sendMail(cfg, to, 'PlanQuest 邮件通道测试', '如果你收到这封邮件，熔断提醒就能正常发出。');
+    return r;
+  });
+
+  /* 熔断巡检：每小时检查一次（到点清除 / 每日提醒）。
+     本地软件不直接收信，STOP 由用户在「忘记密码」面板里确认，
+     邮件里的说明与面板一致——不发任何数据到第三方。 */
+  const guardMeltTimer = setInterval(() => {
+    try {
+      const r = guardRecovery.meltdownTick(data.guardPassword, guardRecoveryDeps());
+      if (r.cleared) {
+        saveNow();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('app:toast', { msg: '🏰 守护密码熔断已到期', sub: r.line || '你可以重新设置密码了。' });
+        }
+        if (r.actions.length && data.guardMail && data.guardMail.host) {
+          pqMailer.sendMail(data.guardMail, data.guardPassword.backupEmail, r.actions[0].subject, r.actions[0].body).catch(() => {});
+        }
+      } else if (r.actions.length && data.guardMail && data.guardMail.host) {
+        pqMailer.sendMail(data.guardMail, data.guardPassword.backupEmail, r.actions[0].subject, r.actions[0].body).catch(() => {});
+        saveNow();
+      }
+    } catch (_) {}
+  }, 60 * 60 * 1000);
+  if (guardMeltTimer.unref) guardMeltTimer.unref();
 
   ipcMain.handle('guard:setLists', (_e, { lists, password }) => {
     if (guardian.hasPassword() && !guardian.verify(password)) {

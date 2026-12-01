@@ -4352,6 +4352,179 @@ async function askPassword(title = '需要验证守护密码') {
   });
 }
 
+/* ================= 忘记守护密码（三重保险 · 全局统一） =================
+ * ① 提示 + 冷却回溯（输错 3 次看提示 / 5 次锁 30 分钟）
+ * ② 一次性恢复码（仅一次）
+ * ③ 邮箱验证熔断（7 天等待 + 每日提醒 + 永久违约）
+ * 桌面端专属；网页/安卓端如无对应 API 则优雅提示。 */
+function guardFmtCooldown(ms) {
+  const min = Math.max(1, Math.ceil(Number(ms || 0) / 60000));
+  return min >= 60 ? Math.floor(min / 60) + ' 小时 ' + (min % 60) + ' 分' : min + ' 分钟';
+}
+
+async function openGuardForgot() {
+  if (typeof api.guardForgotInfo !== 'function') {
+    toast('仅桌面版支持', '网页版无法管理本机守护密码', true);
+    return;
+  }
+  const fi = await api.guardForgotInfo();
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  const melt = fi.meltdown || {};
+  const canCancel = melt.requested;
+  const meltStage = melt.emailVerified
+    ? `<div class="gf-stage">熔断进行中 · 还剩 <b>${melt.daysLeft || 0} 天</b>。到期后守护密码自动清除，档案记一次永久违约。
+         ${canCancel ? '<button class="btn small ghost" id="gf-melt-cancel">想起来了 · 取消熔断</button>' : ''}</div>`
+    : '';
+
+  mask.innerHTML = `
+    <div class="modal" style="width:520px;max-height:86vh;overflow:auto">
+      <h3>🛟 忘记守护密码</h3>
+      <p class="modal-sub">这是全局守护密码，锁着强制模式和堡垒模式。找回分三层，越往下代价越大——但你永远不会被锁在外面。</p>
+
+      <div class="gf-block">
+        <div class="gf-head">① 密码提示 · 冷却回溯 <span>${fi.hasHint ? '已登记' : '未登记'}</span></div>
+        <div class="gf-body">
+          ${fi.cooldownMs > 0
+            ? `<div class="gf-warn">冷却中，还剩 ${guardFmtCooldown(fi.cooldownMs)}。</div>
+               <div class="gf-recall">你设置密码那天，完成了什么任务？<br>那天是周几？天气怎么样？<br>密码长度是几位？包含特殊字符吗？</div>`
+            : `<input class="input" id="gf-pw" type="password" placeholder="想起来就直接输入守护密码">
+               <button class="btn small" id="gf-try">验证</button>
+               <button class="btn small ghost" id="gf-hint">看密码提示（输错 3 次后可用）</button>`}
+          <p class="ft-err" id="gf-err1"></p>
+        </div>
+      </div>
+
+      <div class="gf-block">
+        <div class="gf-head">② 一次性恢复码 <span>${fi.hasRecovery ? '可用（仅一次）' : (fi.recoveryUsed ? '已用掉' : '未生成')}</span></div>
+        <div class="gf-body">
+          ${fi.hasRecovery
+            ? `<input class="input" id="gf-code" type="text" placeholder="PQ-XXXX-XXXX-XXXX">
+               <button class="btn small" id="gf-rec">用恢复码清除守护密码</button>`
+            : '<div class="gf-recall">这张码只在设置密码时显示一次。找找你当时抄的纸，或密码管理器。</div>'}
+          <p class="ft-err" id="gf-err2"></p>
+        </div>
+      </div>
+
+      <div class="gf-block">
+        <div class="gf-head">③ 邮箱验证熔断 <span>${melt.emailVerified ? '等待中' : '终极手段'}</span></div>
+        <div class="gf-body">
+          ${meltStage}
+          ${!melt.emailVerified
+            ? `<div class="gf-recall">既想不起密码、又找不到恢复码时的最后手段。验证备用邮箱后进入 <b>7 天等待期</b>，每天发提醒邮件（回复 STOP 可取消），到期清除守护密码，档案永久记一笔违约。</div>
+               <div class="gf-recall">备用邮箱：${esc(fi.backupEmail || '未登记')}</div>
+               <button class="btn small ghost" id="gf-melt-start">发起熔断</button>`
+            : ''}
+          <div id="gf-melt-verify" style="display:none">
+            <input class="input" id="gf-vcode" type="text" placeholder="邮箱收到的 6 位验证码">
+            <button class="btn small" id="gf-melt-verify-btn">验证</button>
+          </div>
+          <p class="ft-err" id="gf-err3"></p>
+        </div>
+      </div>
+
+      <div class="modal-btns"><button class="btn ghost" id="gf-close">关闭</button></div>
+    </div>`;
+  document.body.appendChild(mask);
+  const err = (id, msg) => { const el = $('#' + id, mask); if (el) el.textContent = msg || ''; };
+  $('#gf-close', mask).onclick = () => mask.remove();
+
+  const done = async (r, errId) => {
+    if (r && r.ok) {
+      mask.remove();
+      toast('🛟', r.line || '完成', true);
+      try { if (typeof refreshFortressUI === 'function') await refreshFortressUI(); } catch (_) {}
+      return true;
+    }
+    if (r) {
+      err(errId, r.line || r.error || r.message || '失败');
+      if (r.hint) err('gf-err1', '提示：' + r.hint);
+    }
+    return false;
+  };
+
+  const tryBtn = $('#gf-try', mask);
+  if (tryBtn) tryBtn.onclick = async () => {
+    const r = await api.guardForgotAttempt($('#gf-pw', mask).value);
+    if (!(await done(r, 'gf-err1')) && r && r.hint) err('gf-err1', '提示：' + r.hint);
+  };
+  const hintBtn = $('#gf-hint', mask);
+  if (hintBtn) hintBtn.onclick = async () => {
+    const r = await api.guardForgotHint();
+    if (r && r.ok) err('gf-err1', '提示：' + r.hint);
+    else err('gf-err1', (r && r.line) || '还不能用。');
+  };
+  const recBtn = $('#gf-rec', mask);
+  if (recBtn) recBtn.onclick = async () => {
+    await done(await api.guardForgotRecover($('#gf-code', mask).value), 'gf-err2');
+  };
+  const meltStart = $('#gf-melt-start', mask);
+  if (meltStart) meltStart.onclick = async () => {
+    const r = await api.guardForgotMeltRequest();
+    if (r && r.ok) {
+      $('#gf-melt-verify', mask).style.display = 'block';
+      err('gf-err3', (r.mailOk ? '验证码已发到邮箱。' : '邮件未发出：' + (r.mailError || '未配 SMTP') + '。演示码在下方显示一次。') + (r.code ? ' 本次验证码：' + r.code : ''));
+      meltStart.style.display = 'none';
+    } else err('gf-err3', (r && r.line) || '发起失败');
+  };
+  const meltVerifyBtn = $('#gf-melt-verify-btn', mask);
+  if (meltVerifyBtn) meltVerifyBtn.onclick = async () => {
+    await done(await api.guardForgotMeltVerify($('#gf-vcode', mask).value.trim()), 'gf-err3');
+  };
+  const meltCancel = $('#gf-melt-cancel', mask);
+  if (meltCancel) meltCancel.onclick = async () => {
+    const ok = await confirmDialog('取消熔断？', '想起来了就取消，档案只记一笔「放弃」，不清密码。');
+    if (ok) await done(await api.guardForgotMeltCancel('本人'), 'gf-err3');
+  };
+}
+
+/* SMTP 配置：用户自配、本机直发，不经过任何第三方服务器 */
+async function openGuardMailSetup() {
+  if (typeof api.guardMailGet !== 'function') { toast('仅桌面版支持', '', true); return; }
+  const cfg = await api.guardMailGet();
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:460px;max-height:86vh;overflow:auto">
+      <h3>📮 熔断邮件通道（SMTP）</h3>
+      <p class="modal-sub">用自己的邮箱发熔断验证码和每日提醒。服务器、账号、授权码只保存在本机，PlanQuest 不上传、不代发。</p>
+      <input class="input" id="gm-host" placeholder="SMTP 服务器，如 smtp.qq.com" value="${esc(cfg.host || '')}">
+      <div style="display:flex;gap:8px">
+        <input class="input" id="gm-port" type="number" placeholder="端口" value="${esc(String(cfg.port || 587))}" style="width:100px">
+        <label class="gf-check"><input type="checkbox" id="gm-secure" ${cfg.secure ? 'checked' : ''}> SSL/TLS（465 勾选，587 不勾）</label>
+      </div>
+      <input class="input" id="gm-user" placeholder="邮箱账号" value="${esc(cfg.user || '')}">
+      <input class="input" id="gm-pass" type="password" placeholder="授权码（不是登录密码）" value="${esc(cfg.pass || '')}">
+      <input class="input" id="gm-from" placeholder="发件人显示邮箱（默认同账号）" value="${esc(cfg.from || '')}">
+      <p class="ft-err" id="gm-err"></p>
+      <div class="modal-btns">
+        <button class="btn ghost" id="gm-close">关闭</button>
+        <button class="btn ghost" id="gm-test">发测试邮件</button>
+        <button class="btn" id="gm-save">保存</button>
+      </div>
+    </div>`;
+  document.body.appendChild(mask);
+  const collect = () => ({
+    host: $('#gm-host', mask).value.trim(),
+    port: Number($('#gm-port', mask).value) || 587,
+    secure: !!$('#gm-secure', mask).checked,
+    user: $('#gm-user', mask).value.trim(),
+    pass: $('#gm-pass', mask).value,
+    from: $('#gm-from', mask).value.trim(),
+  });
+  $('#gm-close', mask).onclick = () => mask.remove();
+  $('#gm-save', mask).onclick = async () => {
+    await api.guardMailSet(collect());
+    mask.remove();
+    toast('📮', 'SMTP 已保存到本机', true);
+  };
+  $('#gm-test', mask).onclick = async () => {
+    await api.guardMailSet(collect());
+    const r = await api.guardMailTest();
+    $('#gm-err', mask).textContent = r.ok ? '测试邮件已发出，去收件箱看看。' : ('发送失败：' + (r.error || '未知错误'));
+  };
+}
+
 async function renderGuard() {
   guardInfo = await api.guardInfo();
   const g = guardInfo;
@@ -4388,12 +4561,15 @@ async function renderGuard() {
         : `
       <div class="panel">
         <h3>① 创建守护账户</h3>
-        <p class="list-desc">设置后，修改名单、开关强制模式、更改计划都需要输入密码。密码只在本机保存哈希，绝不上传明文。</p>
-        <div style="display:flex;gap:10px;max-width:520px">
-          <input class="input" id="g-user" placeholder="账户名" style="flex:1"/>
-          <input class="input" id="g-pass" type="password" placeholder="密码（至少4位）" style="flex:1"/>
-          <button class="btn" id="g-setup">创建</button>
+        <p class="list-desc">设置后，修改名单、开关强制模式、更改计划都需要输入密码。密码只在本机保存哈希，绝不上传明文。密码提示和备用邮箱<b>必填</b>——这是忘密码时的前两道救援，守护密码无法直接找回。</p>
+        <div style="display:flex;gap:10px;max-width:560px;flex-wrap:wrap">
+          <input class="input" id="g-user" placeholder="账户名" style="flex:1;min-width:140px"/>
+          <input class="input" id="g-pass" type="password" placeholder="守护密码（至少4位）" style="flex:1;min-width:160px"/>
+          <input class="input" id="g-hint" placeholder="密码提示（必填，不能含密码）" style="flex:1;min-width:200px"/>
+          <input class="input" id="g-email" type="email" placeholder="备用邮箱（必填，用于熔断）" style="flex:1;min-width:200px"/>
+          <button class="btn" id="g-setup" style="min-width:96px">创建</button>
         </div>
+        <p class="list-desc" style="margin-top:8px;color:var(--dim)">忘记密码？设置页有「忘记守护密码」入口：看提示 → 用一次性恢复码 → 邮箱验证熔断（7 天）。</p>
       </div>`
     }
 
@@ -4511,10 +4687,26 @@ function bindGuard() {
     ($('#g-setup').onclick = async () => {
       const user = $('#g-user').value.trim();
       const pass = $('#g-pass').value;
-      const res = await api.guardSetup({ user, password: pass });
+      const hint = $('#g-hint').value.trim();
+      const backupEmail = $('#g-email').value.trim();
+      if (!hint) { toast('提示必填', '这是忘密码时的第一道救援', true); return; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(backupEmail)) { toast('备用邮箱必填', '熔断验证要靠它', true); return; }
+      const res = await api.guardSetup({ user, password: pass, hint, backupEmail });
       if (res.ok) {
+        // 一次性恢复码：只显示这一次，必须让用户抄走
+        const mask = document.createElement('div');
+        mask.className = 'modal-mask';
+        mask.innerHTML = `
+          <div class="modal" style="width:440px">
+            <h3>🔑 收好这张恢复码</h3>
+            <p class="modal-sub">忘记守护密码时，它可以清除密码并让你重设。<b>只显示这一次</b>——抄在纸上或存进密码管理器，截图保存在电脑里等于没保存。</p>
+            <div class="gf-code-box">${esc(res.recoveryCode)}</div>
+            <p class="ft-err" style="color:var(--danger)">⚠️ 关闭后不再显示。弄丢了只能走邮箱熔断（7 天等待 + 永久违约记录）。</p>
+            <div class="modal-btns"><button class="btn" id="g-code-ok">我抄好了</button></div>
+          </div>`;
+        document.body.appendChild(mask);
+        $('#g-code-ok', mask).onclick = () => { mask.remove(); renderGuard(); };
         toast('守护账户已创建', '以后改名单、改计划都要密码了');
-        renderGuard();
       } else {
         toast(res.message || '创建失败', '', true);
       }
@@ -5589,12 +5781,24 @@ function renderSettings() {
         <div class="sd">开关已移到「守护」页，和强制模式放在一起——锁自己这事儿，别在设置里藏着。</div></div>
         <button class="btn small ghost" id="goto-guard-fortress">去守护</button>
       </div>
+      <div class="set-row" style="border-top:1px solid var(--line)">
+        <div class="set-info"><div class="st">🔑 忘记守护密码</div>
+        <div class="sd">全局守护密码（强制模式 + 堡垒模式共用）。三层救援：密码提示 → 一次性恢复码 → 邮箱验证熔断（7 天）。密码只在本机存哈希，无法直接找回——但不会把你永久锁在外面。</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          <button class="btn small ghost" id="guard-forgot">忘记密码</button>
+          <button class="btn small ghost" id="guard-mail">邮件通道</button>
+        </div>
+      </div>
     </div>
     ${typeof PQRulesUI !== 'undefined' ? PQRulesUI.html() : ''}
   `;
 
   const gotoFortress = $('#goto-guard-fortress');
   if (gotoFortress) gotoFortress.onclick = () => switchView('guard');
+  const forgotBtn = $('#guard-forgot');
+  if (forgotBtn) forgotBtn.onclick = () => openGuardForgot();
+  const mailBtn = $('#guard-mail');
+  if (mailBtn) mailBtn.onclick = () => openGuardMailSetup();
 
   const replayBtn = $('#replay-guide');
   if (replayBtn) replayBtn.onclick = () => {

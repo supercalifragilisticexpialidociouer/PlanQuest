@@ -232,6 +232,18 @@ contextBridge.exposeInMainWorld('api', {
   // 守护（强制模式）
   guardInfo: () => ipcRenderer.invoke('guard:info'),
   guardSetup: (info) => ipcRenderer.invoke('guard:setup', info),
+  /* 忘记守护密码：三重保险 */
+  guardForgotInfo: () => ipcRenderer.invoke('guard:forgotInfo'),
+  guardForgotAttempt: (pw) => ipcRenderer.invoke('guard:forgotAttempt', pw),
+  guardForgotHint: () => ipcRenderer.invoke('guard:forgotHint'),
+  guardForgotRecover: (code) => ipcRenderer.invoke('guard:forgotRecover', code),
+  guardForgotMeltRequest: () => ipcRenderer.invoke('guard:forgotMeltRequest'),
+  guardForgotMeltVerify: (code) => ipcRenderer.invoke('guard:forgotMeltVerify', code),
+  guardForgotMeltCancel: (reason) => ipcRenderer.invoke('guard:forgotMeltCancel', reason),
+  guardForgotMeltTick: () => ipcRenderer.invoke('guard:forgotMeltTick'),
+  guardMailGet: () => ipcRenderer.invoke('guard:mailGet'),
+  guardMailSet: (cfg) => ipcRenderer.invoke('guard:mailSet', cfg),
+  guardMailTest: () => ipcRenderer.invoke('guard:mailTest'),
   guardSetLists: (payload) => ipcRenderer.invoke('guard:setLists', payload),
   guardToggle: (payload) => ipcRenderer.invoke('guard:toggle', payload),
   guardProcesses: () => ipcRenderer.invoke('guard:processes'),

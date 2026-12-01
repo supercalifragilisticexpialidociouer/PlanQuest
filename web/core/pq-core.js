@@ -142,6 +142,8 @@ function defaultData() {
     companion: (PC() ? PC().defaultState() : { active: null, visitor: null, deployment: null, museum: [], pendingGift: null }),
     /* 规则集市：JSON 配置驱动的反应规则（条件命中→动作），三端同源 */
     rules: { list: [], lastFired: {}, enabled: true, archive: {} },
+    /* 守护密码找回三重保险（提示 / 恢复码 / 邮箱熔断） */
+    guardPassword: {},
   };
 }
 
@@ -154,6 +156,8 @@ function normalize(d) {
   for (const k of ['log', 'fired', 'snooze', 'bonus', 'pomodoro', 'focus', 'mits', 'reminderStrikes', 'diary', 'reviews', 'makeups', 'lastRemind', 'grayRedeem'])
     out[k] = d?.[k] && typeof d[k] === 'object' ? d[k] : {};
   out.guardian = { ...base.guardian, ...(d?.guardian && typeof d.guardian === 'object' ? d.guardian : {}) };
+  out.guardPassword = (typeof window !== 'undefined' && window.PQGuardRecovery)
+    ? window.PQGuardRecovery.ensure(d?.guardPassword) : (d?.guardPassword || {});
   out.shop = { items: Array.isArray(d?.shop?.items) ? d.shop.items : [], history: Array.isArray(d?.shop?.history) ? d.shop.history : [], seeded: !!d?.shop?.seeded };
   out.goals = Array.isArray(d?.goals) ? d.goals : [];
   out.contracts = Array.isArray(d?.contracts) ? d.contracts : [];
@@ -738,15 +742,25 @@ function shopRedeem(id) {
 
 /* ---------------- 守护（名单 / 强制模式 / 灰名单兑换） ---------------- */
 const normProc = (s) => String(s || '').trim().toLowerCase().replace(/\.exe$/, '');
-async function guardSetup({ user, password }) {
+async function guardSetup({ user, password, hint, backupEmail }) {
   if (guardian.hasPassword()) return { ok: false, message: '密码已设置' };
   if (!password || String(password).length < 4) return { ok: false, message: '密码至少 4 位' };
   const salt = Math.random().toString(36).slice(2, 10);
   data.guardian.user = String(user || '').slice(0, 20);
   data.guardian.salt = salt;
   data.guardian.hash = syncHash(salt, password);
+  // 提示 + 邮箱 + 一次性恢复码（找回三重保险的地基）
+  const GR = (typeof window !== 'undefined' && window.PQGuardRecovery) || null;
+  let rec = { ok: true, code: '' };
+  if (GR) {
+    rec = GR.setup(grState(), { password, hint, backupEmail }, guardRecoveryDeps());
+    if (!rec.ok) {
+      data.guardian.user = ''; data.guardian.salt = ''; data.guardian.hash = '';
+      return { ok: false, message: rec.error };
+    }
+  }
   saveNow();
-  return { ok: true };
+  return { ok: true, recoveryCode: rec.code || '', line: rec.line || '' };
 }
 function guardSetLists({ lists, password }) {
   if (guardian.hasPassword() && !guardian.verify(password)) return { ok: false, needPassword: true };
@@ -1918,6 +1932,73 @@ window.PQCoreRules = {
     return PQRules.exportPack(data.rules.list, meta || {});
   },
   tick: function () { return rulesTick(); },
+};
+
+/* ---------------- 忘记守护密码（三重保险 · 网页/安卓软约束版） ----------------
+ * 网页端不能用浏览器直发 SMTP，验证码在软件内显示；其余状态机与桌面同源。 */
+function guardRecoveryDeps() {
+  const GR = (typeof window !== 'undefined' && window.PQGuardRecovery) || null;
+  return {
+    verifyPassword: (pw) => guardian.verify(pw),
+    hashSecret: (s) => syncHash('gr', s),
+    now: () => Date.now(),
+    exposeCode: true, // 浏览器不发信，验证码在面板显示一次
+    clearPassword: () => {
+      data.guardian.user = ''; data.guardian.salt = ''; data.guardian.hash = '';
+      data.guardian.enabled = false;
+      // 同步拆除堡垒（页面软约束）
+      try {
+        if (data.fortress && data.fortress.status !== 'off') data.fortress.status = 'off';
+      } catch (_) {}
+      saveNow(); emitState();
+    },
+    sendMail: () => Promise.resolve({ ok: false, error: '网页版不发送邮件，验证码在软件内显示' }),
+  };
+}
+function grState() {
+  if (!data.guardPassword || typeof data.guardPassword !== 'object') data.guardPassword = {};
+  return (typeof window !== 'undefined' && window.PQGuardRecovery)
+    ? window.PQGuardRecovery.ensure(data.guardPassword) : data.guardPassword;
+}
+window.PQCoreGuardForgot = {
+  info: function () {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.publicInfo(grState()) : { hasHint: false, hasRecovery: false, cooldownMs: 0, meltdown: {}, archive: [] };
+  },
+  attempt: function (pw) {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.verifyAttempt(grState(), pw, guardRecoveryDeps()) : { ok: false, line: '找回模块没加载' };
+  },
+  hint: function () {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.revealHint(grState(), guardRecoveryDeps()) : { ok: false };
+  },
+  recover: function (code) {
+    const GR = window.PQGuardRecovery;
+    const r = GR ? GR.useRecoveryCode(grState(), code, guardRecoveryDeps()) : { ok: false };
+    if (r.ok) emitState();
+    return r;
+  },
+  meltRequest: function () {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.meltdownRequest(grState(), guardRecoveryDeps()) : Promise.resolve({ ok: false });
+  },
+  meltVerify: function (code) {
+    const GR = window.PQGuardRecovery;
+    const r = GR ? GR.meltdownVerify(grState(), code, guardRecoveryDeps()) : { ok: false };
+    if (r.ok) emitState();
+    return r;
+  },
+  meltCancel: function (reason) {
+    const GR = window.PQGuardRecovery;
+    const r = GR ? GR.meltdownCancel(grState(), reason === 'STOP' ? 'STOP' : '本人') : { ok: false };
+    if (r.ok) emitState();
+    return r;
+  },
+  tick: function () {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.meltdownTick(grState(), guardRecoveryDeps()) : { actions: [], cleared: false };
+  },
 };
 
 /* ---------------- 初始化 ---------------- */

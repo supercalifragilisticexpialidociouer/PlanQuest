@@ -233,6 +233,19 @@ window.api = (() => {
     guardInfo: async () => guardian.publicInfo(),
     guardSetup: (info) => guardSetup(info || {}),
     guardSetLists: (p) => guardSetLists(p || {}),
+    /* 忘记守护密码：三重保险（网页端验证码在软件内显示，不发信） */
+    guardForgotInfo: async () => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.info() : { hasHint: false, hasRecovery: false, cooldownMs: 0, meltdown: {}, archive: [] }),
+    guardForgotAttempt: async (pw) => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.attempt(pw) : { ok: false }),
+    guardForgotHint: async () => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.hint() : { ok: false }),
+    guardForgotRecover: async (code) => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.recover(code) : { ok: false }),
+    guardForgotMeltRequest: async () => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.meltRequest() : { ok: false }),
+    guardForgotMeltVerify: async (code) => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.meltVerify(code) : { ok: false }),
+    guardForgotMeltCancel: async (reason) => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.meltCancel(reason) : { ok: false }),
+    guardForgotMeltTick: async () => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.tick() : null),
+    /* 网页端没有本机 SMTP，邮件通道相关给出明确降级提示 */
+    guardMailGet: async () => ({ host: '', port: 587, secure: false, user: '', pass: '', from: '' }),
+    guardMailSet: async () => ({ ok: false, error: '网页/安卓版不直发邮件，验证码在软件内显示' }),
+    guardMailTest: async () => ({ ok: false, error: '网页/安卓版不直发邮件' }),
 
     /* ---------- 堡垒模式（手机/网页软约束：页面内遮罩 + 状态卡，无进程级拦截） ---------- */
     fortressGet: async () => {

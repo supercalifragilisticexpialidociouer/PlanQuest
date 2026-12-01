@@ -639,7 +639,7 @@ body {
   backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
-  z-index: 100;
+  z-index: 10000;
   animation: fade 0.18s ease both;
 }
 .modal {
@@ -1364,7 +1364,7 @@ input[type='time'].input::-webkit-calendar-picker-indicator { filter: invert(0.6
 .nm-text { color: var(--text); word-break: break-word; }
 
 /* ================= 提示框（统一卡片式） ================= */
-#toast-root { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; z-index: 9999; pointer-events: none; align-items: center; }
+#toast-root { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; z-index: 10002; pointer-events: none; align-items: center; }
 .toast {
   position: relative; overflow: hidden;
   display: flex; gap: 10px; align-items: flex-start;
@@ -2005,7 +2005,7 @@ body.standalone .tb-sub::after { content: ' · 房间'; }
 .mc-row .btn{flex-shrink:0}
 
 /* .pqplan 覆盖审讯：举着胳膊笑眯眯的仙人掌，吐出来的话能扎穿屏幕 */
-.pq-inq-mask{z-index:120}
+.pq-inq-mask{z-index:10001}
 .pq-inq{border:1px solid rgba(255,157,92,.38)!important;box-shadow:0 18px 60px rgba(255,107,129,.20),var(--shadow)!important}
 .pq-inq-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .pq-inq-face{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:26px;flex-shrink:0;
@@ -2158,3 +2158,15 @@ body.fortress-guest #fortress-guest-bar { pointer-events: auto !important; opaci
 .ru-adv .ru-field { margin-top: 8px; }
 .ru-err { color: #ff6b81; font-size: 12px; min-height: 16px; }
 .ru-ed-btns { display: flex; justify-content: flex-end; }
+
+/* ---------- 忘记守护密码：三重保险 ---------- */
+.gf-block { border: 1px solid var(--line, #443a63); border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
+.gf-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgba(91,77,224,.10); font-weight: 700; font-size: 13.5px; }
+.gf-head span { font-size: 11px; font-weight: 600; color: var(--text-2); background: rgba(0,0,0,.15); padding: 2px 8px; border-radius: 99px; }
+.gf-body { padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gf-body .input { flex: 1; min-width: 180px; }
+.gf-recall { flex: 1 1 100%; font-size: 12.5px; line-height: 1.7; color: var(--text-2); }
+.gf-warn { flex: 1 1 100%; font-size: 13px; color: #ff9f43; font-weight: 700; }
+.gf-stage { flex: 1 1 100%; font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gf-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.gf-code-box { flex: 1 1 100%; font-family: "Consolas", "Courier New", monospace; font-size: 22px; letter-spacing: 2px; text-align: center; font-weight: 800; color: var(--accent, #7c6cff); background: rgba(0,0,0,.24); border: 1px dashed var(--line, #443a63); border-radius: 12px; padding: 18px 10px; user-select: all; }
