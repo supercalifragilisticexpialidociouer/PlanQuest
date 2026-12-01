@@ -49,6 +49,14 @@ def assert_clean_source():
 def main():
     if not os.path.isdir(SRC_DIR):
         raise SystemExit('缺少运行目录：' + SRC_DIR)
+    # 打包前先把 dist 根目录的最新三份手册同步进运行目录，避免 ZIP 里带旧手册
+    for name in ['PlanQuest-完整手册.html', 'PlanQuest-完整手册.pdf',
+                 'PlanQuest-快速上手.html', 'PlanQuest-快速上手.pdf',
+                 'PlanQuest-更新日志.html', 'PlanQuest-更新日志.pdf']:
+        src = os.path.join(DIST, name)
+        dst = os.path.join(SRC_DIR, name)
+        if os.path.isfile(src):
+            shutil.copy2(src, dst)
     assert_clean_source()
     n = 0
     with zipfile.ZipFile(TMP, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:

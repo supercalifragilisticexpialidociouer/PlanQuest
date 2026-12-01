@@ -26,8 +26,8 @@
   "portable": {
     "file": "PlanQuest-win64-portable.zip",
     "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11/PlanQuest-win64-portable.zip",
-    "size": 203963775,
-    "sha256": "a8eb6e1abea5657fd6481aa442231f1f314a9f678d1a7e071964701eec8f5f39"
+    "size": 203411116,
+    "sha256": "9ce983a38c16b18abe68488d991ed562a8a135a56c05b0de1228350375d2436a"
   },
   "portableBackup": {
     "file": "releases/PlanQuest-win64-portable-backup.zip",
