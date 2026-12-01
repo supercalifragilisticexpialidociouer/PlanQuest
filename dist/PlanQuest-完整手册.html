@@ -190,13 +190,37 @@
   .top-btn.show{opacity:1;pointer-events:auto;transform:none}
   .top-btn:hover{background:#4a3fbf}
 
+  /* 重点内容：统一高亮框选，避免"重点没有高亮"的观感 */
+  strong, b{ color:var(--ink); font-weight:800; }
+  p strong, li strong, td strong{ background:linear-gradient(transparent 62%, color-mix(in srgb,var(--brand) 20%,transparent) 62%);
+    padding:0 2px; border-radius:2px; }
+  .note, .card, .feat{ line-height:1.78; }
+  section > p{ margin:0 0 14px; line-height:1.8; }
+  section > p + p{ margin-top:0; }
+  h2{ margin:0 0 8px; }
+  h3{ margin:28px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  h4{ margin:0 0 8px; }
+
+  /* 对比卡：回答"凭什么用它"，三端对比一目了然 */
+  .why-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:16px 0}
+  @media(max-width:760px){.why-grid{grid-template-columns:1fr}}
+  .why-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow-sm)}
+  .why-card h4{margin:0 0 8px;font-size:14.5px;font-weight:800;display:flex;align-items:center;gap:8px}
+  .why-card p{font-size:13px;margin:0;color:var(--ink2);line-height:1.7}
+  .why-card.us{border-color:var(--brand);background:linear-gradient(135deg,#fff,var(--soft-brand))}
+  .why-card.us h4{color:var(--brand)}
+
   @media print{
     body{background:#fff}
     .hero{border-radius:0;box-shadow:none;page-break-after:avoid}
     .hero::after{font-size:52px}
-    section{page-break-inside:avoid}
-    .card,table,.feat{box-shadow:none}
-    .toc,.top-btn{display:none !important}
+    /* 长章节不强制整节不分页（否则 PDF 内容溢出/间距错乱），只保护小元素 */
+    h2,h3,h4{page-break-after:avoid}
+    .note,.card,.feat,.why-card,table,tr{page-break-inside:avoid}
+    .card,table,.feat,.why-card{box-shadow:none}
+    .toc,.top-btn,.doc-nav{display:none !important}
+    section{margin-bottom:32px}
+    p,li{orphans:3;widows:3}
   }
 </style>
 </head>
@@ -208,10 +232,11 @@
     <div class="logo"><span class="mark">P</span>PlanQuest · v2.9</div>
     <h1>把计划变成奖励，<br />把自律变成一条能看见的曲线</h1>
     <p class="sub">
-      PlanQuest 是一款「计划打卡 + 自律约束」工具，电脑、网页、手机三端通用：事先排好计划，到点弹窗提醒，
-      完成就打卡拿积分，积分可以兑换自己给自己准备的奖励；不完成则会被提醒、扣分，甚至被强制关掉正在摸鱼的软件。
-      这份《完整手册》按模块讲清每个功能怎么用、数值怎么算、边界在哪——想用透的人才需要它。
-      <strong style="color:#fff">只要三分钟？看《快速上手》；只想看哪个版本改了什么？看《更新日志》。</strong>
+      先回答最重要的问题：<strong style="color:#fff">凭什么用它，而不是 Forest、番茄 Todo 或手机闹钟？</strong>
+      因为那些工具在你最需要它的那一刻，都能被你随手关掉。PlanQuest 假设你的意志力会掉线，
+      于是把约束做进系统——改计划要付代价、摸鱼会被关掉软件、想放弃要过密码和冷静期；
+      它也因此更像一个会盯着你、会损你、但真把你的目标当回事的战友。电脑、网页、手机三端通用，数据本地优先。
+      <strong style="color:#fff">三分钟上手看《快速上手》；只看版本变化看《更新日志》。</strong>
     </p>
 
     <div class="doc-nav">
@@ -229,11 +254,36 @@
 
   <!-- ============ 1 定位 ============ -->
   <section>
-    <h2><span class="num">1</span>它到底解决什么问题</h2>
-    <p class="lead">大多数计划软件失败的原因不是功能不够，而是“约束太软”——你随时可以关掉它。</p>
+    <h2><span class="num">1</span>凭什么用它 —— 先回答这个问题</h2>
+    <p class="lead">如果一句话说不清"为什么是它而不是别的"，功能再多也没人用。这一章先讲清楚。</p>
 
-    <p>市面上常见的待办清单，本质是一张“可以随时忽略的纸”。PlanQuest 的设计思路相反：它假设
-      <strong>你的意志力在关键时刻会掉线</strong>，所以把约束做进系统里，用三层机制把人“绑”在计划上：</p>
+    <div class="note">
+      <strong>核心答案：</strong>别的工具帮你"记录想做的事"，PlanQuest 帮你"把事做完"。
+      区别不在功能数量，而在于一个前提判断——<strong>你的意志力在关键时刻会掉线</strong>。
+      所以别的工具把计划做成一张可以随时划掉的纸，PlanQuest 把计划做成一份<strong>带违约金、有人盯着、想反悔要过密码和冷静期的约定</strong>。
+    </div>
+
+    <div class="why-grid">
+      <div class="why-card">
+        <h4>🌲 Forest / 番茄 Todo</h4>
+        <p>种树、计时、统计，做得很好。但你退出 App、关掉计时，一切照旧——约束全靠你"自觉不退出"。它适合本来就自律的人。</p>
+      </div>
+      <div class="why-card">
+        <h4>⏰ 手机闹钟 / 待办清单</h4>
+        <p>只能提醒"该做了"，管不了"做没做"，更管不了"做到一半去刷手机"。划掉待办零成本，久了就成了心理安慰。</p>
+      </div>
+      <div class="why-card">
+        <h4>🤖 普通 AI 助手</h4>
+        <p>能帮你排计划、写总结，但它不记得你昨天有没有完成，也不会因为你连续三天摸鱼而变冷淡。它对你的失败没有代价感。</p>
+      </div>
+      <div class="why-card us">
+        <h4>🌵 PlanQuest：把代价做进系统</h4>
+        <p>改计划要密码 + 扣分；到点弹窗，忽略计数、累计扣分；开强制模式后摸鱼软件被直接关掉；阿刺记住你的每一次食言，语气会随你的记录变。想放弃？先过密码、冷静期、堡垒三重门。</p>
+      </div>
+    </div>
+
+    <p>这不是"更狠"，而是把<strong>选择的代价摆到台面上</strong>：你可以随时放弃，但放弃不再是免费的、无声的——它会被记录、被扣分、被那个选了外形的阿刺记住。
+      三端通用、数据本地优先，你不必把计划交给任何云端。具体的三层机制是：</p>
 
     <div class="grid g3">
       <div class="feat">
@@ -1615,9 +1665,87 @@
       进程查杀、提权、隐藏桌面图标只有电脑版有。</p>
   </section>
 
+  <!-- ============ 规则集市 + 堡垒 + 忘记密码 ============ -->
+  <section>
+    <h2><span class="num">7</span>规则集市：让阿刺按你的节奏自动反应</h2>
+    <p class="lead">你不想每天写十条规则——所以这条通道的设计目标是：<strong>30 秒搭一条，像搭积木，不像写程序。</strong></p>
+
+    <div class="note ok">
+      <strong>它解决什么：</strong>你不需要每次都手动记着"晚上 11 点该提醒我睡觉""连续三天没打卡要骂我一句"。
+      把这些变成一条条规则交给阿刺，它会在条件命中时自动说话、催促、夸你、换心情、写档案——像有个盯梢的人，但不烦人。
+    </div>
+
+    <div class="why-grid">
+      <div class="why-card">
+        <h4>🧩 可视化积木编辑器</h4>
+        <p>条件一行、动作一行，下拉选完就成。不用写代码、不用记字段名。设置页「🧩 规则集市」→「＋ 搭一条新规则」，30 秒能配一条。</p>
+      </div>
+      <div class="why-card">
+        <h4>⚖️ 冲突检测 + 优先级仲裁</h4>
+        <p>两条规则同时想管一件事？保存前会告诉你哪条和哪条撞了。强制类动作互斥，夸奖/记录类可并存——不会出现两个声音打架。</p>
+      </div>
+      <div class="why-card">
+        <h4>📦 50 条官方模板</h4>
+        <p>考研、减肥、早起、戒手机、写作、复盘……十大场景各 5 条，点一下就能用，不用从零想。你只需要挑，不需要设计。</p>
+      </div>
+      <div class="why-card">
+        <h4>🌐 刺窝匿名分享</h4>
+        <p>把好用的规则导出成 <code>.json</code> 发到刺窝，或从别人那里导入。全程匿名，不绑账号、不上传你的计划数据。</p>
+      </div>
+    </div>
+
+    <p><strong>常见规则长什么样：</strong>"如果 23:00 之后、今天还有未完成的计划 → 阿刺说一句催命话"；
+      "如果连续打卡满 7 天 → 阿刺夸一句并记进档案"；"如果积分跌破 0 → 自动提醒名单已升级"。
+      规则是本地 JSON 配置，不是插件、不执行外部代码，导出导入的都是可读文本。</p>
+  </section>
+
+  <section>
+    <h2><span class="num">8</span>堡垒模式与忘记密码：把自己锁进去，也给自己留门</h2>
+    <p class="lead">所有约束里最狠的一个，也是唯一一个"想关掉都得过三关"的——它必须是自愿的。</p>
+
+    <div class="note warn">
+      <strong>设计前提：</strong>守护密码不是登录密码，PlanQuest 没有账户系统；它是本地的、独立的、全局统一的——
+      强制模式和堡垒模式共用同一套。<strong>守护密码无法直接找回</strong>（能找回就不叫守护），
+      但你永远不会被永久锁在外面——三重保险逐级放大代价，但每一级都能开门。
+    </div>
+
+    <h3>8.1 堡垒模式：自愿开启，冷静期可反悔</h3>
+    <p>位置在左侧「🛡️ 守护」页顶部，和强制模式放在一起。<strong>它不另设密码</strong>——直接输你现有的守护密码：
+      已经设过的，就输那一把；还没设过的，在这里设一次，它同时成为强制模式的密码。从此<strong>只有一个密码要记</strong>。
+      可选加固是密保问题和访客码（借电脑给别人时，访客模式只能看不能改）。
+      开启后立刻进入 <b>24 小时冷静期</b>——这段时间内可以无条件取消一次，不留违约记录。
+      冷静期过后堡垒生效：窗口置顶、关不掉、退不出，想关必须输那把守护密码。连续输错 5 次锁 30 分钟。</p>
+
+    <h3>8.2 忘记守护密码：三重保险</h3>
+    <div class="flow">
+      <span class="step">① 密码提示</span><span class="arrow">→</span>
+      <span class="step">② 一次性恢复码</span><span class="arrow">→</span>
+      <span class="step">③ 邮箱熔断 7 天</span>
+    </div>
+    <table>
+      <tr><th style="width:150px">层级</th><th>怎么用</th><th style="width:200px">代价</th></tr>
+      <tr><td>① 密码提示</td><td>设置密码时强制填提示（不能含密码本身）。输错 3 次显示提示；输错 5 次进入 30 分钟冷却，冷却期阿刺会用"那天完成了什么任务？"之类的问题引导你回溯。</td><td>无代价，只是等待</td></tr>
+      <tr><td>② 一次性恢复码</td><td>设置密码时生成一张 <code>PQ-XXXX-XXXX-XXXX</code> 恢复码，只显示一次。<b>它同时管强制模式和堡垒模式</b>——一张码开所有的锁。在任何锁屏界面点"忘记密码"用它，可清除密码并重设，恢复码随即作废。</td><td>恢复码作废，仅此一次</td></tr>
+      <tr><td>③ 邮箱验证熔断</td><td>既想不起密码又找不到恢复码时，走备用邮箱收验证码 → 进入 <b>7 天等待期</b> → 每天一封提醒邮件（回复 STOP 可取消）→ 到期自动清除守护密码。所有锁定模式（含堡垒）同步解除。</td><td><b>永久违约记录</b> + 档案留痕 + 阿刺一周冷淡</td></tr>
+    </table>
+    <p><strong>为什么是 7 天？</strong>这是全局守护密码，锁着你所有的自律约定——7 天足够长，挡得住一时冲动的恶意熔断；
+      也足够短，不至于让你被永久关在门外。设置页「🔑 忘记守护密码」里能配置自己的 SMTP 邮箱通道，
+      验证码和提醒从你的电脑直发，<b>不经过 PlanQuest 的任何服务器</b>；网页/安卓端不发信，验证码在软件内显示。</p>
+    <div class="note ok">
+      <strong>老账户怎么办：</strong>如果守护密码是「忘记密码」功能上线前设的（没有提示和恢复码），打开这个页面会看到橙色补登记区：
+      输入现在的密码，补上提示 + 备用邮箱，当场领一张恢复码。上一版单独设过堡垒密码（<code>PQRS-</code> 那套）的，
+      旧密码和旧恢复码仍然有效，不会把你锁在外面；想并成一把钥匙，解除堡垒后重新开启一次即可。
+    </div>
+    <div class="note">
+      <strong>阿刺的态度：</strong>第 1 次输错它说"不急，再想想"；第 5 次它会提你当时说"这次我一定收好"；
+      申请熔断时它会问"你确定？7 天，所有契约都会解除，档案上多一笔"；熔断执行后它会说
+      "这次，我希望你认真记住它——因为下一次忘记，代价还是一样的"。<strong>失望，但不绝望。</strong>
+    </div>
+  </section>
+
   <!-- ============ 6 规则速查 ============ -->
   <section>
-    <h2><span class="num">7</span>规则速查表</h2>
+    <h2><span class="num">9</span>规则速查表</h2>
     <p class="lead">所有会影响积分和行为的数值，集中在这里。</p>
     <table>
       <tr><th style="width:200px">项目</th><th>数值</th></tr>
@@ -1667,7 +1795,7 @@
 
   <!-- ============ 7 技术架构 ============ -->
   <section>
-    <h2><span class="num">8</span>技术架构</h2>
+    <h2><span class="num">10</span>技术架构</h2>
     <p class="lead">基于 Electron 构建，主进程负责数据与系统能力，渲染进程只做界面，通过 IPC 通信。</p>
 
     <div class="flow">
@@ -1726,7 +1854,7 @@
 
   <!-- ============ 8 隐私 ============ -->
   <section>
-    <h2><span class="num">9</span>数据与隐私</h2>
+    <h2><span class="num">11</span>数据与隐私</h2>
     <p class="lead">这是很多人第一反应会问的问题：我的数据去哪了？答案分三档——本机、房间内、云端（可选）。</p>
     <table>
       <tr><th style="width:200px">数据</th><th>存放位置 / 是否外传</th></tr>
@@ -1753,7 +1881,7 @@
 
   <!-- ============ 9 部署 ============ -->
   <section>
-    <h2><span class="num">10</span>安装与使用</h2>
+    <h2><span class="num">12</span>安装与使用</h2>
     <p class="lead">绿色版，不写注册表、不需要装 Node，任何 Win10 / Win11 解压即用。</p>
 
     <div class="flow">
@@ -1799,7 +1927,7 @@
 
   <!-- ============ 10 限制 ============ -->
   <section>
-    <h2><span class="num">11</span>已知限制与边界</h2>
+    <h2><span class="num">13</span>已知限制与边界</h2>
     <p class="lead">老实说清楚这些，比事后解释要省事。</p>
     <table>
       <tr><th style="width:200px">限制</th><th>说明与应对</th></tr>
@@ -1829,7 +1957,7 @@
 
   <!-- ============ 11 结语 ============ -->
   <section>
-    <h2><span class="num">12</span>最后</h2>
+    <h2><span class="num">14</span>最后</h2>
     <p>PlanQuest 不承诺“用了就能自律”。它只做一件事：在你决定放弃的那一刻，多给你 <strong>三秒</strong> 的犹豫时间。</p>
     <p>那三秒里，你会看到连续 12 天的火苗、账户里的积分、房间里还在学的同学——
       这些东西不会替你做决定，但它们让“再坚持一下”这件事，变得比“算了明天再说”更顺手一点。</p>
