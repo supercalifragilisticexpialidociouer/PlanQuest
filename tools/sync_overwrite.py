@@ -235,6 +235,7 @@ EXTRA_FILES = [
     ('dev-tests/test-contract-fine.js', 'dev-tests/test-contract-fine.js'),
     ('dev-tests/test-fortress.js', 'dev-tests/test-fortress.js'),
     ('dev-tests/test-fortress-bridge.js', 'dev-tests/test-fortress-bridge.js'),
+    ('dev-tests/test-fortress-merge.js', 'dev-tests/test-fortress-merge.js'),
     ('dev-tests/test-guard-recovery.js', 'dev-tests/test-guard-recovery.js'),
     ('dev-tests/test-pq-mailer.js', 'dev-tests/test-pq-mailer.js'),
     ('dev-tests/probe-guard-forgot-ui.js', 'dev-tests/probe-guard-forgot-ui.js'),

@@ -42,6 +42,11 @@ const aciCore = require('./aci-core');
 const skinCore = require('./aci-skin');
 /* 堡垒模式（自愿开启 · 守护密码锁定 · 恢复码 · 身份熔断） */
 const fortress = require('./pq-fortress');
+/* 一把钥匙：堡垒不再单独持有密码，改为复用全局守护密码（用户可感知的「一套密码开所有锁」） */
+fortress.setGuardAdapter({
+  hasPassword: () => guardian.hasPassword(),
+  verify: (pw) => guardian.verify(pw),
+});
 /* 规则集市：JSON 配置驱动的反应规则（条件命中→动作），纯查表无代码执行 */
 const rulesEngine = require('./pq-rules');
 const ruleTemplates = require('./pq-rule-templates');
@@ -3486,9 +3491,47 @@ function registerIpc() {
   /* ---------- 堡垒模式 IPC ---------- */
   ipcMain.handle('fortress:get', () => { fortressSync(); return fortress.uiView(fortressData()); });
   ipcMain.handle('fortress:setup', (_e, opts) => {
-    const r = fortress.setup(fortressData(), opts || {});
-    if (r.ok) { saveData(); fortressApplyWindow(); }
-    return r;
+    const o = opts || {};
+    const pw = String(o.password || '');
+    /* 已设守护密码时，强度是那把密码的事；没设过才要求 8 位 */
+    const hadGuard = guardian.hasPassword();
+    if (hadGuard ? !pw : pw.length < 8) {
+      return { ok: false, reason: hadGuard ? '请输入你的守护密码' : '守护密码至少 8 位' };
+    }
+
+    /* 一把钥匙：还没设过守护密码 → 用这把同时建全局守护账户（含提示/邮箱/恢复码）；
+     * 已经设过 → 必须是同一把（fortress.setup 里的适配器会校验）。 */
+    let createdGuardian = false;
+    let recoveryCode = '';
+    if (!guardian.hasPassword()) {
+      guardian.setPassword(o.user || '守护者', pw);
+      const rec = guardRecovery.setup(data.guardPassword, {
+        password: pw, hint: o.hint, backupEmail: o.backupEmail,
+      }, guardRecoveryDeps());
+      if (!rec.ok) {
+        guardian.state.user = ''; guardian.state.salt = ''; guardian.state.hash = '';
+        return { ok: false, reason: rec.error || '守护密码的救援信息不完整' };
+      }
+      createdGuardian = true;
+      recoveryCode = rec.code;
+      saveGuardian();
+    }
+
+    const r = fortress.setup(fortressData(), o);
+    if (!r.ok) {
+      /* 堡垒没开成（比如密码对不上全局那把）：把刚建的守护账户回滚，避免留下半截状态 */
+      if (createdGuardian) {
+        guardian.state.user = ''; guardian.state.salt = ''; guardian.state.hash = '';
+        if (data.guardPassword) data.guardPassword = {};
+        saveGuardian();
+        saveNow();
+      }
+      return r;
+    }
+    saveData();
+    saveNow();
+    fortressApplyWindow();
+    return { ...r, createdGuardian, recoveryCode: recoveryCode || null, unified: true };
   });
   ipcMain.handle('fortress:coolingCancel', () => {
     const r = fortress.coolingCancel(fortressData());
@@ -5144,6 +5187,8 @@ function registerIpc() {
           fd.status = 'off';
           fd.attempts = 0;
           fd.lockedUntil = 0;
+          fd.unified = false;
+          fd.recovery = { code: '', used: true, usedAt: Date.now(), global: true };
           fortressApplyWindow();
         }
       } catch (_) {}
@@ -5170,7 +5215,22 @@ function registerIpc() {
   });
 
   /* 忘记密码：总览状态 */
-  ipcMain.handle('guard:forgotInfo', () => guardRecovery.publicInfo(data.guardPassword));
+  ipcMain.handle('guard:forgotInfo', () => ({
+    ...guardRecovery.publicInfo(data.guardPassword),
+    hasPassword: guardian.hasPassword(),
+    /* 老账户（本功能上线前设的密码）没有提示/恢复码 → 提醒用户补登记救援信息 */
+    needsEnroll: guardian.hasPassword() && !guardRecovery.publicInfo(data.guardPassword).hasHint,
+  }));
+
+  /* 补登记救援信息（需要先输对现在的守护密码）：给老账户补上提示 + 备用邮箱 + 恢复码 */
+  ipcMain.handle('guard:forgotEnroll', (_e, { password, hint, backupEmail }) => {
+    if (!guardian.hasPassword()) return { ok: false, error: '还没有守护密码，先去设置一个。' };
+    if (!guardian.verify(password)) return { ok: false, error: '守护密码不对，不能补登记。' };
+    const rec = guardRecovery.setup(data.guardPassword, { password, hint, backupEmail }, guardRecoveryDeps());
+    if (!rec.ok) return rec;
+    saveNow();
+    return { ok: true, recoveryCode: rec.code, line: rec.line };
+  });
 
   /* 第一重：输错尝试（3 次显示提示 / 5 次冷却 30 分钟） */
   ipcMain.handle('guard:forgotAttempt', (_e, password) =>

@@ -2,8 +2,10 @@
  *
  * 产品口径（自愿开启，开启后需用守护密码关闭）：
  *  1. 状态机：off → cooling(24h 冷静期) → active → meltdown(48h 熔断等待) → off
- *  2. 开启时必须设守护密码（≥8 位，hash+salt 存储），密码提示/密保问题/访客码可选；
- *     同时生成一次性恢复码（PQRS-XXXX-XXXX-XXXX），用后作废。
+ *  2. 一把钥匙：全局守护密码（与强制模式共用）。设置过守护密码后，开启堡垒必须输对同一把，
+ *     不再另设密码、不另发恢复码；找不到密码就走设置页的「忘记守护密码」三重保险。
+ *     未接全局密码适配器时（老数据 / 单测），退回本模块自带的密码 + 一次性恢复码
+ *     （PQRS-XXXX-XXXX-XXXX）逻辑。
  *  3. 密码连错 5 次锁 30 分钟；锁定期内一切验证直接拒绝。
  *  4. 冷静期（开启后 24h 内）可无条件取消，仅限一次。
  *  5. 忘记密码：先看提示 → 恢复码（一次性）→ 熔断（密保验证 + 48h 等待期，每日提醒，
@@ -23,6 +25,22 @@
   var MELTDOWN_MS = 48 * 3600 * 1000;     // 熔断等待 48h
   var MAX_ATTEMPTS = 5;                   // 连错锁定的次数
   var LOCK_MS = 30 * 60 * 1000;           // 锁定 30 分钟
+
+  /* ---------- 全局守护密码适配器（一把钥匙） ----------
+   * 各端启动时注入 guardian 的 hasPassword / verify：
+   *  - 开启堡垒时必须输对全局守护密码，不再另设一把；
+   *  - 解除堡垒时若本地哈希对不上，认全局那把（老数据/改过密码都能开）；
+   *  - 全局找回（恢复码/熔断）成功后，由调用方同步拆除堡垒。 */
+  var guardAdapter = null;
+  function setGuardAdapter(ad) {
+    guardAdapter = ad && typeof ad === 'object' ? ad : null;
+  }
+  function guardHasPassword() {
+    try { return !!(guardAdapter && typeof guardAdapter.hasPassword === 'function' && guardAdapter.hasPassword()); } catch (_) { return false; }
+  }
+  function guardVerify(pw) {
+    try { return !!(guardAdapter && typeof guardAdapter.verify === 'function' && guardAdapter.verify(pw)); } catch (_) { return false; }
+  }
 
   /* ---------- 紧凑同步 SHA-256（标准常量表，短输入够用） ---------- */
   var K = [
@@ -176,9 +194,22 @@
     var st = status(c, now);
     if (st.state !== 'off') return { ok: false, reason: '堡垒已在守护中', state: st.state };
     var pw = String((opts && opts.password) || '');
-    if (pw.length < 8) return { ok: false, reason: '守护密码至少 8 位' };
-    var code = genRecoveryCode();
+    /* 已设全局密码时，强度是那把密码的事（可能只有 4 位）；没设过才要求 8 位 */
+    var hasGuard = guardHasPassword();
+    if (hasGuard ? !pw : pw.length < 8) {
+      return { ok: false, reason: hasGuard ? '请输入你的守护密码' : '守护密码至少 8 位' };
+    }
+    /* 一把钥匙：全局守护密码已存在时，堡垒必须用同一把，不另立门户 */
+    var unified = false;
+    if (hasGuard) {
+      if (!guardVerify(pw)) {
+        return { ok: false, reason: '这不是你现在的守护密码。堡垒和强制模式共用同一把钥匙——用你解除强制模式那个。' };
+      }
+      unified = true;
+    }
+    var code = unified ? '' : genRecoveryCode();
     c.status = 'cooling';
+    c.unified = unified;
     c.salt = genSalt();
     c.passHash = hashPass(pw, c.salt);
     c.hint = String((opts && opts.hint) || '').slice(0, 60);
@@ -187,7 +218,8 @@
     c.answerHash = ans ? hashPass(ans.toLowerCase(), c.salt) : '';
     var guest = String((opts && opts.guestCode) || '').trim();
     c.guestHash = guest ? hashPass(guest, c.salt) : '';
-    c.recovery = { code: code, used: false, usedAt: 0 };
+    /* 统一密码时不另发恢复码——用设置页那张全局恢复码，一张开所有锁 */
+    c.recovery = unified ? { code: '', used: true, usedAt: now, global: true } : { code: code, used: false, usedAt: 0 };
     c.createdAt = now;
     c.coolingEndsAt = now + COOLING_MS;
     c.coolingCancelUsed = false;
@@ -195,7 +227,12 @@
     c.attempts = 0; c.lockedUntil = 0;
     c.meltdown = { start: 0, end: 0, lastDay: '' };
     archivePush(c, 'setup', '自愿开启堡垒模式（冷静期至 ' + todayKey(now + COOLING_MS) + '）', now);
-    return { ok: true, code: code, coolingEndsAt: c.coolingEndsAt, line: LINES.setupDone };
+    return {
+      ok: true, code: code, unified: unified, coolingEndsAt: c.coolingEndsAt,
+      line: unified
+        ? '堡垒落成。钥匙就是你那把守护密码——和强制模式同一把，不用多记一个。'
+        : LINES.setupDone,
+    };
   }
 
   /* 冷静期取消：仅一次 */
@@ -229,6 +266,15 @@
       c.attempts = 0; c.lockedUntil = 0;
       return { ok: true };
     }
+    /* 一把钥匙：本地哈希对不上，但全局守护密码对得上（老数据 / 改过密码）→ 认，并把哈希对齐 */
+    var pwStr = String(password == null ? '' : password);
+    if (guardHasPassword() && guardVerify(pwStr)) {
+      c.salt = genSalt();
+      c.passHash = hashPass(pwStr, c.salt);
+      c.unified = true;
+      c.attempts = 0; c.lockedUntil = 0;
+      return { ok: true, unified: true };
+    }
     c.attempts++;
     var remain = MAX_ATTEMPTS - c.attempts;
     if (remain <= 0) {
@@ -259,6 +305,10 @@
     now = now || Date.now();
     var st = status(c, now);
     if (st.state === 'off') return { ok: false, reason: '堡垒未开启' };
+    /* 一把钥匙：统一模式下没有单独的堡垒恢复码，请用全局那张 */
+    if (c.unified || (c.recovery && c.recovery.global)) {
+      return { ok: false, useGlobal: true, line: '堡垒现在没有单独的恢复码——用守护密码那张（设置 → 🔑 忘记守护密码）。一张码开所有的锁。' };
+    }
     if (c.recovery.used) return { ok: false, line: LINES.recoverUsed };
     if (normCode(code) !== normCode(c.recovery.code)) return { ok: false, line: LINES.recoverBad };
     c.recovery.used = true;
@@ -277,6 +327,10 @@
     var st = status(c, now);
     if (st.state === 'off') return { ok: false, reason: '堡垒未开启' };
     if (st.state === 'meltdown') return { ok: false, reason: '熔断已在等待中' };
+    /* 一把钥匙：统一模式下走全局守护密码的邮箱熔断（更长、更重），不另开一条 48 小时捷径 */
+    if (c.unified) {
+      return { ok: false, useGlobal: true, line: '堡垒和强制模式共用一把守护密码，所以救援也走同一条路：设置 → 🔑 忘记守护密码。提示 → 恢复码 → 邮箱熔断，一张门开所有的锁。' };
+    }
     if (c.answerHash) {
       var a = String(answer == null ? '' : answer).trim().toLowerCase();
       if (hashPass(a, c.salt) !== c.answerHash) return { ok: false, line: LINES.meltdownNeedAnswer };
@@ -358,7 +412,8 @@
       hint: st.state !== 'off' && c.hint ? c.hint : '',
       hasQuestion: !!c.question,
       question: st.state !== 'off' && c.question ? c.question : '',
-      hasRecovery: !!c.recovery.code && !c.recovery.used,
+      unified: !!c.unified || !!(c.recovery && c.recovery.global),
+      hasRecovery: !(c.unified || (c.recovery && c.recovery.global)) && !!c.recovery.code && !c.recovery.used,
       hasGuest: !!c.guestHash,
       attemptsLeft: MAX_ATTEMPTS - c.attempts,
       lockedUntil: locked(c, now),
@@ -386,6 +441,7 @@
     COOLING_MS: COOLING_MS, MELTDOWN_MS: MELTDOWN_MS, MAX_ATTEMPTS: MAX_ATTEMPTS, LOCK_MS: LOCK_MS,
     LINES: LINES, RELEASE_LINE: RELEASE_LINE, meltdownDayMsg: meltdownDayMsg,
     ensure: ensure, status: status, setup: setup, coolingCancel: coolingCancel,
+    setGuardAdapter: setGuardAdapter,
     verify: verify, verifyGuest: verifyGuest, revealHint: revealHint,
     recover: recover, meltdownStart: meltdownStart, meltdownTick: meltdownTick,
     release: release, releaseDuringMeltdown: releaseDuringMeltdown,

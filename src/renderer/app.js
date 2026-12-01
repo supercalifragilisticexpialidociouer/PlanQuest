@@ -4362,6 +4362,23 @@ function guardFmtCooldown(ms) {
   return min >= 60 ? Math.floor(min / 60) + ' 小时 ' + (min % 60) + ' 分' : min + ' 分钟';
 }
 
+/* 一次性恢复码展示（守护密码 / 堡垒共用：一张码开所有的锁） */
+function guardShowRecoveryCode(code, line) {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:440px">
+      <h3>🔑 收好这张恢复码</h3>
+      ${line ? `<p class="modal-sub">${esc(line)}</p>` : ''}
+      <p class="modal-sub">它锁着强制模式和堡垒模式——<b>一张码开所有的锁</b>。<b>只显示这一次</b>：抄在纸上或存进密码管理器，截图存在电脑里等于没保存。</p>
+      <div class="gf-code-box">${esc(code || '')}</div>
+      <p class="ft-err" style="color:var(--danger)">⚠️ 关闭后不再显示。弄丢了只能走邮箱熔断（7 天等待 + 永久违约记录）。</p>
+      <div class="modal-btns"><button class="btn" id="g-code-ok">我抄好了</button></div>
+    </div>`;
+  document.body.appendChild(mask);
+  $('#g-code-ok', mask).onclick = () => mask.remove();
+}
+
 async function openGuardForgot() {
   if (typeof api.guardForgotInfo !== 'function') {
     toast('仅桌面版支持', '网页版无法管理本机守护密码', true);
@@ -4381,6 +4398,19 @@ async function openGuardForgot() {
     <div class="modal" style="width:520px;max-height:86vh;overflow:auto">
       <h3>🛟 忘记守护密码</h3>
       <p class="modal-sub">这是全局守护密码，锁着强制模式和堡垒模式。找回分三层，越往下代价越大——但你永远不会被锁在外面。</p>
+
+      ${fi.needsEnroll ? `
+      <div class="gf-block" style="border-color:#ff9f43">
+        <div class="gf-head">⚠️ 先补登记救援信息 <span>老密码</span></div>
+        <div class="gf-body">
+          <div class="gf-recall">这个守护密码是「忘记密码」功能上线前设的，还没有提示和恢复码。现在补上——否则真忘了就只能走 7 天熔断。需要先输对现在的密码。</div>
+          <input class="input" id="gf-e-pw" type="password" placeholder="现在的守护密码">
+          <input class="input" id="gf-e-hint" type="text" maxlength="60" placeholder="密码提示（必填，不能含密码本身）">
+          <input class="input" id="gf-e-mail" type="text" placeholder="备用邮箱（必填）">
+          <button class="btn small" id="gf-enroll">补登记并领恢复码</button>
+          <p class="ft-err" id="gf-e-err"></p>
+        </div>
+      </div>` : ''}
 
       <div class="gf-block">
         <div class="gf-head">① 密码提示 · 冷却回溯 <span>${fi.hasHint ? '已登记' : '未登记'}</span></div>
@@ -4475,6 +4505,20 @@ async function openGuardForgot() {
   if (meltCancel) meltCancel.onclick = async () => {
     const ok = await confirmDialog('取消熔断？', '想起来了就取消，档案只记一笔「放弃」，不清密码。');
     if (ok) await done(await api.guardForgotMeltCancel('本人'), 'gf-err3');
+  };
+  const enroll = $('#gf-enroll', mask);
+  if (enroll) enroll.onclick = async () => {
+    if (typeof api.guardForgotEnroll !== 'function') { err('gf-e-err', '当前版本不支持补登记。'); return; }
+    const r = await api.guardForgotEnroll({
+      password: $('#gf-e-pw', mask).value,
+      hint: $('#gf-e-hint', mask).value.trim(),
+      backupEmail: $('#gf-e-mail', mask).value.trim(),
+    });
+    if (!r || !r.ok) { err('gf-e-err', (r && (r.error || r.line)) || '补登记失败'); return; }
+    err('gf-e-err', '');
+    mask.remove();
+    guardShowRecoveryCode(r.recoveryCode, r.line || '救援信息已补登记。');
+    try { if (typeof refreshFortressUI === 'function') await refreshFortressUI(); } catch (_) {}
   };
 }
 
@@ -10547,8 +10591,9 @@ function fortressPanelHTML() {
       <div class="set-row">
         <div class="set-info">
           <div class="st">把自己锁进堡垒，把钥匙交给自己的决心</div>
-          <div class="sd">自愿开启。开启后窗口置顶、无法直接关闭或退出，退出需输入你设的守护密码。
-          忘记密码有三层救援：密码提示 → 一次性恢复码 → 身份验证熔断（48 小时等待期，解除会记入堡垒档案）。开启后有 24 小时冷静期，可无条件取消（仅一次）。</div>
+          <div class="sd">自愿开启。开启后用<b>你现有的守护密码</b>——和强制模式同一把，不用多记一个。
+          开启后窗口置顶、无法直接关闭或退出。忘记密码走同一套救援：设置 →「🔑 忘记守护密码」，
+          密码提示 → 一次性恢复码 → 邮箱熔断，一张码开所有的锁。开启后有 24 小时冷静期，可无条件取消（仅一次）。</div>
         </div>
         <button class="btn small" id="ft-open">开启</button>
       </div>
@@ -10581,8 +10626,10 @@ function fortressPanelHTML() {
       </div>` : ''}
     <div class="set-row">
       <div class="set-info"><div class="st">忘记密码？</div>
-      <div class="sd">密码提示${v.hasHint ? '已设置' : '未设置'} · 恢复码${v.hasRecovery ? '可用（仅一次）' : '已用掉或未生成'} · 身份熔断（密保${v.hasQuestion ? '已设置' : '未设置，可直接发起'}）</div></div>
-      <button class="btn small ghost" id="ft-forgot">救援通道</button>
+      <div class="sd">${v.unified
+        ? '堡垒和强制模式共用一把守护密码——救援走同一扇门：密码提示、一次性恢复码、邮箱熔断，一张码开所有的锁。'
+        : `密码提示${v.hasHint ? '已设置' : '未设置'} · 恢复码${v.hasRecovery ? '可用（仅一次）' : '已用掉或未生成'} · 身份熔断（密保${v.hasQuestion ? '已设置' : '未设置，可直接发起'}）`}</div></div>
+      <button class="btn small ghost" id="ft-forgot">${v.unified ? '去救援' : '救援通道'}</button>
     </div>
     ${v.hasGuest ? `<div class="set-row"><div class="set-info"><div class="st">访客模式</div>
       <div class="sd">只能查看任务与记录，不能改动任何东西。电脑要借给别人时用。</div></div>
@@ -10613,20 +10660,27 @@ function bindFortressPanel() {
   if (guest) guest.onclick = () => openFortressGuest();
 }
 
-/* 开启流程：确认 → 设密码/提示/密保/访客码 → 展示一次性恢复码 */
+/* 开启流程：确认 → 输守护密码（和强制模式同一把）→ 冷静期 */
 async function openFortressSetup() {
   const okGo = await confirmDialog('开启堡垒模式？',
     '开启后：窗口置顶、无法直接关闭或退出，退出需输入守护密码。\n你确定要把退路堵死吗？');
   if (!okGo) return;
+  let gi = {};
+  try { if (typeof api.guardInfo === 'function') gi = (await api.guardInfo()) || {}; } catch (_) {}
+  const hasGuard = !!gi.hasPassword;
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `
-    <div class="modal" style="width:440px">
-      <h3>🏰 设置你的守护密码</h3>
-      <p class="modal-sub">不少于 8 位，建议字母 + 数字。密码提示、密保问题、访客码都是忘记密码时的救援通道，强烈建议填写。</p>
-      <input class="input" id="ft-pw" type="password" placeholder="守护密码（不少于 8 位）">
-      <input class="input" id="ft-pw2" type="password" placeholder="确认密码">
-      <input class="input" id="ft-hint" type="text" maxlength="60" placeholder="密码提示（可选）：如「第一次全马完赛时间」">
+    <div class="modal" style="width:460px">
+      <h3>🏰 ${hasGuard ? '用你的守护密码' : '设一个守护密码（只有这一个）'}</h3>
+      <p class="modal-sub">${hasGuard
+        ? '堡垒和强制模式共用同一把守护密码——不用再背一个新的。输对现在那把就行。'
+        : '这把密码同时管强制模式和堡垒模式，后建立即生效。密码提示和备用邮箱是忘密码时的救援通道，必填。'}</p>
+      <input class="input" id="ft-pw" type="password" placeholder="${hasGuard ? '现在的守护密码' : '守护密码（不少于 8 位）'}">
+      <input class="input" id="ft-pw2" type="password" placeholder="再输一次">
+      ${hasGuard ? '' : `
+      <input class="input" id="ft-hint" type="text" maxlength="60" placeholder="密码提示（必填）：如「第一次全马完赛时间」">
+      <input class="input" id="ft-mail" type="text" maxlength="120" placeholder="备用邮箱（必填）：熔断验证用">`}
       <input class="input" id="ft-q" type="text" maxlength="60" placeholder="密保问题（可选）：如「我大学宿舍的门牌号」">
       <input class="input" id="ft-a" type="text" maxlength="60" placeholder="密保答案（可选）">
       <input class="input" id="ft-guest" type="text" maxlength="30" placeholder="访客码（可选）：借电脑给别人时用">
@@ -10642,18 +10696,34 @@ async function openFortressSetup() {
     const pw = $('#ft-pw', mask).value;
     const pw2 = $('#ft-pw2', mask).value;
     const err = $('#ft-err', mask);
-    if (pw.length < 8) { err.textContent = '守护密码至少 8 位——太短的密码是对堡垒的侮辱。'; return; }
+    if (!pw) { err.textContent = '请输入守护密码。'; return; }
+    if (!hasGuard && pw.length < 8) { err.textContent = '守护密码至少 8 位——太短的密码是对堡垒的侮辱。'; return; }
     if (pw !== pw2) { err.textContent = '两次输入的密码不一致。'; return; }
+    const hintEl = $('#ft-hint', mask);
+    const mailEl = $('#ft-mail', mask);
+    const hint = hintEl ? hintEl.value.trim() : '';
+    const backupEmail = mailEl ? mailEl.value.trim() : '';
+    if (!hasGuard) {
+      if (!hint) { err.textContent = '密码提示必填——这是忘密码时的第一道救援。'; return; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(backupEmail)) { err.textContent = '备用邮箱必填，且格式要正确。'; return; }
+    }
     const r = await api.fortressSetup({
       password: pw,
-      hint: $('#ft-hint', mask).value.trim(),
+      hint,
+      backupEmail,
+      user: gi.user || '',
       question: $('#ft-q', mask).value.trim(),
       answer: $('#ft-a', mask).value.trim(),
       guestCode: $('#ft-guest', mask).value.trim(),
     });
     if (!r.ok) { err.textContent = r.reason || '开启失败'; return; }
     mask.remove();
-    fortressShowRecoveryCode(r.code, r.line || '');
+    if (r.recoveryCode) {
+      guardShowRecoveryCode(r.recoveryCode, r.line || '');
+      toast('🏰 堡垒落成', '这把密码以后同时管强制模式和堡垒模式');
+    } else {
+      toast('🏰 堡垒落成', r.line || '');
+    }
     await fortressRefresh();
     refreshFortressUI();
   };
@@ -10710,10 +10780,15 @@ function openFortressRelease(isRecall) {
   };
 }
 
-/* 救援通道：密码提示 → 恢复码 → 身份熔断 */
+/* 救援通道：统一密码时直接进全局「忘记守护密码」；老数据走自带的三步 */
 async function openFortressForgot() {
   await fortressRefresh();
   const v = fortressView || {};
+  if (v.unified) {
+    if (typeof api.guardForgotInfo === 'function') { openGuardForgot(); return; }
+    toast('去设置页找回', '堡垒和强制模式共用一把守护密码：设置 → 🔑 忘记守护密码。', true);
+    return;
+  }
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `

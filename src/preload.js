@@ -237,6 +237,7 @@ contextBridge.exposeInMainWorld('api', {
   guardForgotAttempt: (pw) => ipcRenderer.invoke('guard:forgotAttempt', pw),
   guardForgotHint: () => ipcRenderer.invoke('guard:forgotHint'),
   guardForgotRecover: (code) => ipcRenderer.invoke('guard:forgotRecover', code),
+  guardForgotEnroll: (payload) => ipcRenderer.invoke('guard:forgotEnroll', payload),
   guardForgotMeltRequest: () => ipcRenderer.invoke('guard:forgotMeltRequest'),
   guardForgotMeltVerify: (code) => ipcRenderer.invoke('guard:forgotMeltVerify', code),
   guardForgotMeltCancel: (reason) => ipcRenderer.invoke('guard:forgotMeltCancel', reason),

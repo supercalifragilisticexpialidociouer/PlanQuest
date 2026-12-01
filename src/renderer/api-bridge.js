@@ -248,10 +248,15 @@ window.api = (() => {
     guardMailTest: async () => ({ ok: false, error: '网页/安卓版不直发邮件' }),
 
     /* ---------- 堡垒模式（手机/网页软约束：页面内遮罩 + 状态卡，无进程级拦截） ---------- */
+    /* 一把钥匙：堡垒复用全局守护密码，和桌面端同一套口径 */
     fortressGet: async () => {
       return PQFortress.uiView(fortressData());
     },
     fortressSetup: async (opts) => {
+      /* 还没设过守护密码：让用户先去守护页设置（手机端不做「顺手建账户」，避免留下没有救援信息的密码） */
+      if (!(guardian && guardian.hasPassword && guardian.hasPassword())) {
+        return { ok: false, reason: '先在「守护」页设置守护密码——堡垒和强制模式共用这一把。' };
+      }
       const r = PQFortress.setup(fortressData(), opts || {});
       if (r.ok) saveNow();
       return r;
@@ -743,3 +748,22 @@ window.api = (() => {
     closeWindow: () => {},
   };
 })();
+
+/* 一把钥匙：把全局守护密码接给堡垒模块（网页/安卓与桌面同一套口径）。
+ * guardian 来自 pq-core.js 的全局对象，脚本顺序保证它在本文件之前加载。 */
+function bindFortressGuardAdapter() {
+  try {
+    if (window.PQFortress && typeof window.PQFortress.setGuardAdapter === 'function'
+      && typeof guardian !== 'undefined' && guardian && guardian.hasPassword) {
+      window.PQFortress.setGuardAdapter({
+        hasPassword: () => guardian.hasPassword(),
+        verify: (pw) => guardian.verify(pw),
+      });
+    }
+  } catch (_) {}
+}
+bindFortressGuardAdapter();
+if (typeof window !== 'undefined') {
+  window.addEventListener('DOMContentLoaded', bindFortressGuardAdapter);
+  window.addEventListener('load', bindFortressGuardAdapter);
+}
