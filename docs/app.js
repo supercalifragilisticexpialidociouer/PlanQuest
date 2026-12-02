@@ -32,12 +32,12 @@ const app = document.getElementById('app');
 function fallbackManifest() {
   const v = state.version;
   return {
-    version: v, channel: 'stable', releasedAt: '2026-12-01',
+    version: v, channel: 'stable', releasedAt: '2026-12-02',
     notes: '认知层 v3.0：生理节律三条曲线、七个小球、模糊任务追问、今日复盘三问；契约誓言坐标、阿刺四副面孔、里程与契约金口径全部保留；旧数据不用迁移。',
-    installer: { size: 168391128, sha256: '0c9b49f5b33b9697c0a271aedd0b5a4f76a9aeab446173f1a934d03381bedac1' },
+    installer: { size: 168396143, sha256: '8f71df157bcfb68c59313f8358b61a4ccb529518e956c89d9ab8e4c155863aa5' },
     assistant: { size: 2124808, sha256: '18cb11e604a66a54f9f3c743b10fac5e11ee6c7dcd23a48327cd8c7659f643ef' },
-    portable: { size: 203716732, sha256: '549032b7b2af8c1aa3504cf981190a13ba08d2e39b1c9a7ec917f29798e8c7f8' },
-    portableBackup: { size: 203716732, sha256: '549032b7b2af8c1aa3504cf981190a13ba08d2e39b1c9a7ec917f29798e8c7f8' },
+    portable: { size: 203726665, sha256: 'ce0e3b439185cacdfeba5b322ae1d5d2d0fcd57a653b6699e97d2c58a4762852' },
+    portableBackup: { size: 203726665, sha256: 'ce0e3b439185cacdfeba5b322ae1d5d2d0fcd57a653b6699e97d2c58a4762852' },
     components: [
       { id: 'ollama', name: 'Ollama 绿色版 + Qwen2.5 3B', size: 1618522644, official: 'https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-windows-amd64.zip', note: '本地 AI 推理，无独显 CPU 推理较慢（几十秒）' },
       { id: 'melotts', name: 'MeloTTS 本地语音合成', size: null, official: 'https://github.com/myshell-ai/MeloTTS/archive/refs/heads/main.zip', note: '仅源码包，需自备 Python 3.10 环境，当前版本不支持一键运行' },

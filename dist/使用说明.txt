@@ -143,8 +143,8 @@ PlanQuest 使用说明（v2.9.7）
 【安装源（换源看这里）】
 · 五类源按优先级自动切换，任一成功即可：
     ① GitHub Releases（内置主源）：https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/latest
-       专属版本直链形如 https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.11/PlanQuest-win64-portable.zip
-    ② R2 / 任意直链：https://your-domain.com/planquest/2.9.11/PlanQuest-win64-portable.zip
+       专属版本直链形如 https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v2.9.13/PlanQuest-win64-portable.zip
+    ② R2 / 任意直链：https://your-domain.com/planquest/2.9.13/PlanQuest-win64-portable.zip
     ③ pixeldrain：https://pixeldrain.com/u/xxxxx
     ④ MediaFire 分享页　⑤ GoFile 分享页
 · 给「安装助手」换源：在 安装助手.exe 同目录新建一个纯文本 assistant-sources.txt，
@@ -677,4 +677,4 @@ PlanQuest 使用说明（v2.9.7）
 · 开机提醒已修复：每次启动独立弹一次，开机自启隐藏时打开主界面补弹，漏看不记违约。
 · 互动快照导出的阿刺是软件同款 3D 形象；导出格式 .pqc — PlanQuest Companion（兼容旧 .pqpet）。
 
-版本 2.9.11 · 网页缓存 pq-web-v44
+版本 2.9.13 · 网页缓存 pq-web-v55

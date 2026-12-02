@@ -199,7 +199,7 @@ MAIN_DIRS = [
     os.path.join(EDRIVE, 'src'),
 ]
 MAIN_FILES = ['main.js', 'preload.js', 'aci-core.js', 'aci-skin.js', 'aci-perk.js',
-              'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-mailer.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'pq-cognition.js',
+              'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-mailer.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'pq-cognition.js', 'pq-identity.js',
               'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
               'version-hash.js', 'ala-llm.js']
 
@@ -282,6 +282,8 @@ SHARED_FILES = [
     'dist/PlanQuest-win64/PlanQuest-快速上手.pdf',
     'dist/PlanQuest-win64/PlanQuest-更新日志.html',
     'dist/PlanQuest-win64/PlanQuest-更新日志.pdf',
+    'dist/PlanQuest-win64/一键创建快捷方式.bat',
+    'dist/PlanQuest-win64/一键卸载.bat',
     'dist/PlanQuest-win64-portable.zip',
     'dist/releases/PlanQuest-win64-portable-backup.zip',
     'dist/releases/PlanQuest-安装助手.exe',

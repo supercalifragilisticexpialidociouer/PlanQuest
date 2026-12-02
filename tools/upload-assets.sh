@@ -40,4 +40,5 @@ up dist/version.json version.json
 up "dist/releases/PlanQuest-安装助手.exe" PlanQuest-install-assistant.exe
 up dist/releases/PlanQuest-3.0.0-setup.exe PlanQuest-3.0.0-setup.exe
 up dist/PlanQuest-win64-portable.zip PlanQuest-win64-portable.zip
+up dist/releases/PlanQuest-win64-portable-backup.zip PlanQuest-win64-portable-backup.zip
 echo "ALL DONE"
