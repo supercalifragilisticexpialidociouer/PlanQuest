@@ -8,6 +8,7 @@
 新增模块 aci-perk.js 必须在 pq-core.js / buddy.js 之前加载，脚本会强制校验顺序。
 """
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -289,15 +290,29 @@ SHARED_FILES = [
     'pq-release.json', 'pq-upload-result.json',
 ]
 
+# 主安装包的版本号随 dist/version.json 走，避免每次发版都要手改同步清单
+with open(os.path.join(ROOT, 'dist', 'version.json'), encoding='utf-8') as _vf:
+    _installer_file = json.load(_vf)['installer']['file']
+SHARED_FILES.append('dist/' + _installer_file.lstrip('/'))
+
 
 def main():
     all_ok = True
+    # E 盘可能是可移动盘，没插上时跳过，别让整个同步半途失败
+    targets = [(DESKTOP, 'DESKTOP')]
+    if os.path.isdir(EDRIVE):
+        targets.append((EDRIVE, 'E'))
+    else:
+        print('=== 跳过 E 盘（未挂载） ===')
+
+    def mounted(dirs):
+        return [d for d in dirs if os.path.isdir(os.path.splitdrive(d)[0] + os.sep)]
     print('=== 0. 生成渲染层 UMD 副本（src/*.js → src/renderer/*.js） ===')
     for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'ala-llm.js', 'pq-identity.js']:
         all_ok &= copy(p('src', f), p('src', 'renderer', f), 'src/renderer/' + f)
 
     print('=== 1. 渲染层镜像（含桌面运行副本） ===')
-    for d in RENDER_DIRS:
+    for d in mounted(RENDER_DIRS):
         rel = label_of(d)
         for f in RENDER_FILES:
             if f == 'index.html' and 'intermediates' in d:
@@ -309,31 +324,31 @@ def main():
                 all_ok &= mirror_index(os.path.join(d, f), rel + '/index.html')
 
     print('=== 2. 便携版 / 桌面副本主进程 ===')
-    for d in MAIN_DIRS:
+    for d in mounted(MAIN_DIRS):
         rel = label_of(d)
         for f in MAIN_FILES:
             all_ok &= copy(p('src', f), os.path.join(d, f), rel + '/' + f)
 
     print('=== 3. Web / 安卓核心 pq-core.js ===')
-    for d in CORE_DIRS:
+    for d in mounted(CORE_DIRS):
         rel = label_of(d)
         all_ok &= copy(p('web', 'core', 'pq-core.js'), os.path.join(d, 'pq-core.js'), rel + '/pq-core.js')
 
     print('=== 4. 新增测试 / 工具同步到桌面 + E 盘副本 ===')
-    for target_root, tag in [(DESKTOP, 'DESKTOP'), (EDRIVE, 'E')]:
+    for target_root, tag in targets:
         for src_rel, dst_rel in EXTRA_FILES:
             all_ok &= copy(p(*src_rel.split('/')), os.path.join(target_root, *dst_rel.split('/')),
                            tag + '/' + dst_rel)
 
     print('=== 4a. 下载站 / 刺窝 → 桌面 + E 盘 ===')
     src_docs = p('docs')
-    for d in DOCS_DIRS[1:]:
+    for d in mounted(DOCS_DIRS[1:]):
         rel = label_of(d)
         for f in DOCS_FILES:
             all_ok &= copy(os.path.join(src_docs, f), os.path.join(d, f), rel + '/' + f)
 
     print('=== 4b. 安装助手 / 更新清单 / 说明 → 桌面 + E 盘 ===')
-    for target_root, tag in [(DESKTOP, 'DESKTOP'), (EDRIVE, 'E')]:
+    for target_root, tag in targets:
         for rel in SHARED_FILES:
             all_ok &= copy(p(*rel.split('/')), os.path.join(target_root, *rel.split('/')),
                            tag + '/' + rel)

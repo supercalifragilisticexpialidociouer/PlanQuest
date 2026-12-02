@@ -4,6 +4,8 @@
 const REPO = 'supercalifragilisticexpialidociouer/PlanQuest';
 const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES_URL = `https://github.com/${REPO}/releases`;
+/* 国内网络到 github.com 常超时；下载按钮走同源加速通道，字节与原资产一致 */
+const MIRROR_BASE = `https://ghproxy.net/https://github.com/${REPO}/releases/download/`;
 const ISSUES_URL = `https://github.com/${REPO}/issues`;
 const SOURCE_URL = `https://github.com/${REPO}`;
 const REPO_URL_FOR_COMMUNITY = `${SOURCE_URL}/discussions`;
@@ -12,7 +14,7 @@ const MAIL = 'zirc0656@agent.qq.com';
 const WEB_APP_URL = location.protocol === 'file:' ? '../web/index.html' : 'web/index.html';
 
 const state = {
-  version: '2.9.11',
+  version: '3.0.0',
   channel: 'stable',
   releaseUrl: RELEASES_URL,
   assets: new Map(),
@@ -30,12 +32,12 @@ const app = document.getElementById('app');
 function fallbackManifest() {
   const v = state.version;
   return {
-    version: v, channel: 'stable', releasedAt: '2026-11-28',
-    notes: '安装助手全中文向导；GitHub API 资产源优先 + 主包/备份 ZIP 双源；支持 Pixeldrain / GoFile / MediaFire 链接解析（含 GoFile 密码）；ZIP 原样完整解压、快捷方式指向真实 exe 与软件图标；ZIP 无用户数据（初始状态）',
-    installer: { size: 168751402, sha256: '8534708fea978a90' },
-    assistant: { size: 2124763, sha256: '9ca9a2e002ad065f' },
-    portable: { size: 203648782, sha256: '2f918852059f4c86' },
-    portableBackup: { size: 203648782, sha256: '2f918852059f4c86' },
+    version: v, channel: 'stable', releasedAt: '2026-12-01',
+    notes: '认知层 v3.0：生理节律三条曲线、七个小球、模糊任务追问、今日复盘三问；契约誓言坐标、阿刺四副面孔、里程与契约金口径全部保留；旧数据不用迁移。',
+    installer: { size: 168391128, sha256: '0c9b49f5b33b9697c0a271aedd0b5a4f76a9aeab446173f1a934d03381bedac1' },
+    assistant: { size: 2124808, sha256: '18cb11e604a66a54f9f3c743b10fac5e11ee6c7dcd23a48327cd8c7659f643ef' },
+    portable: { size: 203716732, sha256: '549032b7b2af8c1aa3504cf981190a13ba08d2e39b1c9a7ec917f29798e8c7f8' },
+    portableBackup: { size: 203716732, sha256: '549032b7b2af8c1aa3504cf981190a13ba08d2e39b1c9a7ec917f29798e8c7f8' },
     components: [
       { id: 'ollama', name: 'Ollama 绿色版 + Qwen2.5 3B', size: 1618522644, official: 'https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-windows-amd64.zip', note: '本地 AI 推理，无独显 CPU 推理较慢（几十秒）' },
       { id: 'melotts', name: 'MeloTTS 本地语音合成', size: null, official: 'https://github.com/myshell-ai/MeloTTS/archive/refs/heads/main.zip', note: '仅源码包，需自备 Python 3.10 环境，当前版本不支持一键运行' },
@@ -101,6 +103,11 @@ function assetOf(info, name) {
   const exact = info.assets && info.assets.get(name);
   if (exact) return exact;
   return `${RELEASES_URL}/download/v${info.version}/${encodeURIComponent(name)}`;
+}
+
+/* 加速通道只换域名，不换文件；页面底部仍保留 GitHub 原始直链供校验 */
+function mirrorOf(info, name) {
+  return `${MIRROR_BASE}v${info.version || state.version}/${encodeURIComponent(name)}`;
 }
 
 function releaseInfo() {
@@ -255,22 +262,23 @@ function downloadRootHtml() {
       <span class="pill">新手推荐</span><h3>下载安装助手</h3>
       <p>PlanQuest-install-assistant.exe · ${fmtSize((info.assistant || {}).size)}</p>
       <p class="note">全中文向导，自动下载主程序，无需管理员权限。</p>
-      <a class="btn btn-primary" href="${assetOf(info, 'PlanQuest-install-assistant.exe')}">下载</a>
+      <a class="btn btn-primary" href="${mirrorOf(info, 'PlanQuest-install-assistant.exe')}">下载</a>
     </div>
     <div class="download-option">
       <span class="pill">离线部署</span><h3>下载安装包</h3>
       <p>${setupName} · ${fmtSize((info.installer || {}).size)}</p>
       <p class="note">解包即用，适合离线安装或重复部署。</p>
-      <a class="btn btn-ghost" href="${assetOf(info, setupName)}">下载</a>
+      <a class="btn btn-ghost" href="${mirrorOf(info, setupName)}">下载</a>
     </div>
     <div class="download-option">
       <span class="pill">绿色携带</span><h3>下载便携版</h3>
       <p>PlanQuest-win64-portable.zip · ${fmtSize((info.portable || {}).size)}</p>
       <p class="note">解压即用，数据存 %APPDATA%，换目录自动沿用。</p>
-      <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-win64-portable.zip')}">下载</a>
+      <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-win64-portable.zip')}">下载</a>
       <a class="mirror" href="${assetOf(info, 'PlanQuest-win64-portable-backup.zip')}">便携版备用镜像（双源冗余，SHA256 一致）</a>
     </div>
   </div>
+  <p class="note">下载按钮走国内加速通道，文件与 GitHub Release 逐字节一致；想从原始地址下载，点上面的「查看发布页」。</p>
 
   <details class="components-box">
     <summary>可选组件（勾选后一并下载，默认一个都不选）</summary>
