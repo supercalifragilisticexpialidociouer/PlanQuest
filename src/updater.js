@@ -74,16 +74,25 @@ function get(url, opts, redirects) {
   });
 }
 
-/* 只拉清单，不下载任何包 */
+/* 只拉清单，不下载任何包。
+ * GitHub 直连在国内常失败，所以清单地址也要过镜像：直连 → 镜像依次重试。 */
 async function check(base, current, fetcher) {
   const url = manifestUrl(base);
   if (!url) return { ok: false, reason: '还没填 R2 直链域名', hasUpdate: false };
+  const f = fetcher || ((u, o) => get(u, o));
   let buf;
-  try {
-    buf = await (fetcher || ((u, o) => get(u, o)))(url, { maxBytes: MAX_MANIFEST, timeout: TIMEOUT_MS });
-  } catch (e) {
-    return { ok: false, reason: netReason(e), hasUpdate: false };
+  let lastErr = null;
+  const candidates = typeof require('./sources').mirrorUrls === 'function'
+    ? require('./sources').mirrorUrls(url)
+    : [url];
+  for (const u of candidates) {
+    try {
+      buf = await f(u, { maxBytes: MAX_MANIFEST, timeout: TIMEOUT_MS });
+      lastErr = null;
+      break;
+    } catch (e) { lastErr = e; }
   }
+  if (lastErr) return { ok: false, reason: netReason(lastErr), hasUpdate: false };
   let m;
   try {
     m = JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf));

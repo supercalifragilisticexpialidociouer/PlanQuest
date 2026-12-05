@@ -33,7 +33,12 @@ const discovery = require('./discovery');
 const guardian = require('./guardian');
 /* 守护密码「忘记密码」三重保险：提示 / 恢复码 / 邮箱熔断 */
 const guardRecovery = require('./pq-guard-recovery');
+const gistSync = require('./pq-gist-sync');
+const pqVault = require('./pq-vault');
+const pqPasskey = require('./pq-passkey');
+const pqPasskeyFlow = require('./pq-passkey-flow');
 const pqMailer = require('./pq-mailer');
+const pqEye = require('./pq-eyecare');
 const alaLLM = require('./ala-llm');
 const alaWeb = require('./ala-web');
 const alaTTS = require('./ala-tts');
@@ -60,6 +65,8 @@ const aciPerk = require('./aci-perk');
 const companion = require('./pq-companion');
 /* 契约罚金：只有「有任务可做且没做完」才扣钱，今日实时预估与结算共用同一算法 */
 const contractFine = require('./contract-fine');
+/* 阶段任务面板：一次性、绑定日期的任务 + 里程扣费规则（独立于周期计划） */
+const stageTasks = require('./pq-stage-tasks');
 
 const APP_NAME = 'PlanQuest';
 app.setName(APP_NAME);
@@ -84,22 +91,25 @@ let reminderWindow = null;
 /* 护眼模式状态（模块级：snapshot 也要读） */
 let eyeCareWindow = null;
 let eyeCareTimer = null;
+/* registerIpc() 内定义的排程函数引用：启动流程在另一个作用域，靠这个句柄接回来 */
+let eyeCareBootFn = null;
 let eyeCarePhase = null; // null | 'exercise' | 'rest'
 let eyeCareEndsAt = 0;
 let eyeCarePhaseTimer = null;
 let eyeCareAllowClose = false;
+let eyeCarePreview = false;   // 「立即试一次」：短时预览，可无密码关闭，不写回节奏
 /* 护眼节奏三档：工作 N 分钟 → 休息 M 分钟（改节奏走 eyecare:plan，需守护密码）。
-   必须放在模块级：snapshot()/saveNow 在 loadData 阶段就会用到。 */
-const EYE_PLANS = { 30: 10, 45: 15, 60: 20 };
+   纯计算在 pq-eyecare.js，主进程与单测共用；这里只做取值。 */
+const EYE_PLANS = pqEye.EYE_PLANS;
+const EYE_PREVIEW_MS = 15 * 1000; // 预览只播 15 秒，够看清效果
 function eyePlan() {
-  const m = data && data.settings ? Number(data.settings.eyeCarePlan) : NaN;
-  return EYE_PLANS[m] ? m : 45;
+  return pqEye.normPlan(data && data.settings ? data.settings.eyeCarePlan : NaN);
 }
 function eyeIntervalMs() {
-  return Number(process.env.PQ_EYE_INT_MS) || eyePlan() * 60000;
+  return pqEye.intervalMs(eyePlan(), process.env.PQ_EYE_INT_MS);
 }
 function eyeRestMs() {
-  return Number(process.env.PQ_EYE_REST_MS) || EYE_PLANS[eyePlan()] * 60000;
+  return pqEye.restMs(eyePlan(), process.env.PQ_EYE_REST_MS);
 }
 let netWindow = null; // 异地联机独立窗口
 let roomWindow = null; // 局域网房间独立窗口
@@ -136,6 +146,22 @@ let registerPlanFileAssocHook = null;
 
 let dataFile = null;
 let data = null;
+/* 本地加密 vault（零知识）：vault.pq 存在即启用，解锁后才可读写 data */
+let vaultFile = null;
+let vaultObj = null;      // 当前 vault 结构（含密文，不含明文 data）
+let vaultKEK = null;      // 内存中的 KEK，锁定即清空
+let vaultDeps = null;     // 注入 argon2 / safeStorage / now
+let vaultUnlocked = false;
+/* Passkey challenge 只活在主进程内存，5 分钟过期、用一次就销毁；不落盘、不上云 */
+const passkeyStore = pqPasskeyFlow.createStore({ now: () => Date.now() });
+function passkeyWindowHandle() {
+  try {
+    const win = BrowserWindow.getFocusedWindow() || mainWindow;
+    if (!win || win.isDestroyed()) return null;
+    const h = win.getNativeWindowHandle();
+    return h && h.length ? h : null;
+  } catch (_) { return null; }
+}
 
 function defaultData() {
   return {
@@ -150,6 +176,7 @@ function defaultData() {
       repeatRemind: true, // 未完成每 2 小时连续提醒
       eyeCare: false,     // 护眼模式：到点眼保健操 + 息屏休息（开关需守护密码）
       eyeCarePlan: 45,    // 护眼节奏（分钟）：30→休息10 / 45→休息15 / 60→休息20
+      eyeCareNextAt: 0,   // 下一次眼保健操的时间戳（落盘：重启后接着算，不白等一整轮）
       netMode: 'direct',  // 异地通道：direct = 点对点直传（默认）；relay = 纯中继（经 TURN）
       netTurn: null,      // 自建 TURN 服务器 { urls, username, credential }；null = 用内置公共中继
       /* PK 布告栏（私有 GitHub 仓库，一个军团一个文件）
@@ -159,6 +186,11 @@ function defaultData() {
     },
     profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0, birthday: '' },
     plans: [],
+    /* 阶段任务面板：一次性、绑定具体日期的任务（区别于周期性 plans）
+       [{ id, title, desc, date, status, tags, whitelistHits, spent, reward, createdAt, doneAt }] */
+    stageTasks: [],
+    /* 里程变负联动快照：记住升级前的灰名单，转正后原样降回 */
+    stageEscalation: null, // { grayBackup: [], blackBackup: [], at }
     log: {},       // log['2026-10-27'] = { [planId]: { status, at, points } }
     fired: {},     // fired['2026-10-27'] = { [planId]: true }
     snooze: {},    // snooze[planId] = timestamp(ms)
@@ -178,6 +210,7 @@ function defaultData() {
                            // 子任务 = data.plans 里带 contract: 项目id 的计划（复用打卡/提醒/日志机制），到期前不可删除
     diary: {},     // diary['2026-10-28'] = { mood, text } 每日小结
     reviews: {},   // reviews['2026-W44'] = { rate, items: [] } 每周复盘改进项
+    review: {},    // review['2026-12-04'] = { q:[...], at } 每日一问（认知节律联动）
     makeups: {},   // makeups['2026-10'] = [{ date, planId, reason }] 补卡记录（每月限 3 次）
     lastRemind: {}, // lastRemind['planId@date'] = timestamp 连续提醒用
     focusMode: false, // 专注模式（隐藏桌面图标）
@@ -245,6 +278,8 @@ function normalize(d) {
   out.settings = { ...base.settings, ...(d?.settings || {}) };
   out.profile = { ...base.profile, ...(d?.profile || {}) };
   out.plans = Array.isArray(d?.plans) ? d.plans : [];
+  out.stageTasks = Array.isArray(d?.stageTasks) ? d.stageTasks.map((t) => stageTasks.normalize(t)) : [];
+  out.stageEscalation = d?.stageEscalation && typeof d.stageEscalation === 'object' ? d.stageEscalation : null;
   out.log = d?.log && typeof d.log === 'object' ? d.log : {};
   out.fired = d?.fired && typeof d.fired === 'object' ? d.fired : {};
   out.snooze = d?.snooze && typeof d.snooze === 'object' ? d.snooze : {};
@@ -316,12 +351,82 @@ function normalize(d) {
   return out;
 }
 
+/* ---------------- 本地加密 vault（零知识）----------------
+ * vault.pq 存在 = 启用加密。data.json 仍是运行时数据的落盘文件（明文，仅解锁期间存在），
+ * 每次 saveNow 都会同步把整份数据加密写进 vault.pq；锁定时清内存 KEK、把 data.json 覆盖为占位。
+ * 这样既满足「整份数据加密存放」，又不改动下游几百处 data.xxx 读写。 */
+function initVaultDeps() {
+  if (vaultDeps) return vaultDeps;
+  const safeStorage = (() => {
+    try {
+      const { safeStorage: ss } = require('electron');
+      return ss && ss.isEncryptionAvailable && ss.isEncryptionAvailable() ? ss : null;
+    } catch (_) { return null; }
+  })();
+  /* argon2 不注入 → pq-vault 自动用纯 JS @noble/hashes 实现，Electron 里无需原生编译 */
+  vaultDeps = { safeStorage: safeStorage, now: () => Date.now() };
+  return vaultDeps;
+}
+
+function vaultPath() {
+  if (!vaultFile) vaultFile = path.join(app.getPath('userData'), 'vault.pq');
+  return vaultFile;
+}
+function vaultEnabled() {
+  try { return fs.existsSync(vaultPath()); } catch (_) { return false; }
+}
+function readVault() {
+  if (!vaultEnabled()) return null;
+  try { return JSON.parse(fs.readFileSync(vaultPath(), 'utf8')); } catch (_) { return null; }
+}
+function writeVault(v) {
+  const tmp = vaultPath() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(v), 'utf8');
+  fs.renameSync(tmp, vaultPath());
+}
+/* 尝试用 OS Keychain 包裹的 KEK 自动解锁（同一台设备无感） */
+async function tryAutoUnlockVault() {
+  const v = readVault();
+  if (!v) return false;
+  /* 已绑定 Passkey 后不再静默用 Keychain 绕过本人验证：必须 Windows Hello 或主密码 */
+  if (v.passkey && v.passkey.id) return false;
+  try {
+    const r = await pqVault.unlockWithOS(v, initVaultDeps());
+    vaultObj = v; vaultKEK = r.kek; vaultUnlocked = true;
+    return true;
+  } catch (_) { return false; }
+}
+/* 把当前 data 加密写回 vault.pq */
+function persistVault() {
+  if (!vaultUnlocked || !vaultObj || !vaultKEK || !data) return;
+  try {
+    vaultObj.enc = pqVault.seal(JSON.stringify(data), vaultKEK, initVaultDeps());
+    writeVault(vaultObj);
+  } catch (err) {
+    console.error('[vault] 写入失败', err);
+  }
+}
+function lockVault() {
+  vaultKEK = null;
+  vaultUnlocked = false;
+  // 覆盖 data.json 为占位，磁盘上不再留明文
+  try {
+    fs.writeFileSync(dataFile, JSON.stringify({ locked: true, v: 1 }, null, 2), 'utf8');
+  } catch (_) {}
+}
+
 function loadData() {
   dataFile = path.join(app.getPath('userData'), 'data.json');
   let fresh = false; // 仅首次创建数据文件时播种示例计划；用户删空后不再重新生成
   try {
     if (fs.existsSync(dataFile)) {
-      data = normalize(JSON.parse(fs.readFileSync(dataFile, 'utf8')));
+      const parsed = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+      /* vault 锁定时 data.json 是占位 {locked:true}，用默认数据撑起启动，等解锁后再灌入 */
+      if (parsed && parsed.locked === true) {
+        data = defaultData();
+      } else {
+        data = normalize(parsed);
+      }
     } else {
       data = defaultData();
       fresh = true;
@@ -423,6 +528,8 @@ function saveNow() {
   } catch (err) {
     console.error('[store] 写入失败', err);
   }
+  /* vault 已解锁：同步把整份数据加密写进 vault.pq（零知识存放） */
+  if (vaultUnlocked) persistVault();
   broadcast();
   if (!suppressCloudNotify) notifyCloudLocalChange();
 }
@@ -455,7 +562,16 @@ function broadcast() {
 /* ------------------------------------------------------------------ */
 function fortressData() {
   if (!data.fortress || typeof data.fortress !== 'object') data.fortress = {};
-  return fortress.ensure(data.fortress);
+  const c = fortress.ensure(data.fortress);
+  /* 老账户一次性合并：已有全局守护密码就把堡垒旧密码/旧恢复码就地清掉，
+   * 从此只有一把钥匙。只发生一次，不会反复写盘。 */
+  if (guardian.hasPassword() && fortress.needsMerge(c)) {
+    try {
+      fortress.migrate(c);
+      saveNow();
+    } catch (_) {}
+  }
+  return c;
 }
 function fortressEngaged() {
   const s = fortressData().status;
@@ -1753,6 +1869,9 @@ function snapshot() {
     peers: discovery.list(),
     shop: { items: data.shop?.items || [], history: data.shop?.history || [] },
     guard: guardian.publicInfo(),
+    /* 阶段任务面板：任务列表 + 里程联动快照（渲染层据此画面板/热力图/名单升级态） */
+    stageTasks: data.stageTasks,
+    stageEscalation: data.stageEscalation || null,
     penalty: { ...guardian.tier(), cheapMax: guardian.CHEAP_MAX, points: data.profile.points || 0 },
     rescue: data.rescue || null,
     micro: microState(),
@@ -1792,10 +1911,12 @@ function snapshot() {
     eyeCare: {
       enabled: !!data.settings.eyeCare,
       phase: eyeCarePhase,
+      preview: eyeCarePreview,
       endsAt: eyeCareEndsAt,
       plan: eyePlan(),
       intervalMin: eyePlan(),
       restMin: EYE_PLANS[eyePlan()],
+      nextAt: Number(data.settings.eyeCareNextAt) || 0,
     },
     now: Date.now(),
   };
@@ -2601,6 +2722,18 @@ function getAutoStart() {
   }
 }
 
+/* 「开机后提醒」任务必须开机自启：有这类任务就不允许关掉自启。
+ * 用户在设置里手动关、旧数据里没开、导入数据带进来，都在主进程强制补回来。 */
+function hasBootPlan() {
+  return !!(data && Array.isArray(data.plans) && data.plans.some((p) => p && p.when === 'boot' && p.enabled !== false));
+}
+function enforceBootAutoStart() {
+  if (!hasBootPlan() || data.settings.autoStart) return false;
+  data.settings.autoStart = true;
+  setAutoStart(true);
+  return true;
+}
+
 /* ------------------------------------------------------------------ */
 /* 定时提醒                                                            */
 /* ------------------------------------------------------------------ */
@@ -3019,7 +3152,9 @@ function openReminder(plan, extra = {}) {
     try {
       const n = new Notification({
         title: `该打卡了 · ${plan.title}`,
-        body: plan.desc || `计划时间 ${plan.time}，完成后 +${plan.points} 积分`,
+        body: plan.desc || ((extra.boot || plan.when === 'boot')
+          ? `开机后提醒你：${plan.title}，完成后 +${plan.points} 积分`
+          : `计划时间 ${plan.time}，完成后 +${plan.points} 积分`),
         silent: !data.settings.sound,
       });
       n.show();
@@ -3736,6 +3871,8 @@ function registerIpc() {
     const idx = data.plans.findIndex((p) => p.id === clean.id);
     if (idx >= 0) data.plans[idx] = clean;
     else data.plans.push(clean);
+    // 选了「开机后提醒」就必须开机自启，否则下次开机根本不会弹窗
+    if (clean.when === 'boot') enforceBootAutoStart();
     // 契约任务创建/编辑一律不扣分；普通计划只在「新增非白名单普通软件」时扣 10 分
     const deducted = !clean.contract && normalAdded.length ? PLAN_PROC_PENALTY : 0;
     // 扣分可以扣成负分（负分触发名单升级）
@@ -3784,6 +3921,159 @@ function registerIpc() {
     return { ok: true, deducted: 0 };
   });
 
+  /* ================= 阶段任务面板（一次性任务 + 里程扣费） =================
+   * 和上面的周期 plans 完全独立；共用里程账户、守护密码、白名单三色名单。
+   * 里程扣减统一走 applyStageMiles()：一次结算 + 负分联动 + 落盘。
+   */
+  function applyStageMiles(deducted, earned) {
+    const before = Number(data.profile.points) || 0;
+    const tr = stageTasks.mileageTransition(before, deducted, earned);
+    setProfilePoints(tr.after); // 立即同步 guardian（负分→名单升级的原生逻辑）
+    // 方案全局规则：任一操作扣成负 → 灰名单升黑名单、强制模式始终关闭；转正 → 降回灰名单
+    if (tr.mode === 'escalate') {
+      const g = Array.isArray(data.guardian.graylist) ? data.guardian.graylist.slice() : [];
+      const b = Array.isArray(data.guardian.blacklist) ? data.guardian.blacklist.slice() : [];
+      data.stageEscalation = { grayBackup: g, blackBackup: b, at: Date.now() };
+      const merged = b.slice();
+      for (const n of g) if (!merged.some((x) => stageTasks.normName(x) === stageTasks.normName(n))) merged.push(n);
+      data.guardian.blacklist = merged;
+      data.guardian.graylist = [];
+      data.guardian.enabled = false; // 黑名单生效期间强制模式始终关闭
+      guardian.setLists(data.guardian);
+    } else if (tr.mode === 'restore') {
+      const snap = data.stageEscalation;
+      if (snap && Array.isArray(snap.grayBackup)) {
+        const restoredGray = snap.grayBackup.filter((n) => !snap.blackBackup || !snap.blackBackup.some((x) => stageTasks.normName(x) === stageTasks.normName(n)));
+        data.guardian.blacklist = Array.isArray(snap.blackBackup) ? snap.blackBackup.slice() : [];
+        data.guardian.graylist = restoredGray;
+        data.stageEscalation = null;
+        guardian.setLists(data.guardian);
+      }
+    }
+    return tr;
+  }
+
+  function stagePasswordOk(pw) { return !guardian.hasPassword() || guardian.verify(pw); }
+  function stageView() {
+    return {
+      ok: true,
+      tasks: data.stageTasks,
+      points: Number(data.profile.points) || 0,
+      whitelist: (data.guardian.whitelist || []).slice(),
+      escalated: (Number(data.profile.points) || 0) < 0,
+    };
+  }
+
+  ipcMain.handle('stage:list', () => stageView());
+
+  ipcMain.handle('stage:create', (_e, payload) => {
+    const r = stageTasks.createTask(payload, data.guardian.whitelist || []);
+    if (!r.ok) return r;
+    data.stageTasks.push(r.task);
+    const tr = applyStageMiles(r.deduction, 0);
+    saveNow();
+    return { ok: true, task: r.task, deducted: r.deduction, points: tr.after, hits: r.hits, reason: r.reason };
+  });
+
+  ipcMain.handle('stage:edit', (_e, payload) => {
+    const id = payload?.id;
+    const old = data.stageTasks.find((t) => t.id === id);
+    if (!old) return { ok: false, reason: '任务不存在' };
+    // 编辑任何已存在任务都要过守护密码，哪怕一个字没改
+    if (!stagePasswordOk(payload?.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+    const r = stageTasks.editTask(old, payload, data.guardian.whitelist || []);
+    if (!r.ok) return r;
+    const idx = data.stageTasks.findIndex((t) => t.id === id);
+    data.stageTasks[idx] = r.task;
+    const tr = applyStageMiles(r.deduction, 0);
+    saveNow();
+    return { ok: true, task: r.task, deducted: r.deduction, points: tr.after, added: r.added, needPassword: true, reason: r.reason };
+  });
+
+  ipcMain.handle('stage:delete', (_e, payload) => {
+    const id = typeof payload === 'string' ? payload : payload?.id;
+    const idx = data.stageTasks.findIndex((t) => t.id === id);
+    if (idx < 0) return { ok: false, reason: '任务不存在' };
+    const r = stageTasks.deleteTask(data.stageTasks[idx]);
+    data.stageTasks.splice(idx, 1);
+    const tr = applyStageMiles(r.deduction, 0);
+    saveNow();
+    return { ok: true, deducted: r.deduction, points: tr.after, transition: tr.mode, reason: r.reason };
+  });
+
+  /* 清空：单日传 { date }，多日传 { dates: [...] }，直接给任务 id 列表也可 */
+  ipcMain.handle('stage:clear', (_e, payload) => {
+    let targets = [];
+    if (payload && Array.isArray(payload.ids)) {
+      targets = data.stageTasks.filter((t) => payload.ids.includes(t.id));
+    } else if (payload && Array.isArray(payload.dates)) {
+      const set = new Set(payload.dates.map((d) => stageTasks.dateKeyOf(d)));
+      targets = data.stageTasks.filter((t) => set.has(stageTasks.dateKeyOf(t.date)));
+    } else if (payload && payload.date) {
+      const key = stageTasks.dateKeyOf(payload.date);
+      targets = data.stageTasks.filter((t) => stageTasks.dateKeyOf(t.date) === key);
+    }
+    const r = stageTasks.clearTasks(targets);
+    if (!r.ok) return { ok: false, reason: '没有可清空的任务' };
+    const ids = new Set(targets.map((t) => t.id));
+    data.stageTasks = data.stageTasks.filter((t) => !ids.has(t.id));
+    const tr = applyStageMiles(r.deduction, 0);
+    saveNow();
+    return { ok: true, count: r.count, deducted: r.deduction, points: tr.after, transition: tr.mode, reason: r.reason };
+  });
+
+  ipcMain.handle('stage:complete', (_e, id) => {
+    const t = data.stageTasks.find((x) => x.id === id);
+    if (!t) return { ok: false };
+    const r = stageTasks.completeTask(t);
+    if (!r.ok) return r;
+    t.status = stageTasks.STATUS.done;
+    t.doneAt = Date.now();
+    const tr = applyStageMiles(r.deduction, r.earned);
+    saveNow();
+    return { ok: true, earned: r.earned, points: tr.after, transition: tr.mode, reason: r.reason };
+  });
+
+  ipcMain.handle('stage:status', (_e, { id, status }) => {
+    const t = data.stageTasks.find((x) => x.id === id);
+    if (!t) return { ok: false };
+    if (!stageTasks.STATUS[status]) return { ok: false, reason: '状态无效' };
+    t.status = status;
+    if (status === stageTasks.STATUS.done && !t.doneAt) t.doneAt = Date.now();
+    if (status !== stageTasks.STATUS.done) t.doneAt = 0;
+    saveNow();
+    return { ok: true, task: t, deducted: 0 };
+  });
+
+  /* 复制：副本任务本身免费；但若副本描述含白名单词条，按创建规则记 spent（复制动作不扣分） */
+  ipcMain.handle('stage:copy', (_e, id) => {
+    const t = data.stageTasks.find((x) => x.id === id);
+    if (!t) return { ok: false };
+    const r = stageTasks.copyTask(t, data.guardian.whitelist || []);
+    data.stageTasks.push(r.task);
+    saveNow();
+    return { ok: true, task: r.task, deducted: 0 };
+  });
+
+  /* 拖拽改日期：免费 */
+  ipcMain.handle('stage:move', (_e, { id, date }) => {
+    const t = data.stageTasks.find((x) => x.id === id);
+    if (!t) return { ok: false };
+    const r = stageTasks.moveTask(t, date);
+    if (!r.ok || !r.task.date) return { ok: false, reason: '日期无效' };
+    Object.assign(t, r.task);
+    saveNow();
+    return { ok: true, task: t, deducted: 0 };
+  });
+
+  /* 统计 / 热力图数据：渲染层直接读，避免各自实现一套口径 */
+  ipcMain.handle('stage:stats', (_e, date) => stageTasks.dateStats(data.stageTasks, date));
+  ipcMain.handle('stage:group', () => stageTasks.groupByDate(data.stageTasks));
+  ipcMain.handle('stage:heat', (_e, date) => {
+    const s = stageTasks.dateStats(data.stageTasks, date);
+    return { date: s.date, total: s.total, level: stageTasks.heatLevel(s.total), net: s.net };
+  });
+
   ipcMain.handle('checkin:do', (_e, payload) => {
     // 兼容老调用（直接传 id）和新调用（{ planId, password }）
     const planId = typeof payload === 'string' ? payload : payload?.planId;
@@ -3798,46 +4088,26 @@ function registerIpc() {
   ipcMain.handle('fortress:get', () => { fortressSync(); return fortress.uiView(fortressData()); });
   ipcMain.handle('fortress:setup', (_e, opts) => {
     const o = opts || {};
-    const pw = String(o.password || '');
-    /* 已设守护密码时，强度是那把密码的事；没设过才要求 8 位 */
-    const hadGuard = guardian.hasPassword();
-    if (hadGuard ? !pw : pw.length < 8) {
-      return { ok: false, reason: hadGuard ? '请输入你的守护密码' : '守护密码至少 8 位' };
-    }
-
-    /* 一把钥匙：还没设过守护密码 → 用这把同时建全局守护账户（含提示/邮箱/恢复码）；
-     * 已经设过 → 必须是同一把（fortress.setup 里的适配器会校验）。 */
-    let createdGuardian = false;
-    let recoveryCode = '';
+    /* 一把钥匙：堡垒不再另设密码。没有全局守护密码就先去守护页建，
+     * 不能在堡垒里顺手建——那会留下两套密码。 */
     if (!guardian.hasPassword()) {
-      guardian.setPassword(o.user || '守护者', pw);
-      const rec = guardRecovery.setup(data.guardPassword, {
-        password: pw, hint: o.hint, backupEmail: o.backupEmail,
-      }, guardRecoveryDeps());
-      if (!rec.ok) {
-        guardian.state.user = ''; guardian.state.salt = ''; guardian.state.hash = '';
-        return { ok: false, reason: rec.error || '守护密码的救援信息不完整' };
-      }
-      createdGuardian = true;
-      recoveryCode = rec.code;
-      saveGuardian();
+      return { ok: false, reason: '请先到「设置 → 守护」创建全局守护密码。堡垒不另设密码，和强制模式共用同一把。' };
     }
-
     const r = fortress.setup(fortressData(), o);
-    if (!r.ok) {
-      /* 堡垒没开成（比如密码对不上全局那把）：把刚建的守护账户回滚，避免留下半截状态 */
-      if (createdGuardian) {
-        guardian.state.user = ''; guardian.state.salt = ''; guardian.state.hash = '';
-        if (data.guardPassword) data.guardPassword = {};
-        saveGuardian();
-        saveNow();
-      }
-      return r;
-    }
+    if (!r.ok) return r;
     saveData();
     saveNow();
     fortressApplyWindow();
-    return { ...r, createdGuardian, recoveryCode: recoveryCode || null, unified: true };
+    return { ...r, createdGuardian: false, recoveryCode: null, unified: true };
+  });
+  /* 老账户一键合并：验过全局守护密码后，清掉堡垒自己的旧密码与旧恢复码 */
+  ipcMain.handle('fortress:merge', (_e, pw) => {
+    if (!guardian.hasPassword()) return { ok: false, reason: '还没有全局守护密码，先到「设置 → 守护」创建。' };
+    if (!guardian.verify(String(pw || ''))) return { ok: false, reason: '守护密码不对，合并不予执行。' };
+    const r = fortress.migrate(fortressData());
+    saveData();
+    saveNow();
+    return { ...r, line: '堡垒已经只认这把全局守护密码，旧密码和旧恢复码都作废了。' };
   });
   ipcMain.handle('fortress:coolingCancel', () => {
     const r = fortress.coolingCancel(fortressData());
@@ -3989,6 +4259,8 @@ function registerIpc() {
         .filter((v) => /^https?:\/\//i.test(v));
     }
     Object.assign(data.settings, clean);
+    /* 有开机后提醒任务时，设置页关不掉自启——关了任务就失效了 */
+    enforceBootAutoStart();
     if ('autoStart' in clean) setAutoStart(!!data.settings.autoStart);
     saveNow();
     return snapshot();
@@ -4029,23 +4301,26 @@ function registerIpc() {
    * 「无损删计划」在阿刺眼里就是逃兵：旧计划不真删，覆盖前把被替换掉的计划 +
    * 旧积分/等级快照加密写进独立 vault 文件。data.json 里只留索引（时间/条数/标题/sha256），
    * 看不到明文；密钥存 userData/overwrite-vault.key，不随导出、云同步、计划文件流动。 */
-  const vaultKeyFile = () => path.join(app.getPath('userData'), 'overwrite-vault.key');
-  const vaultFile = () => path.join(app.getPath('userData'), 'overwrite-vault.json');
+  const overwriteVaultKeyFile = () => path.join(app.getPath('userData'), 'overwrite-vault.key');
+  const overwriteVaultFile = () => path.join(app.getPath('userData'), 'overwrite-vault.json');
 
   function loadVaultKey() {
     const c = require('node:crypto');
     try {
-      const hex = String(fs.readFileSync(vaultKeyFile(), 'utf8')).trim();
+      const hex = String(fs.readFileSync(overwriteVaultKeyFile(), 'utf8')).trim();
       const k = Buffer.from(hex, 'hex');
       if (k.length === 32) return k;
     } catch (_) {}
     const k = c.randomBytes(32);
-    try { fs.writeFileSync(vaultKeyFile(), k.toString('hex'), 'utf8'); } catch (_) {}
+    try { fs.writeFileSync(overwriteVaultKeyFile(), k.toString('hex'), 'utf8'); } catch (_) {}
     return k;
   }
-  function readVault() {
+  /* 注意：这里必须叫 readOverwriteVault，不能叫 readVault。
+   * 否则会遮蔽模块级 readVault()（vault.pq），导致 vault:unlockPassword/rekey/totp
+   * 读到 overwrite-vault.json 的 {v:1,entries:[]} → 报「vault 缺少 KDF 盐」。 */
+  function readOverwriteVault() {
     try {
-      const o = JSON.parse(fs.readFileSync(vaultFile(), 'utf8'));
+      const o = JSON.parse(fs.readFileSync(overwriteVaultFile(), 'utf8'));
       return o && Array.isArray(o.entries) ? o : { v: 1, entries: [] };
     } catch (_) { return { v: 1, entries: [] }; }
   }
@@ -4056,7 +4331,7 @@ function registerIpc() {
     const plain = Buffer.from(JSON.stringify(payload), 'utf8');
     const enc = Buffer.concat([cipher.update(plain), cipher.final()]);
     const sum = c.createHash('sha256').update(plain).digest('hex');
-    const v = readVault();
+    const v = readOverwriteVault();
     v.entries.push({
       at: payload.at, scope: payload.scope, n: payload.plans.length,
       cipher: {
@@ -4065,12 +4340,12 @@ function registerIpc() {
       },
     });
     v.entries = v.entries.slice(-planOverwrite.RULES.VAULT_KEEP);
-    try { fs.writeFileSync(vaultFile(), JSON.stringify(v, null, 2), 'utf8'); } catch (_) {}
+    try { fs.writeFileSync(overwriteVaultFile(), JSON.stringify(v, null, 2), 'utf8'); } catch (_) {}
     return planOverwrite.vaultIndex(payload, sum);
   }
   function openVaultEntry(at) {
     const c = require('node:crypto');
-    const e = readVault().entries.find((x) => x && x.at === Number(at));
+    const e = readOverwriteVault().entries.find((x) => x && x.at === Number(at));
     if (!e || !e.cipher) return null;
     try {
       const d = c.createDecipheriv('aes-256-gcm', loadVaultKey(), Buffer.from(e.cipher.iv, 'hex'));
@@ -5473,6 +5748,243 @@ function registerIpc() {
     isAdmin: await guardian.isAdmin(),
   }));
 
+  /* ---------------- Gist 零后端同步（云同步额度用完后的备用通道）---------------- */
+  function gistCfg() {
+    return (data && data.gistSync) || {};
+  }
+  ipcMain.handle('gist:status', async () => ({
+    configured: gistSync.configured(gistCfg()),
+    gistId: gistCfg().gistId || '',
+    auto: !!gistCfg().auto,
+  }));
+  ipcMain.handle('gist:setup', async (_e, { token, gistId, auto }) => {
+    if (!data.gistSync || typeof data.gistSync !== 'object') data.gistSync = {};
+    if (token) data.gistSync.token = String(token).trim();
+    if (gistId) data.gistSync.gistId = String(gistId).trim();
+    if (typeof auto === 'boolean') data.gistSync.auto = auto;
+    saveNow();
+    return { ok: gistSync.configured(data.gistSync) };
+  });
+  /* 创建私有 Gist 并记住 id */
+  ipcMain.handle('gist:create', async (_e, { token }) => {
+    const r = await gistSync.create({ token: String(token || '').trim() });
+    if (r.ok) {
+      if (!data.gistSync || typeof data.gistSync !== 'object') data.gistSync = {};
+      data.gistSync.token = String(token || '').trim();
+      data.gistSync.gistId = r.gistId;
+      saveNow();
+    }
+    return r;
+  });
+  /* 手动推：把当前 data 封成快照推到 Gist */
+  ipcMain.handle('gist:push', async () => {
+    const c = gistCfg();
+    if (!gistSync.configured(c)) return { ok: false, message: '还没配置 Gist（token + gistId）' };
+    const prev = await gistSync.pull(c);
+    const wrapped = gistSync.wrapState(data, {
+      rev: prev.ok ? prev.rev : 0,
+      now: Date.now(),
+      deviceId: require('node:os').hostname(),
+    });
+    const r = await gistSync.push(c, wrapped);
+    if (r.ok && data.gistSync) data.gistSync.lastPushAt = Date.now();
+    return r;
+  });
+  /* 手动拉：远端更新才覆盖本机（保留设备专属字段） */
+  ipcMain.handle('gist:pull', async () => {
+    const c = gistCfg();
+    if (!gistSync.configured(c)) return { ok: false, message: '还没配置 Gist' };
+    const remote = await gistSync.pull(c);
+    if (!remote.ok) return remote;
+    const n = (v) => { const x = Number(v); return isFinite(x) ? x : 0; };
+    const decision = gistSync.decide({ lastRev: n(data.gistSync && data.gistSync.lastRev), lastAt: n(data.gistSync && data.gistSync.lastAt) }, remote);
+    if (decision.action === 'none') return { ok: true, skipped: true, why: decision.why };
+    if (decision.action === 'push') return { ok: true, skipped: true, why: '本机版本更新，请用「推送」覆盖远端' };
+    const next = normalize(remote.state || {});
+    if (data) {
+      ['settings', 'guardian', 'focusMode', 'fired', 'snooze', 'lastRemind', 'reminderStrikes'].forEach((k) => {
+        if (data[k] !== undefined) next[k] = data[k];
+      });
+    }
+    data = next;
+    if (!data.gistSync || typeof data.gistSync !== 'object') data.gistSync = {};
+    data.gistSync.lastRev = remote.rev;
+    data.gistSync.lastAt = remote.updatedAt;
+    saveNow();
+    broadcast();
+    return { ok: true, applied: true, why: decision.why };
+  });
+
+  /* ---------------- 本地加密 vault（零知识）IPC ---------------- */
+  ipcMain.handle('vault:status', async () => {
+    /* 锁定时 vaultObj 为空，但元数据（是否绑定 Passkey / 剩几张恢复码）存在密文库文件里，
+     * 必须直接读文件，否则启动解锁窗会误判成「未绑定」而走本机静默解锁。 */
+    const meta = readVault() || vaultObj || {};
+    return {
+      enabled: vaultEnabled(),
+      unlocked: vaultUnlocked,
+      hasKeychain: !!(initVaultDeps().safeStorage),
+      passkeyAvailable: pqPasskey.isAvailable(),
+      platformAuthenticator: !!pqPasskey.capabilities().platformAuthenticator,
+      recoveryLeft: meta.recovery && Array.isArray(meta.recovery.codes)
+        ? meta.recovery.codes.filter(Boolean).length : 0,
+      totpSeeded: !!(meta.totp && meta.totp.secret),
+      passkeyRegistered: !!(meta.passkey && meta.passkey.id),
+      passkeyName: (meta.passkey && meta.passkey.name) || '',
+    };
+  });
+
+  /* 创建 vault：把当前整份 data 加密，返回恢复码/TOTP 密钥（只显示一次） */
+  ipcMain.handle('vault:create', async (_e, { password }) => {
+    if (vaultEnabled()) return { ok: false, message: '加密库已经存在，不用重复创建' };
+    const pw = String(password || '');
+    if (pw.length < 8) return { ok: false, message: '主密码至少 8 位' };
+    try {
+      const r = await pqVault.createVault(JSON.parse(JSON.stringify(data || {})), pw, initVaultDeps());
+      vaultObj = r.vault; vaultKEK = r.kek; vaultUnlocked = true;
+      writeVault(vaultObj);
+      return { ok: true, recoveryCodes: r.recoveryCodes, totpSecret: r.totpSecret };
+    } catch (e) {
+      console.error('[vault] create 失败', e);
+      return { ok: false, message: '创建失败：' + String((e && e.message) || e) };
+    }
+  });
+
+  /* 用主密码解锁 */
+  ipcMain.handle('vault:unlockPassword', async (_e, { password }) => {
+    const v = readVault();
+    if (!v) return { ok: false, message: '还没有加密库' };
+    console.log('[vault] unlockPassword readVault keys:', Object.keys(v).join(','), 'kdf:', !!v.kdf);
+    try {
+      const r = await pqVault.unlockWithPassword(v, String(password || ''), initVaultDeps());
+      vaultObj = v; vaultKEK = r.kek; vaultUnlocked = true;
+      const next = normalize(r.data);
+      /* 本机专属字段保持当前值，避免旧快照覆盖本机设置 */
+      if (data) {
+        ['settings', 'guardian', 'focusMode', 'fired', 'snooze', 'lastRemind', 'reminderStrikes'].forEach((k) => {
+          if (data[k] !== undefined) next[k] = data[k];
+        });
+      }
+      data = next;
+      saveNow();
+      return { ok: true };
+    } catch (e) {
+      console.error('[vault] unlockPassword 失败', e && e.message);
+      return { ok: false, message: '主密码不对，或者加密库已损坏', detail: String((e && e.message) || e) };
+    }
+  });
+
+  /* 用 OS Keychain 自动解锁 */
+  ipcMain.handle('vault:unlockOS', async () => {
+    const ok = await tryAutoUnlockVault();
+    if (!ok) return { ok: false, message: '本机没有可用的解锁凭据，请用主密码或恢复码' };
+    try {
+      const r = await pqVault.unlockWithOS(vaultObj, initVaultDeps());
+      const next = normalize(r.data);
+      if (data) {
+        ['settings', 'guardian', 'focusMode', 'fired', 'snooze', 'lastRemind', 'reminderStrikes'].forEach((k) => {
+          if (data[k] !== undefined) next[k] = data[k];
+        });
+      }
+      data = next; saveNow();
+      return { ok: true };
+    } catch (_) {
+      return { ok: false, message: '自动解锁失败' };
+    }
+  });
+
+  /* 锁定：清 KEK，data.json 变占位 */
+  ipcMain.handle('vault:lock', async () => {
+    persistVault();
+    lockVault();
+    broadcast();
+    return { ok: true };
+  });
+
+  /* 换机重建：恢复码 + TOTP + 新主密码 */
+  ipcMain.handle('vault:rekey', async (_e, { recoveryCode, totp, newPassword }) => {
+    const v = readVault();
+    if (!v) return { ok: false, message: '没有可恢复的加密库' };
+    const pw = String(newPassword || '');
+    if (pw.length < 8) return { ok: false, message: '新主密码至少 8 位' };
+    try {
+      const r = await pqVault.rekeyWithRecovery(v, String(recoveryCode || ''), String(totp || ''), pw, initVaultDeps());
+      if (!r.ok) return { ok: false, message: r.reason };
+      vaultObj = r.vault; vaultKEK = await pqVault.deriveKEK(pw, Buffer.from(r.vault.kdf.salt, 'base64'), initVaultDeps());
+      vaultUnlocked = true;
+      writeVault(vaultObj);
+      data = normalize(r.data);
+      saveNow();
+      return { ok: true, recoveryCodes: r.recoveryCodes, totpSecret: r.totpSecret };
+    } catch (e) {
+      return { ok: false, message: '重建失败：' + String((e && e.message) || e) };
+    }
+  });
+
+  /* ---------------- Passkey / WebAuthn（主验证） ----------------
+   * 注册：必须在 vault 解锁态；challenge 一次性、平台认证器 + 本人验证；
+   * 验签通过后公钥写进 vault.passkey（密文库内），私钥永远在安全芯片。
+   * 解锁：先验签断言，再从 OS Keychain 解封 KEK 解密整份数据。
+   */
+  ipcMain.handle('passkey:register', async () => {
+    if (!vaultEnabled() || !vaultUnlocked || !vaultObj) return { ok: false, message: '请先解锁加密库，再绑定本机验证' };
+    if (vaultObj.passkey && vaultObj.passkey.id) return { ok: false, message: '这台设备已经绑定过 Passkey' };
+    const handle = passkeyWindowHandle();
+    if (!handle) return { ok: false, message: '没有可用的窗口来显示验证弹窗' };
+    const r = await pqPasskeyFlow.register({
+      vault: vaultObj,
+      windowHandle: handle,
+      store: passkeyStore,
+      now: () => Date.now(),
+    });
+    if (!r.ok) return { ok: false, message: r.reason, code: r.code };
+    vaultObj.passkey = r.passkey;
+    writeVault(vaultObj);
+    return { ok: true, name: r.passkey.name };
+  });
+
+  ipcMain.handle('passkey:unlock', async () => {
+    const v = readVault();
+    if (!v) return { ok: false, message: '还没有加密库' };
+    if (!v.passkey || !v.passkey.id) return { ok: false, message: '这台设备还没绑定 Passkey，请用主密码' };
+    const handle = passkeyWindowHandle();
+    if (!handle) return { ok: false, message: '没有可用的窗口来显示验证弹窗' };
+    const r = await pqPasskeyFlow.unlock({
+      vault: v,
+      windowHandle: handle,
+      store: passkeyStore,
+      now: () => Date.now(),
+    });
+    if (!r.ok) return { ok: false, message: r.reason, code: r.code };
+    /* 验签通过才允许 OS Keychain 解封 KEK */
+    const kek = pqVault.unwrapKEK(v, initVaultDeps());
+    if (!kek) return { ok: false, message: '本机没有可用的 KEK 包裹，请用主密码解锁' };
+    try {
+      const plain = JSON.parse(pqVault.open(v.enc, kek));
+      v.passkey.counter = r.counter;
+      vaultObj = v; vaultKEK = kek; vaultUnlocked = true;
+      writeVault(vaultObj);
+      const next = normalize(plain);
+      if (data) {
+        ['settings', 'guardian', 'focusMode', 'fired', 'snooze', 'lastRemind', 'reminderStrikes'].forEach((k) => {
+          if (data[k] !== undefined) next[k] = data[k];
+        });
+      }
+      data = next;
+      saveNow();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, message: '解密失败：' + String((e && e.message) || e) };
+    }
+  });
+
+  /* TOTP 当前码（供设置页显示二维码/手动录入）——只返回 seed，不返回密文 */
+  ipcMain.handle('vault:totp', async () => {
+    const v = readVault();
+    if (!v || !v.totp) return { ok: false, message: '还没有加密库' };
+    return { ok: true, secret: v.totp.secret, period: v.totp.period || 30, digits: v.totp.digits || 6 };
+  });
+
   /* ---------------- 守护密码「忘记密码」三重保险 ---------------- *
    * 全局统一：找回成功后清除 guardian 的哈希，并同步拆除堡垒模式，
    * 让用户不会被任何一套锁死在电脑外。邮件全部本机直发，不经第三方。 */
@@ -5497,8 +6009,8 @@ function registerIpc() {
           fd.status = 'off';
           fd.attempts = 0;
           fd.lockedUntil = 0;
-          fd.unified = false;
-          fd.recovery = { code: '', used: true, usedAt: Date.now(), global: true };
+          /* 保持 unified 语义一致：堡垒从来就没有第二把钥匙，只是钥匙被清了 */
+          fortress.migrate(fd);
           fortressApplyWindow();
         }
       } catch (_) {}
@@ -5937,7 +6449,8 @@ function registerIpc() {
     const verdict = cognitionLib.rhythmVerdict(rhythm);
     const plans = snapshot().todayPlans || [];
     const allDone = plans.length > 0 && plans.every((p) => p.status === 'done');
-    const keys = Object.keys(data.review || {}).sort();
+    const reviewMap = data.review && typeof data.review === 'object' ? data.review : {};
+    const keys = Object.keys(reviewMap).sort();
     const last = keys.length ? keys[keys.length - 1] : '';
     const daysSince = last ? cognitionLib.daysBetween(last, today) : 0;
     const limit = cognitionLib.adjustLimit(bd.isBirthday);
@@ -5975,8 +6488,8 @@ function registerIpc() {
       cap: { used: plans.length, max: cognitionLib.DAILY_MAX },
       remind: { due: remindDue, streak, level: levelKey, line: (verdict.lines || [])[0] || '' },
       review: {
-        doneToday: !!data.review[today],
-        due: allDone && !data.review[today],
+        doneToday: !!reviewMap[today],
+        due: allDone && !reviewMap[today],
         daysSince,
         prompt: cognitionLib.reviewPrompt(daysSince),
         questions: cognitionLib.REVIEW_QUESTIONS,
@@ -6558,19 +7071,23 @@ function registerIpc() {
     });
     eyeCareWindow.on('closed', () => {
       eyeCareWindow = null;
+      eyeCarePreview = false;
     });
     eyeCareWindow.loadFile(path.join(__dirname, 'renderer', 'eyecare.html'));
   }
 
-  function eyeCareShow(phase) {
+  function eyeCareShow(phase, opts) {
+    const preview = !!(opts && opts.preview);
+    eyeCarePreview = preview;
     eyeCarePhase = phase;
-    const total = phase === 'exercise' ? EYE_EXERCISE_MS : eyeRestMs();
+    const total = preview ? EYE_PREVIEW_MS
+      : (phase === 'exercise' ? EYE_EXERCISE_MS : eyeRestMs());
     eyeCareEndsAt = Date.now() + total;
     if (!eyeCareWindow || eyeCareWindow.isDestroyed()) createEyeCareWindow();
     const win = eyeCareWindow;
     const push = () => {
       try {
-        win.webContents.send('eyecare:show', { phase, endsAt: eyeCareEndsAt, total });
+        win.webContents.send('eyecare:show', { phase, preview, endsAt: eyeCareEndsAt, total });
       } catch (_) {}
       try {
         win.setFullScreen(true);
@@ -6581,10 +7098,7 @@ function registerIpc() {
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', push);
     else push();
     if (eyeCarePhaseTimer) clearTimeout(eyeCarePhaseTimer);
-    eyeCarePhaseTimer = setTimeout(
-      () => eyeCareAdvance(true),
-      phase === 'exercise' ? EYE_EXERCISE_MS : eyeRestMs()
-    );
+    eyeCarePhaseTimer = setTimeout(() => eyeCareAdvance(true), total);
   }
 
   function eyeCareAdvance(natural) {
@@ -6592,8 +7106,13 @@ function registerIpc() {
       clearTimeout(eyeCarePhaseTimer);
       eyeCarePhaseTimer = null;
     }
+    // 预览：不进入息屏，也不改节奏
+    if (eyeCarePreview) {
+      eyeCareClose(false);
+      return;
+    }
     if (eyeCarePhase === 'exercise') {
-      eyeCareShow('rest'); // 做完操 → 息屏 10 分钟
+      eyeCareShow('rest'); // 做完操 → 息屏（时长随节奏 10/15/20 分钟）
     } else {
       eyeCareClose(true);
       if (natural) toastInMainWindow('👁 护眼完成', `已休息 ${EYE_PLANS[eyePlan()]} 分钟，继续加油`);
@@ -6602,6 +7121,7 @@ function registerIpc() {
 
   function eyeCareClose(keepSchedule) {
     eyeCarePhase = null;
+    eyeCarePreview = false;
     eyeCareEndsAt = 0;
     if (eyeCarePhaseTimer) {
       clearTimeout(eyeCarePhaseTimer);
@@ -6615,23 +7135,51 @@ function registerIpc() {
       eyeCareAllowClose = false;
     }
     eyeCareWindow = null;
-    // 本轮结束 → 重新计 1 小时
-    if (keepSchedule) startEyeCareTimer();
+    // 本轮结束 → 重新计一整轮（并落盘，重启后接着算）
+    if (keepSchedule) {
+      data.settings.eyeCareNextAt = 0;
+      scheduleEyeCare();
+    }
   }
 
-  function startEyeCareTimer() {
-    if (eyeCareTimer) clearInterval(eyeCareTimer);
+  /* 下一次眼保健操：落盘时间点 + 单次 setTimeout（不用 setInterval，
+     否则「休息 15 分钟」会把下一轮挤到 30 分钟后，节奏越来越飘）。 */
+  function scheduleEyeCare() {
+    if (eyeCareTimer) clearTimeout(eyeCareTimer);
     eyeCareTimer = null;
-    if (!data.settings.eyeCare) return;
-    eyeCareTimer = setInterval(() => {
+    if (!data.settings.eyeCare) {
+      data.settings.eyeCareNextAt = 0;
+      return null;
+    }
+    const now = Date.now();
+    const next = pqEye.nextDue(data.settings.eyeCareNextAt, now, eyeIntervalMs());
+    data.settings.eyeCareNextAt = next.dueAt;
+    /* 启动早期 broadcast() 可能因发现服务 socket 未就绪抛 getsockname EBADF；
+       落盘失败不能打断定时器排程，否则「开着护眼重启后永远不弹」。 */
+    try { saveNow(); } catch (err) { console.error('[eyecare] 排程落盘失败（不影响定时器）', err && err.message); }
+    const delay = Math.max(1000, next.dueAt - now);
+    eyeCareTimer = setTimeout(() => {
+      eyeCareTimer = null;
+      if (!data.settings.eyeCare) return;
       if (eyeCarePhase) return; // 上一轮还没结束不叠加
       eyeCareShow('exercise');
-    }, eyeIntervalMs());
+    }, delay);
+    if (next.overdue) {
+      toastInMainWindow('👁 该让眼睛歇会儿了', '错过了一次护眼，90 秒后开始眼保健操（可用守护密码跳过）');
+    }
+    return next.dueAt;
   }
 
+  /* 兼容旧调用名：立即按（新的）节奏重新排程 */
+  function startEyeCareTimer() {
+    return scheduleEyeCare();
+  }
+  eyeCareBootFn = startEyeCareTimer; // 暴露给启动流程（registerIpc 作用域外）
+
   function stopEyeCare() {
-    if (eyeCareTimer) clearInterval(eyeCareTimer);
+    if (eyeCareTimer) clearTimeout(eyeCareTimer);
     eyeCareTimer = null;
+    data.settings.eyeCareNextAt = 0;
     eyeCareClose(false);
   }
 
@@ -6640,21 +7188,45 @@ function registerIpc() {
       return { ok: false, needPassword: true };
     }
     data.settings.eyeCare = !!enabled;
+    data.settings.eyeCareNextAt = 0; // 开关一次就重新起算，避免旧时间点立刻弹窗
     saveNow();
     if (enabled) startEyeCareTimer();
     else stopEyeCare();
     broadcast();
-    return { ok: true, eyeCare: { enabled: !!data.settings.eyeCare, phase: eyeCarePhase, endsAt: eyeCareEndsAt } };
+    return {
+      ok: true,
+      eyeCare: {
+        enabled: !!data.settings.eyeCare,
+        phase: eyeCarePhase,
+        preview: eyeCarePreview,
+        endsAt: eyeCareEndsAt,
+        nextAt: Number(data.settings.eyeCareNextAt) || 0,
+      },
+    };
   });
 
   ipcMain.handle('eyecare:done', () => {
-    // 视频自然播完（不需要密码）；只对引导阶段生效
+    // 视频自然播完（不需要密码）；只对引导阶段生效。预览也走这里收尾。
     if (eyeCarePhase === 'exercise') eyeCareAdvance(true);
     return { ok: true };
   });
 
+  /* 立即试一次：15 秒预览，不写回节奏、不进入息屏；预览态可以直接关掉，
+     免得「想看看效果」被锁在 5 分钟视频 + 15 分钟息屏里。 */
+  ipcMain.handle('eyecare:test', () => {
+    if (eyeCarePhase) return { ok: false, busy: true, message: '护眼进行中，先完成这一轮' };
+    if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, message: '主窗口不可用' };
+    eyeCareShow('exercise', { preview: true });
+    return { ok: true, preview: true, total: EYE_PREVIEW_MS };
+  });
+
   ipcMain.handle('eyecare:skip', (_e, { password }) => {
     if (!eyeCarePhase) return { ok: true };
+    // 预览不需要密码：它不影响正式节奏
+    if (eyeCarePreview) {
+      eyeCareClose(false);
+      return { ok: true, preview: true };
+    }
     if (guardian.hasPassword() && !guardian.verify(password)) {
       return { ok: false, message: '密码不对' };
     }
@@ -6665,10 +7237,12 @@ function registerIpc() {
   ipcMain.handle('eyecare:info', () => ({
     enabled: !!data.settings.eyeCare,
     phase: eyeCarePhase,
+    preview: eyeCarePreview,
     endsAt: eyeCareEndsAt,
     plan: eyePlan(),
     intervalMin: eyePlan(),
     restMin: EYE_PLANS[eyePlan()],
+    nextAt: Number(data.settings.eyeCareNextAt) || 0,
   }));
 
   /* 改护眼节奏：与开关同一套密码门槛，防止自己偷偷把休息时间调短 */
@@ -6679,8 +7253,9 @@ function registerIpc() {
     const m = Number(plan);
     if (!EYE_PLANS[m]) return { ok: false, message: '不支持的护眼节奏' };
     data.settings.eyeCarePlan = m;
+    data.settings.eyeCareNextAt = 0; // 按新节奏重新计时
     saveNow();
-    if (data.settings.eyeCare && !eyeCarePhase) startEyeCareTimer(); // 立即按新节奏重新计时
+    if (data.settings.eyeCare && !eyeCarePhase) startEyeCareTimer();
     broadcast();
     return { ok: true, plan: m, restMin: EYE_PLANS[m] };
   });
@@ -7045,11 +7620,16 @@ h1{font-size:22px}table{border-collapse:separate;border-spacing:6px}td{width:52p
   const HASH_REMOTE_URL = 'https://raw.githubusercontent.com/supercalifragilisticexpialidociouer/PlanQuest/main/dist/version.hash';
   const hashLocalFile = () => path.join(app.getPath('userData'), 'version.hash');
   const hashCheck = async () => {
-    const r = await vh.check({ url: HASH_REMOTE_URL, file: hashLocalFile() });
-    if (r.ok && r.remind && mainWindow && !mainWindow.isDestroyed()) {
+    /* raw.githubusercontent.com 在国内也常被拦，直连失败就套镜像再试 */
+    let r = null;
+    for (const url of sources.mirrorUrls(HASH_REMOTE_URL)) {
+      r = await vh.check({ url, file: hashLocalFile() });
+      if (r && r.ok) break;
+    }
+    if (r && r.ok && r.remind && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('update:hashFound', { version: r.version, hash: r.hash });
     }
-    return r;
+    return r || { ok: false };
   };
   ipcMain.handle('update:hashCheck', () => hashCheck());
   ipcMain.handle('update:hashAck', (_e, p) => {
@@ -7852,6 +8432,14 @@ function startWakeServer() {
     const startupLink = deepLinkFrom(process.argv);
     if (startupLink) pendingDeepLink = startupLink;
     loadData();
+    /* 加密库自动解锁：同一台设备用 OS Keychain 包裹的 KEK 无感解锁；
+     * 解不开就保持锁定态，由渲染层弹解锁面板（主密码 / 恢复码）。 */
+    if (vaultEnabled()) {
+      tryAutoUnlockVault().then((ok) => {
+        if (ok) broadcast();
+        else console.log('[vault] 未自动解锁，等待用户输入主密码或恢复码');
+      }).catch((e) => console.error('[vault] 自动解锁出错', e));
+    }
     /* 心情结算：连续两天未登录 −1 / 超 48h 不互动缓慢衰减 / 凌晨自动恢复（负值 +1） */
     try { settleMoodBoot(Date.now()); } catch (_) {}
     /* 自更新收尾：上次更新时若正在运行的 exe 无法覆盖，会在 updates/flow 下留
@@ -7885,8 +8473,11 @@ function startWakeServer() {
     } catch (e) {
       console.log('[screen] 注册屏幕共享处理器失败: ' + (e && e.message));
     }
-    // 首次运行时，如果设置里开着自启但系统没有，则同步一次
+    // 有「开机后提醒」任务时强制开机自启：哪怕旧数据里没开，也补回来
+    if (hasBootPlan()) data.settings.autoStart = true;
     if (data.settings.autoStart) setAutoStart(true);
+
+    /* 护眼模式定时器在 registerIpc() 之后接回（见下方）；此处 eyeCareBootFn 尚未赋值 */
 
     // 「开机时」计划的基准点：本次启动时刻
     bootMinutes = nowMinutes();
@@ -8007,6 +8598,11 @@ function startWakeServer() {
     elevateGuardIfNeeded();
 
     registerIpc();
+
+    /* 护眼模式：开机后必须把定时器接回来，否则开关是开的、却永远不弹（旧版就漏了这一步）。
+       落盘的 eyeCareNextAt 让重启后接着算，不会每开一次软件就白等一整轮。
+       必须放在 registerIpc() 之后——排程函数在该作用域内定义，早于此处调用会拿不到。 */
+    try { if (eyeCareBootFn) eyeCareBootFn(); } catch (e) { console.error('[eyecare] 启动排程失败', e); }
 
     // .pqplan 文件关联（只写 HKCU，免管理员；仅打包版注册，开发环境不污染）
     if (app.isPackaged && registerPlanFileAssocHook) registerPlanFileAssocHook();

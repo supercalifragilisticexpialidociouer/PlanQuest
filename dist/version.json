@@ -10,8 +10,8 @@
     "action": "unpack-only",
     "file": "releases/PlanQuest-3.0.0-setup.exe",
     "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-3.0.0-setup.exe",
-    "size": 168396143,
-    "sha256": "8f71df157bcfb68c59313f8358b61a4ccb529518e956c89d9ab8e4c155863aa5",
+    "size": 234909667,
+    "sha256": "96e83b27f0a40eaabae0636e88fb34f9daa54aeea7425e80524696121f00749e",
     "built": true
   },
   "assistant": {
@@ -19,21 +19,21 @@
     "action": "bootstrap",
     "file": "releases/PlanQuest-安装助手.exe",
     "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-install-assistant.exe",
-    "size": 2124808,
-    "sha256": "18cb11e604a66a54f9f3c743b10fac5e11ee6c7dcd23a48327cd8c7659f643ef",
+    "size": 2125412,
+    "sha256": "ffa1edb70e2ccccbe224464b92afecba5356362707b5fe12cf4d44934a45de11",
     "built": true
   },
   "portable": {
     "file": "PlanQuest-win64-portable.zip",
     "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-win64-portable.zip",
-    "size": 203726665,
-    "sha256": "ce0e3b439185cacdfeba5b322ae1d5d2d0fcd57a653b6699e97d2c58a4762852"
+    "size": 271348181,
+    "sha256": "29146cfd048b5ad282f1fca3d38cf091138440a2597e252bb7148d69c60340ab"
   },
   "portableBackup": {
     "file": "releases/PlanQuest-win64-portable-backup.zip",
-    "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/releases/PlanQuest-win64-portable-backup.zip",
-    "size": 203726665,
-    "sha256": "ce0e3b439185cacdfeba5b322ae1d5d2d0fcd57a653b6699e97d2c58a4762852"
+    "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-win64-portable-backup.zip",
+    "size": 271348181,
+    "sha256": "29146cfd048b5ad282f1fca3d38cf091138440a2597e252bb7148d69c60340ab"
   },
   "data": {
     "path": "%APPDATA%\\PlanQuest\\data.json",

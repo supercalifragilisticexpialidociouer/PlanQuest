@@ -531,12 +531,13 @@
     while (alaHist.length && alaHist[0].role === 'assistant') alaHist.shift();
   }
 
-  /* 引擎模式（四选）：
+  /* 引擎模式（五选）：
    *   meituan = 查表 + LongCat（美团长猫，longcat.chat 开放平台，注册每日 10 万免费 token，走官方 OpenAI 兼容接口）
+   *   zhipu   = 查表 + 智谱 GLM-4.7-Flash（BigModel OpenAI 兼容 /v4，Bearer Key）
    *   qwen    = 查表 + 本机 Qwen3-4B（本机 Ollama）
    *   custom  = 查表 + 自定义模型（任意 Ollama / OpenAI 兼容）
    *   table   = 纯查表（手动选定的；模型不可用时也会自动落到这里兜底） */
-  var ALA_MODES = ['meituan', 'qwen', 'custom', 'table'];
+  var ALA_MODES = ['meituan', 'zhipu', 'qwen', 'custom', 'table'];
   function alaMode() {
     var m = alaCfg().mode;
     return ALA_MODES.indexOf(m) >= 0 ? m : 'qwen';
@@ -562,6 +563,7 @@
     var c = alaCfg();
     var lib = window.AlaLLM;
     var LC = (lib && lib.LONGCAT) || { endpoint: 'https://api.longcat.chat/openai', model: 'LongCat-Flash-Chat' };
+    var ZP = (lib && lib.ZHIPU) || { endpoint: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.7-flash' };
     var mode = alaMode();
     if (mode === 'table') return Object.assign({}, c, { mode: 'table', enabled: false });
     if (mode === 'meituan') {
@@ -572,6 +574,16 @@
         model: String(c.meituanModel || LC.model),
         apiKey: String(c.meituanKey || ''),
         enabled: c.enabled !== false && !!c.meituanKey,
+      });
+    }
+    if (mode === 'zhipu') {
+      return Object.assign({}, c, {
+        mode: 'zhipu',
+        kind: 'openai',
+        endpoint: String(c.zhipuEndpoint || ZP.endpoint),
+        model: String(c.zhipuModel || ZP.model),
+        apiKey: String(c.zhipuKey || ''),
+        enabled: c.enabled !== false && !!c.zhipuKey,
       });
     }
     if (mode === 'custom') {
@@ -839,6 +851,7 @@
     if (cfg.enabled === false) return Promise.resolve(null);
     if (cfg.mode === 'custom' && !cfg.endpoint) return Promise.resolve(null);
     if (cfg.mode === 'meituan' && !cfg.apiKey) return Promise.resolve(null);
+    if (cfg.mode === 'zhipu' && !cfg.apiKey) return Promise.resolve(null);
     var facts = alaFacts({ text: text }) + (extraFacts ? '\n\n' + extraFacts : '');
     var msgs = lib.buildMessages(text, facts, alaHist, alaPersona());
     return new Promise(function (resolve) {
@@ -882,7 +895,7 @@
     var hint = document.getElementById('pqb-hint');
     if (hint) {
       if (alaMode() === 'table') {
-        hint.textContent = '极速模式：只答本机数据，不联网，答不了就直说不知道。去设置页可接美团 / Qwen3-4B / 自定义模型。';
+        hint.textContent = '极速模式：只答本机数据，不联网，答不了就直说不知道。去设置页可接美团 / GLM-4.7-Flash / Qwen3-4B / 自定义模型。';
       } else if (alaReady && alaReady.ok) {
         var can = [];
         if (capOn('plan')) can.push('排计划');
@@ -892,7 +905,7 @@
           + (can.length ? '，还能帮你' + can.join(' / ') + '——提议都得你点头才动手。' : '。')
           + '只说本机数据，答不了直说不知道。';
       } else {
-        hint.textContent = '模型没接上 → 极速模式（只答本机数据）。设置页可接 LongCat（美团长猫，longcat.chat，每日 10 万免费 token）/ 本机 Qwen3-4B / 自定义模型。';
+        hint.textContent = '模型没接上 → 极速模式（只答本机数据）。设置页可接 LongCat（美团长猫，longcat.chat，每日 10 万免费 token）/ GLM-4.7-Flash（智谱 BigModel）/ 本机 Qwen3-4B / 自定义模型。';
       }
     }
   }
@@ -910,6 +923,8 @@
     if (cfg.enabled === false) {
       if (mode === 'meituan' && !cfg.apiKey) {
         alaReady = { ok: false, detail: '还没填 LongCat API Key（美团长猫，longcat.chat 注册后自动有 default key）' };
+      } else if (mode === 'zhipu' && !cfg.apiKey) {
+        alaReady = { ok: false, detail: '还没填智谱 BigModel 的 API Key（open.bigmodel.cn 注册后在控制台建 Key）' };
       } else if (mode === 'custom' && !cfg.endpoint) {
         alaReady = { ok: false, detail: '自定义模型还没填接口地址（设置页里填）' };
       } else {
@@ -1391,6 +1406,7 @@
         : '帮你把今天排成一条条能打勾的计划';
     return '「' + (CAP_NAME[kind] || '动手') + '」得接个模型才行——设置页「阿刺引擎」里接上就成：\n'
       + '· LongCat（美团长猫）：官方站 longcat.ai，开放平台 longcat.chat——注册后每日 10 万免费 token，填个 Key 就能用。搜「美团 LongCat」会被外卖淹，直接输网址；\n'
+      + '· GLM-4.7-Flash（智谱 BigModel）：open.bigmodel.cn 注册建 Key，填进去就能用；\n'
       + '· 本机 Qwen3-4B：装 Ollama 后 ollama pull qwen3:4b；\n'
       + '· 自定义模型：填任意 Ollama / OpenAI 兼容地址。\n'
       + '接上之后我就能' + what + '——不过每一条都得你点头我才动手。';
@@ -2101,10 +2117,10 @@
         }
         if (/开启模型|打开模型/.test(q)) {
           alaSetCfg({ enabled: true });
-          return '好，正在连模型……状态条显示模型名就是接上了。\n三个来源任选（设置页「阿刺引擎」）：LongCat（美团长猫，longcat.chat）——注册账号每日 10 万免费 token；本机 Qwen3-4B——装 Ollama 后 pull qwen3:4b；自定义模型——填任意 Ollama/OpenAI 兼容地址。\n也可以手动选极速模式。';
+          return '好，正在连模型……状态条显示模型名就是接上了。\n四个来源任选（设置页「阿刺引擎」）：LongCat（美团长猫，longcat.chat）——注册账号每日 10 万免费 token；GLM-4.7-Flash（智谱 BigModel）——open.bigmodel.cn 建 Key；本机 Qwen3-4B——装 Ollama 后 pull qwen3:4b；自定义模型——填任意 Ollama/OpenAI 兼容地址。\n也可以手动选极速模式。';
         }
         if (/怎么装模型|什么模型/.test(q)) {
-          return '我能答本机数据，也能接模型（设置页四选）：① LongCat（美团长猫）——longcat.chat 开放平台注册，每日 10 万免费 token，填 API Key 就能用；② 本机 Qwen3-4B——ollama.com 装 Ollama → ollama pull qwen3:4b；③ 自定义模型——填任意 Ollama/OpenAI 兼容地址；④ 极速模式——最快，不联网。\n不管哪档，我都只说本机数据，答不了就直说不知道，不编。';
+          return '我能答本机数据，也能接模型（设置页五选）：① LongCat（美团长猫）——longcat.chat 开放平台注册，每日 10 万免费 token，填 API Key 就能用；② GLM-4.7-Flash（智谱）——open.bigmodel.cn 建 Key 填进去；③ 本机 Qwen3-4B——ollama.com 装 Ollama → ollama pull qwen3:4b；④ 自定义模型——填任意 Ollama/OpenAI 兼容地址；⑤ 极速模式——最快，不联网。\n不管哪档，我都只说本机数据，答不了就直说不知道，不编。';
         }
         return alaReadyLine();
       } },
@@ -2661,6 +2677,7 @@
     if (cfg.enabled === false) return Promise.resolve(null);
     if (cfg.mode === 'custom' && !cfg.endpoint) return Promise.resolve(null);
     if (cfg.mode === 'meituan' && !cfg.apiKey) return Promise.resolve(null);
+    if (cfg.mode === 'zhipu' && !cfg.apiKey) return Promise.resolve(null);
     var extra = prev
       ? '\n\n【上一版回答（这次重写：换个说法、换个开头、别复读它）】\n' + String(prev).slice(0, 300)
       : '';

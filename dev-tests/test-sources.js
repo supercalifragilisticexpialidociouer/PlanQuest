@@ -173,6 +173,90 @@ const jsonRes = (obj) => ({ text: () => JSON.stringify(obj), ok: true });
     assert.ok(stages.some((t) => /尝试下载/.test(t)));
   });
 
+  console.log('\n== GitHub 镜像兜底 ==');
+  ok('GitHub 直链会展开出镜像候选', () => {
+    const list = S.mirrorUrls('https://github.com/o/r/releases/download/v1/pq.zip');
+    assert.ok(list.length >= 3, '至少要直链 + 两个镜像');
+    assert.equal(list[0], 'https://github.com/o/r/releases/download/v1/pq.zip');
+    assert.ok(list.some((u) => u.startsWith('https://gh-proxy.com/https://github.com/')));
+    assert.ok(list.some((u) => u.startsWith('https://ghproxy.net/https://github.com/')));
+  });
+  ok('非 GitHub 链接不套镜像', () => {
+    assert.deepEqual(S.mirrorUrls('https://dl.example.com/pq.zip'), ['https://dl.example.com/pq.zip']);
+  });
+
+  await aok('GitHub API 直连失败 → 自动走镜像 API', async () => {
+    const seen = [];
+    const fetch = async (u) => {
+      seen.push(u);
+      if (u === 'https://api.github.com/repos/o/r/releases/latest') throw new Error('timeout');
+      return jsonRes({ tag_name: 'v3.0.0', assets: [{ name: 'pq.zip', browser_download_url: 'https://github.com/o/r/releases/download/v3.0.0/pq.zip' }] });
+    };
+    const r = await S.resolveSource('https://github.com/o/r/releases/latest', fetch, /pq\.zip/i);
+    assert.equal(r.version, '3.0.0');
+    assert.ok(seen.some((u) => u.startsWith('https://gh-proxy.com/https://api.github.com/')), '应该试过镜像 API');
+  });
+
+  await aok('官方直链下载失败 → 用镜像重试同一个文件', async () => {
+    const tries = [];
+    const r = await S.downloadFirst(['https://github.com/o/r/releases/latest'], {
+      dest: 'C:\\tmp\\pq.zip',
+      fetch: async () => jsonRes({ tag_name: 'v1', assets: [{ name: 'pq.zip', browser_download_url: 'https://github.com/o/r/releases/download/v1/pq.zip' }] }),
+      downloader: async (u, d) => {
+        tries.push(u);
+        if (!u.startsWith('https://gh-proxy.com/')) throw new Error('HTTP 502');
+        return { ok: true, file: d };
+      },
+    });
+    assert.equal(r.ok, true);
+    assert.match(r.from, /^https:\/\/gh-proxy\.com\//);
+    assert.equal(tries.length, 2);
+  });
+
+  console.log('\n== 流式下载器 ==');
+  await aok('边下边写盘 + 大小/哈希校验通过', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const crypto = require('node:crypto');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pq-dl-'));
+    const dest = path.join(dir, 'a.bin');
+    const payload = Buffer.from('planquest-'.repeat(5000));
+    const sha = crypto.createHash('sha256').update(payload).digest('hex');
+    const realFetch = global.fetch;
+    global.fetch = async () => ({
+      ok: true, status: 200,
+      headers: { get: (k) => (k.toLowerCase() === 'content-length' ? String(payload.length) : null) },
+      body: (async function* () { for (let i = 0; i < payload.length; i += 4096) yield payload.subarray(i, i + 4096); })(),
+    });
+    try {
+      const r = await S.defaultDownloader('https://x/y.bin', dest, { size: payload.length, sha256: sha });
+      assert.equal(r.ok, true);
+      assert.equal(fs.readFileSync(dest).length, payload.length);
+      assert.ok(!fs.existsSync(dest + '.part'), '临时文件应该被改名掉');
+    } finally { global.fetch = realFetch; fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await aok('大小对不上 → 报错并清掉临时文件', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pq-dl2-'));
+    const dest = path.join(dir, 'b.bin');
+    const realFetch = global.fetch;
+    global.fetch = async () => ({
+      ok: true, status: 200, headers: { get: () => '3' },
+      body: (async function* () { yield Buffer.from('abc'); })(),
+    });
+    try {
+      let msg = '';
+      try { await S.defaultDownloader('https://x/y.bin', dest, { size: 999 }); } catch (e) { msg = e.message; }
+      assert.match(msg, /大小对不上/);
+      assert.ok(!fs.existsSync(dest + '.part'), '失败时临时文件要清掉');
+      assert.ok(!fs.existsSync(dest));
+    } finally { global.fetch = realFetch; fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
   console.log('\n结果：' + pass + ' 项通过，' + fail + ' 项失败');
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('BOOT-FAIL', e && e.stack); process.exit(1); });

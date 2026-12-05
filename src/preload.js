@@ -46,6 +46,20 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('cloud:localChange', handler);
   },
 
+  /* 阶段任务面板（一次性任务 + 里程扣费） */
+  stageList: () => ipcRenderer.invoke('stage:list'),
+  stageCreate: (payload) => ipcRenderer.invoke('stage:create', payload),
+  stageEdit: (payload) => ipcRenderer.invoke('stage:edit', payload),
+  stageDelete: (id) => ipcRenderer.invoke('stage:delete', id),
+  stageClear: (payload) => ipcRenderer.invoke('stage:clear', payload),
+  stageComplete: (id) => ipcRenderer.invoke('stage:complete', id),
+  stageStatus: (id, status) => ipcRenderer.invoke('stage:status', { id, status }),
+  stageCopy: (id) => ipcRenderer.invoke('stage:copy', id),
+  stageMove: (id, date) => ipcRenderer.invoke('stage:move', { id, date }),
+  stageStats: (date) => ipcRenderer.invoke('stage:stats', date),
+  stageGroup: () => ipcRenderer.invoke('stage:group'),
+  stageHeat: (date) => ipcRenderer.invoke('stage:heat', date),
+
   savePlan: (plan) => ipcRenderer.invoke('plan:save', plan),
   deletePlan: (id) => ipcRenderer.invoke('plan:delete', id),
   togglePlan: (id, enabled) =>
@@ -57,6 +71,7 @@ contextBridge.exposeInMainWorld('api', {
   eyeCareDone: () => ipcRenderer.invoke('eyecare:done'),
   eyeCareInfo: () => ipcRenderer.invoke('eyecare:info'),
   eyeCarePlan: (payload) => ipcRenderer.invoke('eyecare:plan', payload),
+  eyeCareTest: () => ipcRenderer.invoke('eyecare:test'),
   onEyeCare: (cb) => {
     const h = (_e, data) => cb && cb(data);
     ipcRenderer.on('eyecare:show', h);
@@ -229,6 +244,24 @@ contextBridge.exposeInMainWorld('api', {
   mitToggle: (id) => ipcRenderer.invoke('mit:toggle', id),
   mitDelete: (id) => ipcRenderer.invoke('mit:delete', id),
 
+  // Gist 零后端同步
+  gistStatus: () => ipcRenderer.invoke('gist:status'),
+  gistSetup: (opts) => ipcRenderer.invoke('gist:setup', opts),
+  gistCreate: (token) => ipcRenderer.invoke('gist:create', { token }),
+  gistPush: () => ipcRenderer.invoke('gist:push'),
+  gistPull: () => ipcRenderer.invoke('gist:pull'),
+
+  // 本地加密 vault（零知识）
+  vaultStatus: () => ipcRenderer.invoke('vault:status'),
+  vaultCreate: (password) => ipcRenderer.invoke('vault:create', { password }),
+  vaultUnlockPassword: (password) => ipcRenderer.invoke('vault:unlockPassword', { password }),
+  vaultUnlockOS: () => ipcRenderer.invoke('vault:unlockOS'),
+  vaultLock: () => ipcRenderer.invoke('vault:lock'),
+  vaultRekey: (opts) => ipcRenderer.invoke('vault:rekey', opts),
+  vaultTOTP: () => ipcRenderer.invoke('vault:totp'),
+  passkeyRegister: () => ipcRenderer.invoke('passkey:register'),
+  passkeyUnlock: () => ipcRenderer.invoke('passkey:unlock'),
+
   // 守护（强制模式）
   guardInfo: () => ipcRenderer.invoke('guard:info'),
   guardSetup: (info) => ipcRenderer.invoke('guard:setup', info),
@@ -350,6 +383,7 @@ contextBridge.exposeInMainWorld('api', {
   /* ---------- 堡垒模式（自愿开启 · 守护密码锁定） ---------- */
   fortressGet: () => ipcRenderer.invoke('fortress:get'),
   fortressSetup: (opts) => ipcRenderer.invoke('fortress:setup', opts),
+  fortressMerge: (pw) => ipcRenderer.invoke('fortress:merge', pw),
   fortressCoolingCancel: () => ipcRenderer.invoke('fortress:coolingCancel'),
   fortressRelease: (pw) => ipcRenderer.invoke('fortress:release', pw),
   fortressRecover: (code) => ipcRenderer.invoke('fortress:recover', code),

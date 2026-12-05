@@ -85,6 +85,45 @@ begin
   Result := (Lowercase(Copy(S, 1, 7)) = 'http://') or (Lowercase(Copy(S, 1, 8)) = 'https://');
 end;
 
+{ GitHub 加速镜像：国内直连 github.com / api.github.com 常年不通。
+  同一个地址套上镜像前缀再试；gh-proxy.com 连 API 也能代理。 }
+function MirrorHost(I: Integer): string;
+begin
+  case I of
+    0: Result := 'https://gh-proxy.com/';
+    1: Result := 'https://ghproxy.net/';
+    2: Result := 'https://ghfast.top/';
+  else
+    Result := '';
+  end;
+end;
+
+function IsGithubUrl(const S: string): Boolean;
+var
+  L: string;
+begin
+  L := Lowercase(Trim(S));
+  Result := (Pos('https://github.com/', L) = 1) or (Pos('https://api.github.com/', L) = 1);
+end;
+
+{ 追加「直链 + 各镜像」候选，去重 }
+procedure AddWithMirrors(List: TStringList; const Url: string);
+var
+  I: Integer;
+  M, U: string;
+begin
+  if Url = '' then Exit;
+  if List.IndexOf(Url) < 0 then List.Add(Url);
+  if not IsGithubUrl(Url) then Exit;
+  for I := 0 to 2 do
+  begin
+    M := MirrorHost(I);
+    if M = '' then Continue;
+    U := M + Url;
+    if List.IndexOf(U) < 0 then List.Add(U);
+  end;
+end;
+
 { 去掉 ID / 链接末尾的 /、查询串、锚点，得到纯 ID }
 function StripTail(const S: string): string;
 var
@@ -185,9 +224,11 @@ function DownloadToEx(const Url, Target, Extra: string): Boolean;
 var
   Args, ErrFile: string;
 begin
-  { speed-time/speed-limit：连接半开或网速低于 1KB/s 持续 30 秒就放弃，避免离线时卡死 }
+  { speed-time/speed-limit：连接半开或网速低于 1KB/s 持续 30 秒就放弃，避免离线时卡死；
+    --retry 系列：同一个源内部先重试 3 次（断流、5xx 都算），再交给外层换源。 }
   ErrFile := AddBackslash(ExpandConstant('{localappdata}')) + 'Temp\pq-curl-last.log';
-  Args := '-L --fail --silent --show-error --connect-timeout 15 --speed-time 30 --speed-limit 1024 --max-time 3600 ' + Extra +
+  Args := '-L --fail --silent --show-error --retry 3 --retry-delay 3 --retry-all-errors ' +
+          '--connect-timeout 15 --speed-time 30 --speed-limit 1024 --max-time 7200 ' + Extra +
           '--stderr "' + ErrFile + '" -o "' + Target + '" "' + Url + '"';
   Result := CurlExec(Args) and FileExists(Target);
 end;
@@ -197,7 +238,42 @@ begin
   Result := DownloadToEx(Url, Target, '');
 end;
 
-{ GoFile 元数据里的 URL 可能写成 https:\/\/ ，还原成 https:// }
+{ 断流时 curl 可能「成功」返回半截文件，解压时才报错。
+  这里直接看 zip 头尾签名：开头 PK、结尾 PK\005\006（中央目录结束标记）。 }
+function LooksLikeZip(const Path: string): Boolean;
+var
+  FS: TFileStream;
+  Head, Tail: String;
+  HeadOk, TailOk: Boolean;
+begin
+  { 拿不准就放行：检测手段失灵不能反过来挡住正常下载 }
+  Result := True;
+  HeadOk := True;
+  TailOk := True;
+  if not FileExists(Path) then Exit;
+  try
+    FS := TFileStream.Create(Path, fmOpenRead or fmShareDenyNone);
+    try
+      if FS.Size < 1024 then Exit;
+      SetLength(Head, 4);
+      Head := 'ZZZZ';            { 哨兵：读不到就保持原样，视为「无法验证」 }
+      FS.Read(Head, 4);
+      SetLength(Tail, 4);
+      Tail := 'ZZZZ';
+      FS.Position := FS.Size - 4;
+      FS.Read(Tail, 4);
+    finally
+      FS.Free;
+    end;
+  except
+    Exit;
+  end;
+  if Head <> 'ZZZZ' then HeadOk := (Copy(Head, 1, 2) = 'PK');
+  if Tail <> 'ZZZZ' then
+    TailOk := (Copy(Tail, 1, 2) = 'PK') and (Copy(Tail, 3, 1) = #5) and (Copy(Tail, 4, 1) = #6);
+  Result := HeadOk and TailOk;
+end;
+
 function UnescapeJsonSlashes(const S: string): string;
 var
   I: Integer;
@@ -248,18 +324,35 @@ begin
   Result := LastUrl;
 end;
 
-{ 取指定版本（或最新版）的指定资产 API 直链；失败返回空串 }
+{ 取指定版本（或最新版）的指定资产 API 直链；失败返回空串。
+  API 直连拿不到就逐个镜像重试（镜像代理 api.github.com 同样有效）。 }
 function FetchApiAssetUrl(const Ver, AssetName: string): string;
 var
-  JsonFile, S: string;
+  JsonFile, S, ApiUrl: string;
   L: TStringList;
+  I: Integer;
 begin
   Result := '';
   JsonFile := AddBackslash(ExpandConstant('{tmp}')) + 'pq-release-' + Ver + '.json';
-  if not DownloadToEx(API_RELEASES + '/tags/v' + Ver, JsonFile, '-H "Accept: application/vnd.github+json" ') then
+  DeleteFile(JsonFile);
+  for I := -1 to 2 do
+  begin
+    if I < 0 then ApiUrl := API_RELEASES + '/tags/v' + Ver
+    else ApiUrl := MirrorHost(I) + API_RELEASES + '/tags/v' + Ver;
+    if ApiUrl = '' then Continue;
     DeleteFile(JsonFile);
+    if DownloadToEx(ApiUrl, JsonFile, '-H "Accept: application/vnd.github+json" ') then Break;
+  end;
   if not FileExists(JsonFile) then
-    if not DownloadToEx(API_RELEASES + '/latest', JsonFile, '-H "Accept: application/vnd.github+json" ') then Exit;
+    for I := -1 to 2 do
+    begin
+      if I < 0 then ApiUrl := API_RELEASES + '/latest'
+      else ApiUrl := MirrorHost(I) + API_RELEASES + '/latest';
+      if ApiUrl = '' then Continue;
+      DeleteFile(JsonFile);
+      if DownloadToEx(ApiUrl, JsonFile, '-H "Accept: application/vnd.github+json" ') then Break;
+    end;
+  if not FileExists(JsonFile) then Exit;
   L := TStringList.Create;
   try
     L.LoadFromFile(JsonFile);
@@ -444,9 +537,10 @@ begin
   if ApiUrl <> '' then Result.Add(ApiUrl);
   BackupUrl := FetchApiAssetUrl(Ver, 'PlanQuest-win64-portable-backup.zip');
   if (BackupUrl <> '') and (Result.IndexOf(BackupUrl) < 0) then Result.Add(BackupUrl);
-  Result.Add('https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v' + Ver + '/PlanQuest-win64-portable.zip');
-  Result.Add('https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v' + Ver + '/PlanQuest-win64-portable-backup.zip');
-  Result.Add('https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/' + Ver + '/PlanQuest-win64-portable.zip');
+  { 直链与镜像交错追加：官方直链优先，紧接着就是三个镜像，再换备份包 }
+  AddWithMirrors(Result, 'https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v' + Ver + '/PlanQuest-win64-portable.zip');
+  AddWithMirrors(Result, 'https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v' + Ver + '/PlanQuest-win64-portable-backup.zip');
+  AddWithMirrors(Result, 'https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/' + Ver + '/PlanQuest-win64-portable.zip');
   Custom := LoadSources;
   try
     for I := 0 to Custom.Count - 1 do
@@ -504,6 +598,12 @@ begin
         OK := DownloadTo(Urls[I], Target);
       if OK then
       begin
+        { 半截包不算成功：签名不对就当这个源失败，换下一个 }
+        if not LooksLikeZip(Target) then
+        begin
+          Failed.Add('失败源 ' + IntToStr(I + 1) + '（包不完整）: ' + Urls[I]);
+          Continue;
+        end;
         Result := True;
         Exit;
       end;

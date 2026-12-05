@@ -847,7 +847,7 @@ function renderToday() {
       </span>
       <div class="tl-main">
         <div class="tl-title">${esc(p.title)} <span class="pts">+${p.points}</span></div>
-        <div class="tl-desc">${p.when === 'boot' ? '开机时' : esc(p.time)} · ${esc(p.desc || '无备注')}</div>
+        <div class="tl-desc">${p.when === 'boot' ? '开机后提醒' : esc(p.time)} · ${esc(p.desc || '无备注')}</div>
       </div>
       <div class="tl-actions">${actionHtml(p, true)}</div>
     </div>`;
@@ -1237,7 +1237,7 @@ function renderPlans() {
           : `<div class="switch ${p.enabled ? 'on' : ''}" data-toggle="${p.id}" title="${p.enabled ? '启用中' : '已停用'}"></div>`}
       </div>
       <div class="pc-meta">
-        <span class="pc-chip time">${p.when === 'boot' ? '开机时' : `⏰ ${esc(p.time)}`}</span>${p.temp ? '<span class="pc-chip accent" title="灰名单兑换的临时计划，明天自动删除，打卡不计里程">临时放行</span>' : `<span class="pc-chip accent">+${p.points} 里程</span>`}
+        <span class="pc-chip time">${p.when === 'boot' ? '开机后提醒' : `⏰ ${esc(p.time)}`}</span>${p.temp ? '<span class="pc-chip accent" title="灰名单兑换的临时计划，明天自动删除，打卡不计里程">临时放行</span>' : `<span class="pc-chip accent">+${p.points} 里程</span>`}
         ${p.contract ? `<span class="pc-chip gold" title="契约项目：${esc(proj?.title || '')}">${esc(proj?.title || '契约项目')}</span>` : ''}
         ${(p.allowProcs || []).length ? `<span class="pc-chip" title="计划时段内放行，累计不超过 1 小时">${esc(p.allowProcs.join('、'))}</span>` : ''}
         ${blocked ? '<span class="pc-chip" style="color:var(--danger);border-color:var(--danger)" title="里程为负（名单升级）期间，放行的普通进程全部禁用；转正后自动恢复">负分期间放行已禁用</span>' : ''}
@@ -1245,7 +1245,7 @@ function renderPlans() {
       <div class="pc-days">${DAYS.map((d, idx) => `<span class="pc-day ${(p.days || []).includes(idx) ? 'on' : ''}">${d}</span>`).join('')}
       </div>
       <div class="pc-foot">
-        <span class="pc-chip">${p.contract ? `契约任务 · ${proj ? (proj.expired ? `已到期（${proj.endDate}）` : `${proj.endDate} 到期，此前不可删除`) : ''} · 创建不扣里程 · 创建后不可修改` : p.temp ? '时段结束后失效 · 明天自动删除' : p.when === 'boot' ? '打开应用时自动弹窗提醒' : p.enabled ? '到点自动弹窗提醒' : '提醒已关闭'}</span>
+        <span class="pc-chip">${p.contract ? `契约任务 · ${proj ? (proj.expired ? `已到期（${proj.endDate}）` : `${proj.endDate} 到期，此前不可删除`) : ''} · 创建不扣里程 · 创建后不可修改` : p.temp ? '时段结束后失效 · 明天自动删除' : p.when === 'boot' ? '开机后自动弹窗提醒（已强制开机自启）' : p.enabled ? '到点自动弹窗提醒' : '提醒已关闭'}</span>
         <div class="pc-ops">${immutable ? '<span class="cp-tag" title="契约任务创建后不可修改">不可改</span>' : `<button class="icon-btn" data-edit="${p.id}" title="编辑">✏️</button>`}
           ${locked ? '<span class="cp-tag" title="契约未到期，任务不可删除">不可删</span>' : `<button class="icon-btn del" data-del="${p.id}" title="删除"></button>`}
         </div>
@@ -1379,9 +1379,9 @@ function openPlanForm(plan, contractId) {
         <label class="form-label">触发时机</label>
         <div class="day-picker" id="f-when">
           <button class="day-opt ${draft.when !== 'boot' ? 'sel' : ''}" data-v="time">⏰ 定时时间</button>
-          <button class="day-opt ${draft.when === 'boot' ? 'sel' : ''}" data-v="boot">开机时</button>
+          <button class="day-opt ${draft.when === 'boot' ? 'sel' : ''}" data-v="boot">开机后提醒</button>
         </div>
-        <div class="form-hint">选「开机时」：每次打开应用（含开机自启）就自动弹窗提醒，不需要固定时间。</div>
+        <div class="form-hint">选「开机后提醒」：会自动开启开机自启；每次开机后弹窗提醒，不需要固定时间。</div>
       </div>
       <div class="form-row" style="display:flex;gap:14px">
         <div style="flex:1">
@@ -1563,6 +1563,9 @@ function openPlanForm(plan, contractId) {
       toast(draft.id ? '契约任务已更新' : '契约任务已创建', '不扣里程 · 会出现在「今日」（金边）· 项目到期前不可删除');
     } else {
       toast(draft.id ? '计划已更新' : '计划已创建', '到点会自动弹窗提醒（不扣里程）');
+    }
+    if (planPayload.when === 'boot') {
+      toast('已强制开启开机自启', '「开机后提醒」任务必须开机自启；弹窗不再显示固定提醒时间');
     }
   };
 }
@@ -3319,7 +3322,7 @@ window.onAIWatched = () => {
 };
 
 /* 设置页：阿刺引擎面板
- * 四选：美团 LongCat（每日 10 万免费 token）/ 本机 Qwen3-4B / 自定义模型 / 纯查表
+ * 五选：美团 LongCat（每日 10 万免费 token）/ 智谱 GLM-4.7-Flash / 本机 Qwen3-4B / 自定义模型 / 纯查表
  * 查表永远优先；模型不可用时自动纯查表兜底 */
 function alaEnginePanelHTML() {
   const B = window.PQBuddy;
@@ -3327,6 +3330,7 @@ function alaEnginePanelHTML() {
   const c = B.alaCfgApi.get();
   const mode = B.alaCfgApi.mode ? B.alaCfgApi.mode() : 'qwen';
   const LC = (window.AlaLLM && AlaLLM.LONGCAT) || { endpoint: 'https://api.longcat.chat/openai', model: 'LongCat-Flash-Chat', site: 'https://longcat.chat/platform' };
+  const ZP = (window.AlaLLM && AlaLLM.ZHIPU) || { endpoint: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.7-flash', site: 'https://open.bigmodel.cn/' };
   const info = B.info().ala;
   const caps = (B.alaCfgApi.caps && B.alaCfgApi.caps()) || { plan: true, edit: true, msg: true };
   const ro = !!(B.alaCfgApi.ro && B.alaCfgApi.ro());
@@ -3347,12 +3351,13 @@ function alaEnginePanelHTML() {
       <div class="set-row">
         <div class="set-info">
           <div class="st">模型来源</div>
-          <div class="sd">四个选项：LongCat（美团长猫，官方站 longcat.ai / API 平台 longcat.chat，每日 10 万免费 token，不用装东西）/ 本机 Qwen3-4B / 自定义模型 / 纯查表。<br/>
+          <div class="sd">五个选项：LongCat（美团长猫，官方站 longcat.ai / API 平台 longcat.chat，每日 10 万免费 token，不用装东西）/ GLM-4.7-Flash（智谱 BigModel，填 Key 即用）/ 本机 Qwen3-4B / 自定义模型 / 纯查表。<br/>
             <b>本机 Qwen3-4B 要先装 Ollama</b>（ollama.com，装完 <code>ollama pull qwen2.5:3b</code>，它会自己占 11434 端口）；
             <b>没装就别选这项</b>——选 LongCat 或纯查表，功能一样能跑，只是回答短一点。</div>
         </div>
         <select class="select" id="ala-mode">
           <option value="meituan" ${mode === 'meituan' ? 'selected' : ''}>LongCat（美团长猫，每日 10 万免费 token）</option>
+          <option value="zhipu" ${mode === 'zhipu' ? 'selected' : ''}>GLM-4.7-Flash（智谱 BigModel）</option>
           <option value="qwen" ${mode === 'qwen' ? 'selected' : ''}>Qwen3-4B（本机 Ollama）</option>
           <option value="custom" ${mode === 'custom' ? 'selected' : ''}>自定义模型（Ollama / OpenAI 兼容）</option>
           <option value="table" ${mode === 'table' ? 'selected' : ''}>纯查表（只答本机数据，不接模型）</option>
@@ -3388,6 +3393,38 @@ function alaEnginePanelHTML() {
           <div class="set-row">
             <div class="set-info"><div class="st">模型名</div><div class="sd">默认 ${esc(LC.model)}（平台另有 Flash-Lite / Flash-Thinking 等型号）</div></div>
             <input class="input" id="ala-meituan-model" style="max-width:240px" placeholder="${esc(LC.model)}" value="${esc(c.meituanModel || '')}" />
+          </div>
+        </details>
+      </div>
+
+      <div id="ala-zhipu-box" ${mode === 'zhipu' ? '' : 'hidden'}>
+        <div class="set-row">
+          <div class="set-info">
+            <div class="st">智谱 BigModel API Key<span class="tag">GLM-4.7-Flash</span>${c.zhipuKey ? ' <span class="tag">已填</span>' : ''}</div>
+            <div class="sd">智谱开放平台 <code>open.bigmodel.cn</code> 注册，在控制台创建 API Key 后粘贴到这里。
+              请求由本机主进程直连智谱，Bearer 鉴权；免费额度与计费以平台控制台为准，这里不做承诺。</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input class="input" id="ala-zhipu-key" type="password" autocomplete="off" style="max-width:210px" placeholder="粘贴 API Key" value="${esc(c.zhipuKey || '')}" />
+            <button class="btn small" id="ala-zhipu-open">去注册</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <div class="set-info">
+            <div class="st">接口</div>
+            <div class="sd">OpenAI 兼容端点 <code>${esc(c.zhipuEndpoint || ZP.endpoint)}</code> · 模型 <code>${esc(c.zhipuModel || ZP.model)}</code>。
+              请求不经过任何第三方中转。</div>
+          </div>
+        </div>
+        <details class="set-adv">
+          <summary>高级：换端点 / 模型（只有走中转时才需要改）</summary>
+          <div class="set-row">
+            <div class="set-info"><div class="st">接口地址</div><div class="sd">默认 ${esc(ZP.endpoint)}，末尾 /v4 不要再补 /v1</div></div>
+            <input class="input" id="ala-zhipu-endpoint" style="max-width:240px" placeholder="${esc(ZP.endpoint)}" value="${esc(c.zhipuEndpoint || '')}" />
+          </div>
+          <div class="set-row">
+            <div class="set-info"><div class="st">模型名</div><div class="sd">默认 ${esc(ZP.model)}</div></div>
+            <input class="input" id="ala-zhipu-model" style="max-width:240px" placeholder="${esc(ZP.model)}" value="${esc(c.zhipuModel || '')}" />
           </div>
         </details>
       </div>
@@ -3564,10 +3601,12 @@ function bindAlaEnginePanel() {
 
   const readMeituan = () => ({ meituanKey: val('ala-meituan-key') });
   const readMeituanAdv = () => ({ meituanEndpoint: val('ala-meituan-endpoint'), meituanModel: val('ala-meituan-model') });
+  const readZhipu = () => ({ zhipuKey: val('ala-zhipu-key') });
+  const readZhipuAdv = () => ({ zhipuEndpoint: val('ala-zhipu-endpoint'), zhipuModel: val('ala-zhipu-model') });
   const readQwen = () => ({ endpoint: val('ala-qwen-endpoint'), model: val('ala-qwen-model') });
   const readCustom = () => ({ endpoint: val('ala-endpoint'), model: val('ala-model'), kind: (($('#ala-kind') || {}).value || 'ollama'), apiKey: val('ala-key') });
 
-  const boxes = { meituan: '#ala-meituan-box', qwen: '#ala-qwen-box', custom: '#ala-custom-box', table: '#ala-table-box' };
+  const boxes = { meituan: '#ala-meituan-box', zhipu: '#ala-zhipu-box', qwen: '#ala-qwen-box', custom: '#ala-custom-box', table: '#ala-table-box' };
   const syncBoxes = () => {
     const m = (($('#ala-mode') || {}).value || 'qwen');
     Object.keys(boxes).forEach((k) => {
@@ -3583,14 +3622,16 @@ function bindAlaEnginePanel() {
       const m = sel.value;
       const patch = { mode: m };
       if (m === 'meituan') Object.assign(patch, readMeituan(), readMeituanAdv());
+      if (m === 'zhipu') Object.assign(patch, readZhipu(), readZhipuAdv());
       if (m === 'qwen') Object.assign(patch, readQwen());
       if (m === 'custom') Object.assign(patch, readCustom());
       API.set(patch);
-      const needKey = m === 'meituan' && !patch.meituanKey;
+      const needKey = (m === 'meituan' && !patch.meituanKey) || (m === 'zhipu' && !patch.zhipuKey);
       afterSave(!needKey);
       const msg = m === 'table' ? '阿刺切到极速模式：快，但话少'
         : m === 'meituan' ? (needKey ? '把美团 LongCat 的 API Key 填上就接上了' : '美团 LongCat 补答')
-          : m === 'qwen' ? '本机 Qwen3-4B 补答' : '自定义模型补答';
+          : m === 'zhipu' ? (needKey ? '把智谱 BigModel 的 API Key 填上就接上了' : 'GLM-4.7-Flash 补答')
+            : m === 'qwen' ? '本机 Qwen3-4B 补答' : '自定义模型补答';
       toast('模型来源已切换', msg + (m === 'table' ? '' : '；探测不到会自动用极速应答兜底'));
     };
   }
@@ -3620,9 +3661,38 @@ function bindAlaEnginePanel() {
       toast('去注册美团 LongCat', '注册完在 API Keys 页复制 default 那个 Key，回来粘贴');
     };
   }
+  /* 智谱：Key 边输边存，停手 600ms 自动探测 */
+  const zk = $('#ala-zhipu-key');
+  if (zk) {
+    zk.oninput = () => {
+      if (probeTimer) clearTimeout(probeTimer);
+      probeTimer = setTimeout(() => {
+        API.set(readZhipu());
+        const st = $('#ala-status');
+        if (st) st.textContent = zk.value.trim() ? '正在验证 Key…' : '还没填 Key';
+        if (zk.value.trim()) API.probe();
+        setTimeout(paintStatus, 1200);
+      }, 600);
+    };
+  }
+  const zo = $('#ala-zhipu-open');
+  if (zo) {
+    zo.onclick = () => {
+      const url = 'https://open.bigmodel.cn/';
+      try {
+        if (window.api && typeof window.api.openExternal === 'function') window.api.openExternal(url);
+        else window.open(url, '_blank', 'noreferrer');
+      } catch (_) { window.open(url, '_blank', 'noreferrer'); }
+      toast('去注册智谱 BigModel', '注册后在控制台创建 API Key，回来粘贴');
+    };
+  }
   ['ala-meituan-endpoint', 'ala-meituan-model'].forEach((id) => {
     const el = $('#' + id);
     if (el) el.onchange = () => { API.set(readMeituanAdv()); afterSave(true); };
+  });
+  ['ala-zhipu-endpoint', 'ala-zhipu-model'].forEach((id) => {
+    const el = $('#' + id);
+    if (el) el.onchange = () => { API.set(readZhipuAdv()); afterSave(true); };
   });
   ['ala-qwen-endpoint', 'ala-qwen-model'].forEach((id) => {
     const el = $('#' + id);
@@ -5948,7 +6018,7 @@ function renderContractProjectCard(c) {
                   (p) => `
           <div class="mit-item ${p.enabled ? '' : 'off'}">
             <span class="mit-ico">${planIconSvg(p.icon)}</span>
-            <span class="mit-text">${esc(p.title)} <span class="sd">· ${p.when === 'boot' ? '开机时' : p.time} · ${p.points} 分 · ${(p.days || []).map((d) => DAYS[d]).join('')}</span></span>
+            <span class="mit-text">${esc(p.title)} <span class="sd">· ${p.when === 'boot' ? '开机后提醒' : p.time} · ${p.points} 分 · ${(p.days || []).map((d) => DAYS[d]).join('')}</span></span>
             <span class="cp-tag" title="契约任务创建后不可修改">不可改</span>${c.expired ? `<button class="icon-btn del" data-cptdel="${p.id}" title="删除任务">✕</button>` : ''}
           </div>`
                 )
@@ -6233,10 +6303,15 @@ function bindUpdatePanel() {
 
 function renderSettings() {
   const s = state.settings;
+  const bootForce = (state.plans || []).some((p) => p && p.when === 'boot' && p.enabled !== false);
   /* 护眼节奏：三档预设（工作 → 休息），旧数据回落 45/15 */
   const EYE_PLAN_MAP = { 30: 10, 45: 15, 60: 20 };
   const ecPlan = EYE_PLAN_MAP[Number((state.eyeCare && state.eyeCare.plan) || s.eyeCarePlan)] || 45;
   const ecRest = EYE_PLAN_MAP[ecPlan];
+  const ecNextAt = Number(state.eyeCare && state.eyeCare.nextAt) || 0;
+  const ecNextTxt = ecNextAt
+    ? new Date(ecNextAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+    : '未排程';
   $('#view').innerHTML = `
     <div class="view-head">
       <div class="view-title">设置</div>
@@ -6252,7 +6327,8 @@ function renderSettings() {
           <div class="st">开机自动启动 ${state.autoStartReal ? '<span style="color:var(--accent-2);font-size:11px">（系统已生效）</span>' : ''}</div>
           <div class="sd">${
             IS_DESKTOP
-              ? '登录 Windows 后在后台静默运行，到点自动弹窗提醒，不会打开窗口打扰你。'
+              ? ('登录 Windows 后在后台静默运行，到点自动弹窗提醒，不会打开窗口打扰你。' +
+                 (bootForce ? '有「开机后提醒」任务，必须保持开启。' : ''))
               : '开机后自动启动提醒服务：计划提醒、护眼计时、守护模式开机就生效。部分手机还需在系统设置里允许本应用「自启动」。'
           }</div>
         </div>
@@ -6339,7 +6415,9 @@ function renderSettings() {
               : ''
           }</div>
           <div class="sd">开启后每 ${ecPlan} 分钟弹出眼保健操引导，随后强制息屏 ${ecRest} 分钟；
-            跳过任一环节、调整护眼节奏、以及开启或关闭护眼模式，都需要输入守护密码。</div>
+            跳过任一环节、调整护眼节奏、以及开启或关闭护眼模式，都需要输入守护密码。<br />
+            下次护眼：<b>${state.eyeCare && state.eyeCare.enabled ? ecNextTxt : '未开启'}</b>
+            ${state.eyeCare && state.eyeCare.phase ? '（当前进行中）' : ''}</div>
         </div>
         <div class="switch ${state.eyeCare && state.eyeCare.enabled ? 'on' : ''}" id="eyecare-switch"></div>
       </div>
@@ -6354,6 +6432,13 @@ function renderSettings() {
           <option value="45" ${ecPlan === 45 ? 'selected' : ''}>45 分钟 · 休息 15 分钟</option>
           <option value="60" ${ecPlan === 60 ? 'selected' : ''}>60 分钟 · 休息 20 分钟</option>
         </select>
+      </div>
+      <div class="set-row" style="border-bottom:0">
+        <div class="set-info">
+          <div class="st">先看看效果</div>
+          <div class="sd">立即弹 15 秒预览（含眼保健操视频），到时自动关闭；不写回节奏、不进入息屏、不需要密码。</div>
+        </div>
+        <button class="btn small ghost" id="eyecare-test">试一次</button>
       </div>
     </div>`
         : ''
@@ -6453,6 +6538,7 @@ function renderSettings() {
       </div>
     </div>${updatePanelHTML()}
     ${renderCloudPanel()}
+    ${renderVaultPanel()}
     ${lkPanelHTML()}
     <div class="panel">
       <div class="set-row">
@@ -6492,6 +6578,10 @@ function renderSettings() {
     el.onclick = async () => {
       const key = el.dataset.set;
       const turningOn = !el.classList.contains('on');
+      if (key === 'autoStart' && !turningOn && (state.plans || []).some((p) => p && p.when === 'boot' && p.enabled !== false)) {
+        toast('不能关闭开机自启', '有「开机后提醒」任务时必须开机自启；删掉这类任务后才能关');
+        return;
+      }
       /* 绿色安装器不写注册表，所以这一步只能由应用自己做，并且先说清楚 */
       if (key === 'autoStart' && turningOn && IS_DESKTOP) {
         const agree = await confirmDialog(
@@ -6722,6 +6812,14 @@ function renderSettings() {
       toast('护眼节奏已调整', `${want} 分钟 → 休息 ${r.restMin || ({ 30: 10, 45: 15, 60: 20 })[want]} 分钟`);
     };
   }
+  const eyeCareTestBtn = $('#eyecare-test');
+  if (eyeCareTestBtn) {
+    eyeCareTestBtn.onclick = async () => {
+      const r = await api.eyeCareTest();
+      if (!r || !r.ok) return toast('无法预览', (r && r.message) || '护眼窗口打开失败', true);
+      toast('15 秒预览已开始', '视频播完会自动关闭；正式护眼仍按节奏触发');
+    };
+  }
   $('#open-folder').onclick = () => api.openDataFolder();
   const pfNew = $('#planfile-new');
   const pfExport = $('#planfile-export');
@@ -6733,6 +6831,7 @@ function renderSettings() {
   if (shareSetBtn) shareSetBtn.onclick = () => openSharePanel();
   bindShopPanel();
   bindCloudPanel();
+  bindVaultPanel();
   bindLkPanel();
   bindAiTrainPanel();
   bindAlaEnginePanel();
@@ -7094,6 +7193,272 @@ function renderCloudPanel() {
 function bindCloudPanel() {
   if (!window.PQCloud || !PQCloud.bindPanel) return;
   PQCloud.bindPanel({ rerender: renderSettings, toast, confirm: confirmDialog });
+}
+
+/* ================= 本地加密 vault（零知识） ================= */
+let vaultState = null;
+async function vaultRefresh() {
+  try {
+    vaultState = (typeof api.vaultStatus === 'function') ? (await api.vaultStatus()) : null;
+  } catch (_) { vaultState = null; }
+  return vaultState;
+}
+function renderVaultPanel() {
+  const v = vaultState || { enabled: false, unlocked: false };
+  if (!v.enabled) {
+    return `<div class="panel">
+      <div class="set-row"><div class="set-info">
+        <div class="st">🔐 数据加密（零知识）</div>
+        <div class="sd">整份数据用 AES-256-GCM 加密存放，钥匙由你的主密码经 Argon2id 派生、再交给系统凭据库包裹。
+        忘了密码没有客服能帮你——只有你自己留的恢复码和验证器能救。开启前请先想清楚。</div>
+      </div><button class="btn small ghost" id="vault-create">开启加密</button></div>
+    </div>`;
+  }
+  const dot = v.unlocked ? 'ok' : 'bad';
+  return `<div class="panel">
+    <div class="set-row"><div class="set-info">
+      <div class="st">🔐 数据加密 <span class="cloud-dot ${dot}"></span></div>
+      <div class="sd">${v.unlocked ? '已解锁，数据可正常读写' : '已锁定——数据还是密文，解锁后才能用'}
+      · 主验证：${v.passkeyRegistered ? '已绑定 Windows Hello / 设备生物' : (v.platformAuthenticator ? 'Windows Hello / 设备生物（可绑定）' : '本机暂无平台认证器')}
+      · 剩余恢复码 ${v.recoveryLeft || 0}/10</div>
+    </div></div>
+    ${v.unlocked ? `
+      ${(v.platformAuthenticator && !v.passkeyRegistered) ? `
+      <div class="set-row"><div class="set-info"><div class="st">绑定本机验证（主验证）</div>
+      <div class="sd">用 Windows Hello / Touch ID，强制本人指纹、人脸或系统 PIN。私钥留在安全芯片，应用碰不到。</div></div>
+      <button class="btn small" id="passkey-register">现在绑定</button></div>` : ''}
+      <div class="set-row"><div class="set-info"><div class="st">立即锁定</div>
+      <div class="sd">清掉内存钥匙，磁盘上只留密文。下次要重新验身份。</div></div>
+      <button class="btn small ghost" id="vault-lock">锁定</button></div>
+      <div class="set-row" style="border-bottom:0"><div class="set-info"><div class="st">换机恢复材料</div>
+      <div class="sd">恢复码 + 验证器当前码，换电脑时重建加密库用。恢复码只显示一次。</div></div>
+      <button class="btn small ghost" id="vault-totp">查看 TOTP</button></div>
+    ` : `
+      ${v.passkeyRegistered ? `
+      <div class="set-row"><div class="set-info"><div class="st">Windows Hello 解锁（主验证）</div>
+      <div class="sd">验本人指纹/人脸/PIN 后才从系统凭据库取出钥匙。</div></div>
+      <button class="btn small" id="passkey-unlock">验证解锁</button></div>` : ''}
+      <div class="set-row"><div class="set-info"><div class="st">主密码解锁（兜底）</div>
+      <div class="sd">${v.passkeyRegistered ? 'Passkey 已绑定：这里必须输主密码，不能靠本机凭据静默绕过。' : '这台设备若存过凭据，可无感解锁。'}</div></div>
+      <button class="btn small ghost" id="vault-unlock-os">${v.passkeyRegistered ? '用主密码' : '本机解锁'}</button></div>
+      <div class="set-row" style="border-bottom:0"><div class="set-info"><div class="st">换机重建</div>
+      <div class="sd">恢复码 + TOTP 当前码 + 新主密码，重建加密库。</div></div>
+      <button class="btn small ghost" id="vault-rekey">重建</button></div>
+    `}
+  </div>`;
+}
+
+function bindVaultPanel() {
+  if (typeof api.vaultStatus !== 'function') return;
+  const $ = (s) => document.querySelector(s);
+  const create = $('#vault-create');
+  if (create) create.onclick = () => openVaultCreate();
+  const lock = $('#vault-lock');
+  if (lock) lock.onclick = async () => {
+    const r = await api.vaultLock();
+    if (r && r.ok) { await vaultRefresh(); renderSettings(); toast('已锁定', '数据只剩密文'); }
+  };
+  const unlockOS = $('#vault-unlock-os');
+  if (unlockOS) unlockOS.onclick = async () => {
+    if (v.passkeyRegistered) { openVaultPasswordGate(); return; }
+    const r = await api.vaultUnlockOS();
+    if (r && r.ok) { await vaultRefresh(); renderSettings(); toast('已解锁'); }
+    else toast((r && r.message) || '解锁失败', '', true);
+  };
+  const pkReg = $('#passkey-register');
+  if (pkReg) pkReg.onclick = async () => {
+    pkReg.disabled = true; pkReg.textContent = '等待验证…';
+    try {
+      const r = await api.passkeyRegister();
+      if (r && r.ok) {
+        toast('Windows Hello 已绑定', '以后解锁先验本人');
+        await vaultRefresh(); renderSettings();
+      } else toast((r && r.message) || '绑定失败', '', true);
+    } finally {
+      if (pkReg.isConnected) { pkReg.disabled = false; pkReg.textContent = '现在绑定'; }
+    }
+  };
+  const pkUnlock = $('#passkey-unlock');
+  if (pkUnlock) pkUnlock.onclick = async () => {
+    pkUnlock.disabled = true; pkUnlock.textContent = '等待验证…';
+    try {
+      const r = await api.passkeyUnlock();
+      if (r && r.ok) { await vaultRefresh(); renderSettings(); toast('已解锁'); }
+      else toast((r && r.message) || '验证失败', '', true);
+    } finally {
+      if (pkUnlock.isConnected) { pkUnlock.disabled = false; pkUnlock.textContent = '验证解锁'; }
+    }
+  };
+  const totp = $('#vault-totp');
+  if (totp) totp.onclick = async () => {
+    const r = await api.vaultTOTP();
+    if (r && r.ok) openVaultTOTP(r);
+    else toast((r && r.message) || '读取失败', '', true);
+  };
+  const rekey = $('#vault-rekey');
+  if (rekey) rekey.onclick = () => openVaultRekey();
+}
+
+/* 开启加密：设主密码，展示一次恢复码 + TOTP 密钥 */
+async function openVaultCreate() {
+  const sure = await confirmDialog('开启数据加密？',
+    '开启后整份数据加密存放，钥匙只在你手里。忘记主密码且丢了恢复码 = 数据永久打不开，没有客服能救。确定要开吗？');
+  if (!sure) return;
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="width:460px">
+    <h3>设置主密码</h3>
+    <p class="modal-sub">至少 8 位。这把密码派生加密钥匙，别用别的网站的密码。</p>
+    <input class="input" id="v-pw" type="password" placeholder="主密码（至少 8 位）">
+    <input class="input" id="v-pw2" type="password" placeholder="再输一次">
+    <p class="ft-err" id="v-err"></p>
+    <div class="modal-btns"><button class="btn ghost" id="v-cancel">取消</button>
+    <button class="btn" id="v-ok">开启加密</button></div>
+  </div>`;
+  document.body.appendChild(mask);
+  $('#v-cancel', mask).onclick = () => mask.remove();
+  $('#v-ok', mask).onclick = async () => {
+    const pw = $('#v-pw', mask).value;
+    const err = $('#v-err', mask);
+    if (pw.length < 8) { err.textContent = '至少 8 位。'; return; }
+    if (pw !== $('#v-pw2', mask).value) { err.textContent = '两次不一致。'; return; }
+    const r = await api.vaultCreate(pw);
+    if (!r.ok) { err.textContent = r.message || '开启失败'; return; }
+    mask.remove();
+    showVaultSecrets(r);
+    await vaultRefresh(); renderSettings();
+  };
+}
+
+/* 恢复码和 TOTP 只在这里显示一次 */
+function showVaultSecrets(r) {
+  const codes = (r.recoveryCodes || []).join('\n');
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="width:520px">
+    <h3>抄下来，只显示这一次</h3>
+    <p class="modal-sub">10 张恢复码 + 验证器密钥。丢了就再也找不回数据，没有例外。</p>
+    <div class="sd" style="white-space:pre-wrap;font-family:monospace">${codes}</div>
+    <p class="sd" style="margin-top:10px">验证器密钥（Aegis / Microsoft Authenticator 里手动输入）：</p>
+    <div class="sd" style="font-family:monospace;word-break:break-all">${r.totpSecret || ''}</div>
+    <div class="modal-btns"><button class="btn" id="vs-done">我抄好了</button></div>
+  </div>`;
+  document.body.appendChild(mask);
+  $('#vs-done', mask).onclick = () => mask.remove();
+}
+
+function openVaultTOTP(r) {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="width:460px">
+    <h3>验证器密钥</h3>
+    <p class="modal-sub">在 Aegis / Microsoft Authenticator 里手动输入这串密钥（TOTP，30 秒一变）。</p>
+    <div class="sd" style="font-family:monospace;word-break:break-all">${r.secret || ''}</div>
+    <p class="sd">周期 ${r.period || 30} 秒 · ${r.digits || 6} 位</p>
+    <div class="modal-btns"><button class="btn" id="vt-done">关闭</button></div>
+  </div>`;
+  document.body.appendChild(mask);
+  $('#vt-done', mask).onclick = () => mask.remove();
+}
+
+/* 换机重建：恢复码 + TOTP + 新主密码 */
+function openVaultRekey() {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="width:460px">
+    <h3>换机重建加密库</h3>
+    <p class="modal-sub">用一张没用过的恢复码 + 验证器当前码，把数据迁到新设备。</p>
+    <input class="input" id="vr-code" placeholder="恢复码 XXXX-XXXX-XXXX">
+    <input class="input" id="vr-totp" inputmode="numeric" maxlength="6" placeholder="验证器当前 6 位码">
+    <input class="input" id="vr-pw" type="password" placeholder="新主密码（至少 8 位）">
+    <p class="ft-err" id="vr-err"></p>
+    <div class="modal-btns"><button class="btn ghost" id="vr-cancel">取消</button>
+    <button class="btn" id="vr-ok">重建</button></div>
+  </div>`;
+  document.body.appendChild(mask);
+  $('#vr-cancel', mask).onclick = () => mask.remove();
+  $('#vr-ok', mask).onclick = async () => {
+    const err = $('#vr-err', mask);
+    const r = await api.vaultRekey({
+      recoveryCode: $('#vr-code', mask).value.trim(),
+      totp: $('#vr-totp', mask).value.trim(),
+      newPassword: $('#vr-pw', mask).value,
+    });
+    if (!r.ok) { err.textContent = r.message || '重建失败'; return; }
+    mask.remove();
+    toast('加密库已重建', '旧恢复码全部作废');
+    if (r.recoveryCodes) showVaultSecrets(r);
+    await vaultRefresh(); renderSettings();
+  };
+}
+
+/* 已绑定 Passkey 后，本机 Keychain 不能静默绕过，必须输主密码 */
+function openVaultPasswordGate() {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="width:440px">
+    <h3>主密码解锁</h3>
+    <p class="modal-sub">这台设备绑定过 Windows Hello。主密码是兜底通道，输错不会解锁。</p>
+    <input class="input" id="vpg-pw" type="password" placeholder="主密码">
+    <p class="ft-err" id="vpg-err"></p>
+    <div class="modal-btns"><button class="btn ghost" id="vpg-cancel">取消</button>
+    <button class="btn" id="vpg-ok">解锁</button></div>
+  </div>`;
+  document.body.appendChild(mask);
+  const $ = (s) => document.querySelector(s);
+  $('#vpg-cancel', mask).onclick = () => mask.remove();
+  $('#vpg-ok', mask).onclick = async () => {
+    const r = await api.vaultUnlockPassword($('#vpg-pw', mask).value);
+    if (r && r.ok) { mask.remove(); await vaultRefresh(); renderSettings(); toast('已解锁'); }
+    else $('#vpg-err', mask).textContent = (r && r.message) || '主密码不对';
+  };
+}
+
+/* 启动时若加密库处于锁定态，弹解锁面板；解锁前数据仍是密文 */
+async function vaultBootGate() {
+  if (typeof api.vaultStatus !== 'function') return;
+  const v = await vaultRefresh();
+  if (!v || !v.enabled || v.unlocked) return;
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.id = 'vault-boot-gate';
+  const bound = !!v.passkeyRegistered;
+  mask.innerHTML = `<div class="modal" style="width:460px">
+    <h3>🔐 数据已加密</h3>
+    <p class="modal-sub">${bound
+      ? '本机存的是密文。主验证是 Windows Hello（指纹/人脸/PIN），输主密码是兜底通道。'
+      : '本机存的是密文。用主密码解锁；这台设备若存过凭据，点「本机解锁」即可。'}</p>
+    ${bound ? '' : '<input class="input" id="vg-pw" type="password" placeholder="主密码">' }
+    <p class="ft-err" id="vg-err"></p>
+    <div class="modal-btns">
+      ${bound ? '<button class="btn" id="vg-passkey">Windows Hello 解锁</button>' : '<button class="btn ghost" id="vg-os">本机解锁</button>'}
+      ${bound ? '<button class="btn ghost" id="vg-pw-ok">用主密码</button>' : '<button class="btn" id="vg-pw-ok">用主密码</button>'}
+    </div>
+    <p class="sd" style="margin-top:12px">换机？用恢复码 + 验证器码重建加密库（见设置页）。</p>
+  </div>`;
+  document.body.appendChild(mask);
+  const done = () => { mask.remove(); renderSettings(); };
+  const vgOs = $('#vg-os', mask);
+  if (vgOs) vgOs.onclick = async () => {
+    const r = await api.vaultUnlockOS();
+    if (r && r.ok) done(); else $('#vg-err', mask).textContent = (r && r.message) || '本机解锁失败';
+  };
+  const vgPk = $('#vg-passkey', mask);
+  if (vgPk) vgPk.onclick = async () => {
+    vgPk.disabled = true; vgPk.textContent = '等待验证…';
+    try {
+      const r = await api.passkeyUnlock();
+      if (r && r.ok) done(); else $('#vg-err', mask).textContent = (r && r.message) || '验证失败';
+    } finally {
+      if (vgPk.isConnected) { vgPk.disabled = false; vgPk.textContent = 'Windows Hello 解锁'; }
+    }
+  };
+  $('#vg-pw-ok', mask).onclick = async () => {
+    const pw = $('#vg-pw', mask) ? $('#vg-pw', mask).value : '';
+    if (!pw) { openVaultPasswordGate(); mask.remove(); return; }
+    const r = await api.vaultUnlockPassword(pw);
+    if (r && r.ok) done(); else $('#vg-err', mask).textContent = (r && r.message) || '主密码不对';
+  };
 }
 
 /* ================= 局域网语音（WebRTC 点对点，不需要任何服务器） =================
@@ -10445,7 +10810,47 @@ const buddyBridge = {
   },
 };
 
-const VIEWS = { today: renderToday, plans: renderPlans, goals: renderGoals, study: renderStudy, legion: renderLegion, friends: renderFriends, guard: renderGuard, stats: renderStats, settings: renderSettings };
+/* ================= 阶段任务面板（五模块） =================
+ * UI 逻辑在 pq-stage-ui.js；这里只做薄接入：注入 api/state/toast/工具，
+ * 阿刺台词走 PQStageBanter（任务 287 补全），没有就用 PQAlly.card 兜底。
+ */
+function stageAciSay(scene, payload) {
+  try {
+    if (window.PQStageBanter && typeof window.PQStageBanter.say === 'function') {
+      const line = window.PQStageBanter.say(scene, payload || {}, state);
+      if (line && window.PQAlly && typeof window.PQAlly.card === 'function') {
+        window.PQAlly.card(line.kind || 'chat', {
+          title: line.title || '阿刺', body: line.body || String(line), mood: line.mood || 'calm',
+        });
+      }
+      return line;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function renderStage() {
+  const root = $('#view');
+  if (!root || !window.PQStageUI) {
+    if (root) root.innerHTML = '<div class="empty"><p>阶段任务模块加载失败</p></div>';
+    return;
+  }
+  window.PQStageUI.mount(root, {
+    api: window.api,
+    state,
+    toast,
+    confirmDialog,
+    esc,
+    aciSay: stageAciSay,
+    refresh: () => {
+      if (window.api && window.api.getState) {
+        window.api.getState().then((s) => { state = s; renderStage(); updateSideCard(); });
+      } else render(true, true);
+    },
+  });
+}
+
+const VIEWS = { today: renderToday, plans: renderPlans, stage: renderStage, goals: renderGoals, study: renderStudy, legion: renderLegion, friends: renderFriends, guard: renderGuard, stats: renderStats, settings: renderSettings };
 
 /* 整页重绘会重建输入框，正在打的字会丢。重绘前后把输入内容、焦点和光标位置存/取一次。
    只处理文本类输入（复选框、下拉不恢复，避免把用户刚点的操作回滚）。 */
@@ -10945,6 +11350,10 @@ async function boot() {
   /* 启动翻旧账：上次「覆盖」掉的烂尾计划，阿刺会当面翻出来 */
   initOverwrite();
 
+  /* 加密库解锁门：锁定时先弹面板，解锁完成再让云同步/新手引导跑，
+   * 免得把默认数据当本机数据推上云。 */
+  try { await vaultBootGate(); } catch (_) {}
+
   // 云同步：恢复登录态 → 首次合并 / 增量推送（未登录时完全不影响本机使用）
   if (window.PQCloud && typeof PQCloud.start === 'function') {
     PQCloud.start({
@@ -11254,7 +11663,8 @@ function fortressPanelHTML() {
       <div class="set-row">
         <div class="set-info">
           <div class="st">把自己锁进堡垒，把钥匙交给自己的决心</div>
-          <div class="sd">自愿开启。开启后用<b>你现有的守护密码</b>——和强制模式同一把，不用多记一个。
+          <div class="sd">自愿开启。开启后用<b>你现有的守护密码</b>——和强制模式同一把，不用多记一个；
+          堡垒不再另设密码，没设过守护密码请先到「守护」页创建。
           开启后窗口置顶、无法直接关闭或退出。忘记密码走同一套救援：设置 →「忘记守护密码」，
           密码提示 → 一次性恢复码 → 邮箱熔断，一张码开所有的锁。开启后有 24 小时冷静期，可无条件取消（仅一次）。</div>
         </div>
@@ -11287,10 +11697,11 @@ function fortressPanelHTML() {
       </div>` : ''}
     <div class="set-row">
       <div class="set-info"><div class="st">忘记密码？</div>
-      <div class="sd">${v.unified
-        ? '堡垒和强制模式共用一把守护密码——救援走同一扇门：密码提示、一次性恢复码、邮箱熔断，一张码开所有的锁。'
-        : `密码提示${v.hasHint ? '已设置' : '未设置'} · 恢复码${v.hasRecovery ? '可用（仅一次）' : '已用掉或未生成'} · 身份熔断（密保${v.hasQuestion ? '已设置' : '未设置，可直接发起'}）`}</div></div>
-      <button class="btn small ghost" id="ft-forgot">${v.unified ? '去救援' : '救援通道'}</button>
+      <div class="sd">${v.needsMerge
+        ? '老账户还留着堡垒自己的旧密码和旧恢复码——用右边按钮一键合并，之后只认全局守护密码。'
+        : '堡垒和强制模式共用一把守护密码——救援走同一扇门：密码提示、一次性恢复码、邮箱熔断，一张码开所有的锁。'}</div></div>
+      <button class="btn small ghost" id="ft-forgot">去救援</button>
+      ${v.needsMerge ? '<button class="btn small" id="ft-merge">一键合并密码</button>' : ''}
     </div>${v.hasGuest ? `<div class="set-row"><div class="set-info"><div class="st">访客模式</div>
       <div class="sd">只能查看任务与记录，不能改动任何东西。电脑要借给别人时用。</div></div>
       <button class="btn small ghost" id="ft-guest">进入访客</button></div>` : ''}
@@ -11314,34 +11725,32 @@ function bindFortressPanel() {
   if (rel) rel.onclick = () => openFortressRelease();
   const forgot = $('#ft-forgot');
   if (forgot) forgot.onclick = () => openFortressForgot();
+  const merge = $('#ft-merge');
+  if (merge) merge.onclick = () => openFortressMerge();
   const recall = $('#ft-recall');
   if (recall) recall.onclick = () => openFortressRelease(true);
   const guest = $('#ft-guest');
   if (guest) guest.onclick = () => openFortressGuest();
 }
 
-/* 开启流程：确认 → 输守护密码（和强制模式同一把）→ 冷静期 */
+/* 开启流程：确认 → 验全局守护密码（堡垒不另设）→ 冷静期 */
 async function openFortressSetup() {
   const okGo = await confirmDialog('开启堡垒模式？',
     '开启后：窗口置顶、无法直接关闭或退出，退出需输入守护密码。\n你确定要把退路堵死吗？');
   if (!okGo) return;
   let gi = {};
   try { if (typeof api.guardInfo === 'function') gi = (await api.guardInfo()) || {}; } catch (_) {}
-  const hasGuard = !!gi.hasPassword;
+  if (!gi.hasPassword) {
+    toast('先设守护密码', '堡垒不再另设密码：到「守护」页创建全局守护密码后再来。', true);
+    return;
+  }
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `
     <div class="modal" style="width:460px">
-      <h3>${hasGuard ? '用你的守护密码' : '设一个守护密码（只有这一个）'}</h3>
-      <p class="modal-sub">${hasGuard
-        ? '堡垒和强制模式共用同一把守护密码——不用再背一个新的。输对现在那把就行。'
-        : '这把密码同时管强制模式和堡垒模式，后建立即生效。密码提示和备用邮箱是忘密码时的救援通道，必填。'}</p>
-      <input class="input" id="ft-pw" type="password" placeholder="${hasGuard ? '现在的守护密码' : '守护密码（不少于 8 位）'}">
-      <input class="input" id="ft-pw2" type="password" placeholder="再输一次">${hasGuard ? '' : `
-      <input class="input" id="ft-hint" type="text" maxlength="60" placeholder="密码提示（必填）：如「第一次全马完赛时间」">
-      <input class="input" id="ft-mail" type="text" maxlength="120" placeholder="备用邮箱（必填）：熔断验证用">`}
-      <input class="input" id="ft-q" type="text" maxlength="60" placeholder="密保问题（可选）：如「我大学宿舍的门牌号」">
-      <input class="input" id="ft-a" type="text" maxlength="60" placeholder="密保答案（可选）">
+      <h3>用你的守护密码</h3>
+      <p class="modal-sub">堡垒和强制模式共用同一把守护密码——不用再背一个新的。输对现在那把就行。</p>
+      <input class="input" id="ft-pw" type="password" placeholder="现在的守护密码">
       <input class="input" id="ft-guest" type="text" maxlength="30" placeholder="访客码（可选）：借电脑给别人时用">
       <p class="ft-err" id="ft-err"></p>
       <div class="modal-btns">
@@ -11353,36 +11762,42 @@ async function openFortressSetup() {
   $('#ft-cancel', mask).onclick = () => mask.remove();
   $('#ft-ok', mask).onclick = async () => {
     const pw = $('#ft-pw', mask).value;
-    const pw2 = $('#ft-pw2', mask).value;
     const err = $('#ft-err', mask);
     if (!pw) { err.textContent = '请输入守护密码。'; return; }
-    if (!hasGuard && pw.length < 8) { err.textContent = '守护密码至少 8 位——太短的密码是对堡垒的侮辱。'; return; }
-    if (pw !== pw2) { err.textContent = '两次输入的密码不一致。'; return; }
-    const hintEl = $('#ft-hint', mask);
-    const mailEl = $('#ft-mail', mask);
-    const hint = hintEl ? hintEl.value.trim() : '';
-    const backupEmail = mailEl ? mailEl.value.trim() : '';
-    if (!hasGuard) {
-      if (!hint) { err.textContent = '密码提示必填——这是忘密码时的第一道救援。'; return; }
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(backupEmail)) { err.textContent = '备用邮箱必填，且格式要正确。'; return; }
-    }
     const r = await api.fortressSetup({
       password: pw,
-      hint,
-      backupEmail,
-      user: gi.user || '',
-      question: $('#ft-q', mask).value.trim(),
-      answer: $('#ft-a', mask).value.trim(),
       guestCode: $('#ft-guest', mask).value.trim(),
     });
     if (!r.ok) { err.textContent = r.reason || '开启失败'; return; }
     mask.remove();
-    if (r.recoveryCode) {
-      guardShowRecoveryCode(r.recoveryCode, r.line || '');
-      toast('堡垒落成', '这把密码以后同时管强制模式和堡垒模式');
-    } else {
-      toast('堡垒落成', r.line || '');
-    }
+    toast('堡垒落成', r.line || '');
+    await fortressRefresh();
+    refreshFortressUI();
+  };
+}
+
+/* 老账户一键合并：验过全局守护密码，把堡垒旧密码/旧恢复码一次清掉 */
+function openFortressMerge() {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:400px">
+      <h3>合并成一把守护密码</h3>
+      <p class="modal-sub">这是老账户留下的堡垒旧密码。输入现在的全局守护密码，合并后旧密码和旧恢复码立即作废，以后只有这一把钥匙。</p>
+      <input class="input" id="ft-m-pw" type="password" placeholder="现在的守护密码">
+      <p class="ft-err" id="ft-m-err"></p>
+      <div class="modal-btns">
+        <button class="btn ghost" id="ft-m-cancel">取消</button>
+        <button class="btn" id="ft-m-ok">合并</button>
+      </div>
+    </div>`;
+  document.body.appendChild(mask);
+  $('#ft-m-cancel', mask).onclick = () => mask.remove();
+  $('#ft-m-ok', mask).onclick = async () => {
+    const r = await api.fortressMerge($('#ft-m-pw', mask).value);
+    if (!r.ok) { $('#ft-m-err', mask).textContent = r.reason || '合并失败'; return; }
+    mask.remove();
+    toast('合并完成', r.line || '', true);
     await fortressRefresh();
     refreshFortressUI();
   };
@@ -11438,15 +11853,13 @@ function openFortressRelease(isRecall) {
   };
 }
 
-/* 救援通道：统一密码时直接进全局「忘记守护密码」；老数据走自带的三步 */
+/* 救援通道：堡垒已并入全局守护密码，统一走「忘记守护密码」 */
 async function openFortressForgot() {
-  await fortressRefresh();
+  if (typeof api.guardForgotInfo === 'function') { openGuardForgot(); return; }
+  toast('去设置页找回', '堡垒和强制模式共用一把守护密码：设置 → 忘记守护密码。', true);
+  return;
+  /* 以下为旧版独立密码救援流程（老数据兼容，已不可达） */
   const v = fortressView || {};
-  if (v.unified) {
-    if (typeof api.guardForgotInfo === 'function') { openGuardForgot(); return; }
-    toast('去设置页找回', '堡垒和强制模式共用一把守护密码：设置 → 忘记守护密码。', true);
-    return;
-  }
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `

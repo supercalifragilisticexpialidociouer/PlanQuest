@@ -15,21 +15,33 @@ function hexBg(hex, a = 0.22) {
   return `linear-gradient(135deg, rgba(${r},${g},${b},${a}), rgba(${r},${g},${b},${a / 2}))`;
 }
 
+/* 弹窗文案：开机后提醒不显示固定时间（它按「本次启动」触发，没有到点时间点） */
+function reminderMeta(payload) {
+  const p = (payload && payload.plan) || {};
+  const test = !!(payload && payload.test);
+  const boot = !!(payload && payload.boot) || p.when === 'boot';
+  const chips = boot ? ['🚀 开机后提醒'] : [`⏰ ${p.time || '--:--'}`];
+  if (!test) chips.push(`完成 +${p.points || 20} 积分`);
+  if (test) chips.push('试一试弹窗效果');
+  return {
+    cap: test ? '测试提醒（不会记入打卡）' : (boot ? '开机后提醒 · 该打卡了' : '到点提醒 · 该打卡了'),
+    chips,
+  };
+}
+
 function render(payload) {
-  const p = payload.plan || {};
+  const p = (payload && payload.plan) || {};
   currentPlanId = p.id;
-  isTest = !!payload.test;
+  isTest = !!(payload && payload.test);
+  const meta = reminderMeta(payload);
 
   el('r-ico').textContent = p.icon || '🎯';
   el('r-ico').style.background = hexBg(colorHex(p.color));
-  el('r-cap').textContent = isTest ? '测试提醒（不会记入打卡）' : '到点提醒 · 该打卡了';
+  el('r-cap').textContent = meta.cap;
   el('r-title').textContent = p.title || '计划提醒';
   el('r-desc').textContent = p.desc || '';
 
-  const chips = [`⏰ ${p.time || '--:--'}`];
-  if (!isTest) chips.push(`完成 +${p.points || 20} 积分`);
-  if (isTest) chips.push('试一试弹窗效果');
-  el('r-meta').innerHTML = chips
+  el('r-meta').innerHTML = meta.chips
     .map((c, i) => `<span class="chip ${i === 1 ? 'gain' : i === 0 ? 'accent' : ''}">${c}</span>`)
     .join('');
 
@@ -80,16 +92,24 @@ async function act(action) {
   window.close();
 }
 
-el('r-done').onclick = () => act('done');
-el('r-later').onclick = () => act('snooze');
-el('r-skip').onclick = () => act('skip');
+if (typeof document !== 'undefined') {
+  el('r-done').onclick = () => act('done');
+  el('r-later').onclick = () => act('snooze');
+  el('r-skip').onclick = () => act('skip');
+}
 
-api.onReminder((payload) => {
-  render(payload);
-  chime();
-});
+if (typeof module !== 'undefined' && module.exports) module.exports = { reminderMeta };
 
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') act('done');
-  if (e.key === 'Escape') act('skip');
-});
+if (typeof api !== 'undefined' && api && typeof api.onReminder === 'function') {
+  api.onReminder((payload) => {
+    render(payload);
+    chime();
+  });
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') act('done');
+    if (e.key === 'Escape') act('skip');
+  });
+}

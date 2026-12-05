@@ -147,7 +147,13 @@ window.api = (() => {
   /* 堡垒模式数据存取（本体在 pq-fortress.js 全局 PQFortress，脚本先于本文件加载） */
   function fortressData() {
     if (!data.fortress || typeof data.fortress !== 'object') data.fortress = {};
-    return typeof PQFortress !== 'undefined' ? PQFortress.ensure(data.fortress) : data.fortress;
+    const c = typeof PQFortress !== 'undefined' ? PQFortress.ensure(data.fortress) : data.fortress;
+    /* 三端同源：已有全局守护密码的老账户，启动时一次性合并到一把钥匙 */
+    if (typeof PQFortress !== 'undefined' && guardian && typeof guardian.hasPassword === 'function'
+      && guardian.hasPassword() && PQFortress.needsMerge(c)) {
+      try { PQFortress.migrate(c); saveNow(); } catch (_) {}
+    }
+    return c;
   }
 
   return {
@@ -186,6 +192,19 @@ window.api = (() => {
       if (r.needPassword) return r;
       return r;
     },
+    /* 阶段任务面板（与桌面 preload 同签名） */
+    stageList: async () => (window.PQCoreStage ? window.PQCoreStage.list() : { ok: false, tasks: [] }),
+    stageCreate: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.create(p) : { ok: false }; refresh(); return r; },
+    stageEdit: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.edit(p) : { ok: false }; refresh(); return r; },
+    stageDelete: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.remove(id) : { ok: false }; refresh(); return r; },
+    stageClear: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.clear(p) : { ok: false }; refresh(); return r; },
+    stageComplete: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.complete(id) : { ok: false }; refresh(); return r; },
+    stageStatus: async (id, status) => { const r = window.PQCoreStage ? window.PQCoreStage.status(id, status) : { ok: false }; refresh(); return r; },
+    stageCopy: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.copy(id) : { ok: false }; refresh(); return r; },
+    stageMove: async (id, date) => { const r = window.PQCoreStage ? window.PQCoreStage.move(id, date) : { ok: false }; refresh(); return r; },
+    stageStats: async (date) => (window.PQCoreStage ? window.PQCoreStage.stats(date) : { total: 0 }),
+    stageGroup: async () => (window.PQCoreStage ? window.PQCoreStage.group() : {}),
+    stageHeat: async (date) => (window.PQCoreStage ? window.PQCoreStage.heat(date) : { level: 0 }),
     togglePlan: async (a, b) => {
       /* 桌面包是 (id, enabled)，手机版内部按对象走 —— 两种都收 */
       const id = a && typeof a === 'object' ? a.id : a;
@@ -253,13 +272,22 @@ window.api = (() => {
       return PQFortress.uiView(fortressData());
     },
     fortressSetup: async (opts) => {
-      /* 还没设过守护密码：让用户先去守护页设置（手机端不做「顺手建账户」，避免留下没有救援信息的密码） */
+      /* 一把钥匙：堡垒不另设密码，没全局守护密码就先去守护页建 */
       if (!(guardian && guardian.hasPassword && guardian.hasPassword())) {
         return { ok: false, reason: '先在「守护」页设置守护密码——堡垒和强制模式共用这一把。' };
       }
       const r = PQFortress.setup(fortressData(), opts || {});
       if (r.ok) saveNow();
       return r;
+    },
+    fortressMerge: async (pw) => {
+      if (!(guardian && guardian.hasPassword && guardian.hasPassword())) {
+        return { ok: false, reason: '还没有全局守护密码，先到「守护」页创建。' };
+      }
+      if (!guardian.verify(String(pw || ''))) return { ok: false, reason: '守护密码不对，合并不予执行。' };
+      const r = PQFortress.migrate(fortressData());
+      if (r.ok) saveNow();
+      return { ...r, line: '堡垒已经只认这把全局守护密码，旧密码和旧恢复码都作废了。' };
     },
     fortressCoolingCancel: async () => {
       const r = PQFortress.coolingCancel(fortressData());
@@ -394,6 +422,10 @@ window.api = (() => {
     /* 护眼模式（原生悬浮窗实现） */
     eyeCareToggle: (p) => eyeCareToggle(p || {}),
     eyeCarePlan: (p) => eyeCareSetPlan(p || {}),
+    eyeCareTest: async () => {
+      if (window.NativeGuard && window.NativeGuard.eyeCareTest) return window.NativeGuard.eyeCareTest();
+      return { ok: false, message: '当前端不支持预览，桌面版可直接试一次' };
+    },
     eyeCareSkip: (p) => eyeCareSkip(p || {}),
     eyeCareDone: async () => { if (window.NativeGuard) await window.NativeGuard.eyeCareDone(); return { ok: true }; },
     eyeCareInfo: async () => {
@@ -733,6 +765,21 @@ window.api = (() => {
     aciState: async () => ({ ok: false, message: DESKTOP_ONLY }),
     aciAction: async () => ({ ok: false, message: DESKTOP_ONLY }),
     aciRoomSay: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    /* 零知识加密库只在桌面端：平台认证器（Windows Hello / Touch ID）是系统能力 */
+    vaultStatus: async () => ({ enabled: false, unlocked: false, passkeyAvailable: false }),
+    vaultCreate: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    vaultUnlockPassword: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    vaultUnlockOS: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    vaultLock: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    vaultRekey: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    vaultTOTP: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    passkeyRegister: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    passkeyUnlock: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    gistStatus: async () => ({ configured: false }),
+    gistSetup: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    gistCreate: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    gistPush: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    gistPull: async () => ({ ok: false, message: DESKTOP_ONLY }),
     onUpdateStage: () => () => {},
 
     /* 窗口控制（手机上无意义，静默） */

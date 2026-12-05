@@ -69,6 +69,33 @@ def copy(src, dst, label):
     return True
 
 
+def copytree(src, dst, label):
+    """同步运行时依赖目录（src/node_modules → 便携版 / 桌面副本）。"""
+    if not os.path.isdir(src):
+        print('  SKIP  ' + label + ' (源目录不存在)')
+        return False
+    if CHECK:
+        good = True
+        for base, _dirs, files in os.walk(src):
+            rel = os.path.relpath(base, src)
+            for f in files:
+                a = md5(os.path.join(base, f))
+                b = md5(os.path.join(dst, rel, f))
+                if a == '(missing)' or a != b:
+                    good = False
+                    break
+        print(('  OK    ' if good else '  MISS  ') + label)
+        return good
+    for base, _dirs, files in os.walk(src):
+        rel = os.path.relpath(base, src)
+        out = os.path.join(dst, rel)
+        os.makedirs(out, exist_ok=True)
+        for f in files:
+            shutil.copyfile(os.path.join(base, f), os.path.join(out, f))
+    print('  COPY  ' + label)
+    return True
+
+
 def write_text(path, text):
     """同 copy() 的改名 fallback：绕过杀软/同步盘对原文件的短暂写锁。"""
     try:
@@ -189,7 +216,9 @@ RENDER_FILES = ['app.js', 'styles.css', 'buddy.js', 'api-bridge.js', 'buddy3d.js
                 'plan-overwrite.js', 'pq-pet.js', 'pq-cloud-config.js', 'pq-cloud-guestbook.js',
                 'pq-guestbook.js', 'pq-companion.js', 'pq-banter.js', 'pq-care.js',
                 'pq-memory.js', 'pq-emotion.js', 'pq-social.js', 'legion-chat.js',
-                'ala-llm.js', 'ala-act.js', 'index.html']
+                'ala-llm.js', 'ala-act.js', 'pq-gist-sync.js', 'index.html',
+                'pq-stage-tasks.js', 'pq-stage-banter.js', 'pq-stage-ui.js',
+                'reminder.html', 'reminder.js', 'eyecare.html', 'eyecare.js']
 
 MAIN_DIRS = [
     p('dist', 'PlanQuest-win64', 'resources', 'app', 'src'),
@@ -201,7 +230,9 @@ MAIN_DIRS = [
 MAIN_FILES = ['main.js', 'preload.js', 'aci-core.js', 'aci-skin.js', 'aci-perk.js',
               'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-mailer.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'pq-cognition.js', 'pq-identity.js',
               'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
-              'version-hash.js', 'ala-llm.js']
+              'version-hash.js', 'ala-llm.js', 'pq-gist-sync.js',
+              'pq-vault.js', 'pq-passkey.js', 'pq-passkey-flow.js', 'pq-eyecare.js',
+              'pq-stage-tasks.js']
 
 CORE_DIRS = [
     p('android-app', 'www', 'core'),
@@ -242,6 +273,10 @@ EXTRA_FILES = [
     ('dev-tests/probe-guard-forgot-ui.js', 'dev-tests/probe-guard-forgot-ui.js'),
     ('dev-tests/test-pq-rules.js', 'dev-tests/test-pq-rules.js'),
     ('dev-tests/test-plan-trigger.js', 'dev-tests/test-plan-trigger.js'),
+    ('dev-tests/test-reminder-meta.js', 'dev-tests/test-reminder-meta.js'),
+    ('dev-tests/test-eyecare.js', 'dev-tests/test-eyecare.js'),
+    ('dev-tests/test-eyecare-electron.js', 'dev-tests/test-eyecare-electron.js'),
+    ('dev-tests/test-eyecare-dist.js', 'dev-tests/test-eyecare-dist.js'),
     ('dev-tests/test-onboarding.js', 'dev-tests/test-onboarding.js'),
     ('dev-tests/probe-ui-placement.js', 'dev-tests/probe-ui-placement.js'),
     ('dev-tests/probe-aci-overlay.js', 'dev-tests/probe-aci-overlay.js'),
@@ -252,7 +287,15 @@ EXTRA_FILES = [
     ('dev-tests/test-identity-chat.js', 'dev-tests/test-identity-chat.js'),
     ('dev-tests/test-plan-file.js', 'dev-tests/test-plan-file.js'),
     ('dev-tests/overwrite-punish-card.html', 'dev-tests/overwrite-punish-card.html'),
+    ('dev-tests/test-ala-llm.js', 'dev-tests/test-ala-llm.js'),
+    ('dev-tests/smoke-ala.js', 'dev-tests/smoke-ala.js'),
+    ('dev-tests/test-fortress-migrate.js', 'dev-tests/test-fortress-migrate.js'),
+    ('dev-tests/test-vault.js', 'dev-tests/test-vault.js'),
+    ('dev-tests/test-passkey.js', 'dev-tests/test-passkey.js'),
+    ('dev-tests/test-gist-sync.js', 'dev-tests/test-gist-sync.js'),
+    ('dev-tests/test-vault-electron.js', 'dev-tests/test-vault-electron.js'),
     ('tools/sync_overwrite.py', 'tools/sync_overwrite.py'),
+    ('tools/bundle-runtime-deps.js', 'tools/bundle-runtime-deps.js'),
     ('tools/repack_portable.py', 'tools/repack_portable.py'),
     ('tools/build-pq-3d-inline.js', 'tools/build-pq-3d-inline.js'),
 ]
@@ -310,7 +353,7 @@ def main():
     def mounted(dirs):
         return [d for d in dirs if os.path.isdir(os.path.splitdrive(d)[0] + os.sep)]
     print('=== 0. 生成渲染层 UMD 副本（src/*.js → src/renderer/*.js） ===')
-    for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'ala-llm.js', 'pq-identity.js']:
+    for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'ala-llm.js', 'pq-identity.js', 'pq-gist-sync.js', 'pq-stage-tasks.js']:
         all_ok &= copy(p('src', f), p('src', 'renderer', f), 'src/renderer/' + f)
 
     print('=== 1. 渲染层镜像（含桌面运行副本） ===')
@@ -325,11 +368,29 @@ def main():
             if f == 'index.html' and ok:
                 all_ok &= mirror_index(os.path.join(d, f), rel + '/index.html')
 
+    print('=== 1b. 桌面端专用媒体资源（护眼视频，不进 web/安卓） ===')
+    ASSET_DIRS = [
+        p('src', 'renderer'),
+        p('dist', 'PlanQuest-win64', 'resources', 'app', 'src', 'renderer'),
+        os.path.join(DESKTOP, 'src', 'renderer'),
+        os.path.join(DESKTOP, 'dist', 'PlanQuest-win64', 'resources', 'app', 'src', 'renderer'),
+        os.path.join(EDRIVE, 'src', 'renderer'),
+        os.path.join(EDRIVE, 'dist', 'PlanQuest-win64', 'resources', 'app', 'src', 'renderer'),
+    ]
+    for d in mounted(ASSET_DIRS):
+        src_asset = p('src', 'renderer', 'assets', 'eyecare.mp4')
+        dst_asset = os.path.join(d, 'assets', 'eyecare.mp4')
+        if os.path.abspath(dst_asset) == os.path.abspath(src_asset):
+            continue  # 源目录自身不需要复制
+        all_ok &= copy(src_asset, dst_asset, label_of(d) + '/assets/eyecare.mp4')
+
     print('=== 2. 便携版 / 桌面副本主进程 ===')
     for d in mounted(MAIN_DIRS):
         rel = label_of(d)
         for f in MAIN_FILES:
             all_ok &= copy(p('src', f), os.path.join(d, f), rel + '/' + f)
+        all_ok &= copytree(p('src', 'node_modules'), os.path.join(d, 'node_modules'),
+                           rel + '/node_modules (vault/passkey 运行时依赖)')
 
     print('=== 3. Web / 安卓核心 pq-core.js ===')
     for d in mounted(CORE_DIRS):

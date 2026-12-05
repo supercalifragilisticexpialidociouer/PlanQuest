@@ -4,8 +4,12 @@
 const REPO = 'supercalifragilisticexpialidociouer/PlanQuest';
 const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES_URL = `https://github.com/${REPO}/releases`;
-/* 国内网络到 github.com 常超时；下载按钮走同源加速通道，字节与原资产一致 */
-const MIRROR_BASE = `https://ghproxy.net/https://github.com/${REPO}/releases/download/`;
+/* 国内网络到 github.com 常超时；下载按钮走加速通道，字节与原资产一致。
+   镜像会抽风，所以给两个：主通道 gh-proxy.com，备用 ghproxy.net。 */
+const MIRROR_BASES = [
+  `https://gh-proxy.com/https://github.com/${REPO}/releases/download/`,
+  `https://ghproxy.net/https://github.com/${REPO}/releases/download/`,
+];
 const ISSUES_URL = `https://github.com/${REPO}/issues`;
 const SOURCE_URL = `https://github.com/${REPO}`;
 const REPO_URL_FOR_COMMUNITY = `${SOURCE_URL}/discussions`;
@@ -34,10 +38,10 @@ function fallbackManifest() {
   return {
     version: v, channel: 'stable', releasedAt: '2026-12-02',
     notes: '认知层 v3.0：生理节律三条曲线、七个小球、模糊任务追问、今日复盘三问；契约誓言坐标、阿刺四副面孔、里程与契约金口径全部保留；旧数据不用迁移。',
-    installer: { size: 168396143, sha256: '8f71df157bcfb68c59313f8358b61a4ccb529518e956c89d9ab8e4c155863aa5' },
-    assistant: { size: 2124808, sha256: '18cb11e604a66a54f9f3c743b10fac5e11ee6c7dcd23a48327cd8c7659f643ef' },
-    portable: { size: 203726665, sha256: 'ce0e3b439185cacdfeba5b322ae1d5d2d0fcd57a653b6699e97d2c58a4762852' },
-    portableBackup: { size: 203726665, sha256: 'ce0e3b439185cacdfeba5b322ae1d5d2d0fcd57a653b6699e97d2c58a4762852' },
+    installer: { size: 234909667, sha256: '96e83b27f0a40eaabae0636e88fb34f9daa54aeea7425e80524696121f00749e' },
+    assistant: { size: 2125412, sha256: 'ffa1edb70e2ccccbe224464b92afecba5356362707b5fe12cf4d44934a45de11' },
+    portable: { size: 271348181, sha256: '29146cfd048b5ad282f1fca3d38cf091138440a2597e252bb7148d69c60340ab' },
+    portableBackup: { size: 271348181, sha256: '29146cfd048b5ad282f1fca3d38cf091138440a2597e252bb7148d69c60340ab' },
     components: [
       { id: 'ollama', name: 'Ollama 绿色版 + Qwen2.5 3B', size: 1618522644, official: 'https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-windows-amd64.zip', note: '本地 AI 推理，无独显 CPU 推理较慢（几十秒）' },
       { id: 'melotts', name: 'MeloTTS 本地语音合成', size: null, official: 'https://github.com/myshell-ai/MeloTTS/archive/refs/heads/main.zip', note: '仅源码包，需自备 Python 3.10 环境，当前版本不支持一键运行' },
@@ -106,8 +110,16 @@ function assetOf(info, name) {
 }
 
 /* 加速通道只换域名，不换文件；页面底部仍保留 GitHub 原始直链供校验 */
-function mirrorOf(info, name) {
-  return `${MIRROR_BASE}v${info.version || state.version}/${encodeURIComponent(name)}`;
+function mirrorOf(info, name, idx) {
+  const base = MIRROR_BASES[idx || 0];
+  return `${base}v${info.version || state.version}/${encodeURIComponent(name)}`;
+}
+
+/* 卡片底下的「换通道 / 直链」小字：主通道挂了还有第二条路 */
+function altLinks(info, name) {
+  return `<span class="mirror">打不开？` +
+    `<a href="${mirrorOf(info, name, 1)}">备用通道</a> · ` +
+    `<a href="${assetOf(info, name)}">GitHub 直链</a></span>`;
 }
 
 function releaseInfo() {
@@ -263,18 +275,21 @@ function downloadRootHtml() {
       <p>PlanQuest-install-assistant.exe · ${fmtSize((info.assistant || {}).size)}</p>
       <p class="note">全中文向导，自动下载主程序，无需管理员权限。</p>
       <a class="btn btn-primary" href="${mirrorOf(info, 'PlanQuest-install-assistant.exe')}">下载</a>
+      ${altLinks(info, 'PlanQuest-install-assistant.exe')}
     </div>
     <div class="download-option">
       <span class="pill">离线部署</span><h3>下载安装包</h3>
       <p>${setupName} · ${fmtSize((info.installer || {}).size)}</p>
       <p class="note">解包即用，适合离线安装或重复部署。</p>
       <a class="btn btn-ghost" href="${mirrorOf(info, setupName)}">下载</a>
+      ${altLinks(info, setupName)}
     </div>
     <div class="download-option">
       <span class="pill">绿色携带</span><h3>下载便携版</h3>
       <p>PlanQuest-win64-portable.zip · ${fmtSize((info.portable || {}).size)}</p>
       <p class="note">解压即用，数据存 %APPDATA%，换目录自动沿用。</p>
       <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-win64-portable.zip')}">下载</a>
+      ${altLinks(info, 'PlanQuest-win64-portable.zip')}
       <a class="mirror" href="${assetOf(info, 'PlanQuest-win64-portable-backup.zip')}">便携版备用镜像（双源冗余，SHA256 一致）</a>
     </div>
   </div>

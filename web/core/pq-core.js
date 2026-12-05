@@ -114,6 +114,9 @@ function defaultData() {
     },
     profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0 },
     plans: [],
+    /* 阶段任务（一次性、绑定日期）+ 里程变负联动快照 */
+    stageTasks: [],
+    stageEscalation: null,
     log: {}, fired: {}, snooze: {}, bonus: {}, pomodoro: {}, focus: {}, mits: {},
     guardian: { user: '', salt: '', hash: '', whitelist: [], graylist: [], blacklist: [], enabled: false, allowUntil: 0 },
     reminderStrikes: {},
@@ -153,6 +156,9 @@ function normalize(d) {
   out.settings = { ...base.settings, ...(d?.settings || {}) };
   out.profile = { ...base.profile, ...(d?.profile || {}) };
   out.plans = Array.isArray(d?.plans) ? d.plans : [];
+  /* 阶段任务已由写入侧规范化，这里只做数组兜底（pq-stage-tasks.js 加载晚于本文件） */
+  out.stageTasks = Array.isArray(d?.stageTasks) ? d.stageTasks.slice() : [];
+  out.stageEscalation = d?.stageEscalation && typeof d.stageEscalation === 'object' ? d.stageEscalation : null;
   for (const k of ['log', 'fired', 'snooze', 'bonus', 'pomodoro', 'focus', 'mits', 'reminderStrikes', 'diary', 'reviews', 'makeups', 'lastRemind', 'grayRedeem'])
     out[k] = d?.[k] && typeof d[k] === 'object' ? d[k] : {};
   out.guardian = { ...base.guardian, ...(d?.guardian && typeof d.guardian === 'object' ? d.guardian : {}) };
@@ -450,6 +456,8 @@ function snapshot() {
     peers: [],
     shop: { items: data.shop.items || [], history: data.shop.history || [] },
     guard: guardian.publicInfo(),
+    stageTasks: data.stageTasks || [],
+    stageEscalation: data.stageEscalation || null,
     overwrite: PO() ? PO().publicState(data.overwrite, Date.now()) : data.overwrite,
     sin: PK() ? PK().publicSin(data.sin, Date.now(), skinNow()) : data.sin,
     penalty: (() => {
@@ -1946,9 +1954,13 @@ function guardRecoveryDeps() {
     clearPassword: () => {
       data.guardian.user = ''; data.guardian.salt = ''; data.guardian.hash = '';
       data.guardian.enabled = false;
-      // 同步拆除堡垒（页面软约束）
+      // 同步拆除堡垒（页面软约束）；老账户顺手并入一把钥匙，不留残余字段
       try {
-        if (data.fortress && data.fortress.status !== 'off') data.fortress.status = 'off';
+        if (data.fortress && data.fortress.status !== 'off') {
+          data.fortress.status = 'off';
+          const FT = (typeof window !== 'undefined' && window.PQFortress) || null;
+          if (FT && typeof FT.migrate === 'function') FT.migrate(data.fortress);
+        }
       } catch (_) {}
       saveNow(); emitState();
     },
@@ -2000,6 +2012,141 @@ window.PQCoreGuardForgot = {
     return GR ? GR.meltdownTick(grState(), guardRecoveryDeps()) : { actions: [], cleared: false };
   },
 };
+
+/* ---------------- 阶段任务（Web / 安卓同源，与桌面主进程规则一致） ---------------- */
+window.PQCoreStage = (function () {
+  function ST() { return (typeof window !== 'undefined' && window.PQStageTasks) || null; }
+  /* 统一结算：扣里程 + 负分联动（灰升黑/强制关，转正降回灰）+ 落盘 */
+  function apply(deducted, earned) {
+    const st = ST();
+    const before = Number(data.profile.points) || 0;
+    const tr = st ? st.mileageTransition(before, deducted, earned)
+      : { after: before - (deducted || 0) + (earned || 0), mode: 'ok' };
+    setProfilePoints(tr.after);
+    if (tr.mode === 'escalate') {
+      const g = Array.isArray(data.guardian.graylist) ? data.guardian.graylist.slice() : [];
+      const b = Array.isArray(data.guardian.blacklist) ? data.guardian.blacklist.slice() : [];
+      data.stageEscalation = { grayBackup: g, blackBackup: b, at: Date.now() };
+      const merged = b.slice();
+      for (const n of g) if (!merged.some((x) => String(x).toLowerCase() === String(n).toLowerCase())) merged.push(n);
+      data.guardian.blacklist = merged;
+      data.guardian.graylist = [];
+      data.guardian.enabled = false;
+    } else if (tr.mode === 'restore') {
+      const snap = data.stageEscalation;
+      if (snap && Array.isArray(snap.grayBackup)) {
+        const restored = snap.grayBackup.filter((n) => !snap.blackBackup || !snap.blackBackup.some((x) => String(x).toLowerCase() === String(n).toLowerCase()));
+        data.guardian.blacklist = Array.isArray(snap.blackBackup) ? snap.blackBackup.slice() : [];
+        data.guardian.graylist = restored;
+        data.stageEscalation = null;
+      }
+    }
+    saveNow();
+    emitState();
+    return tr;
+  }
+  function pwOk(pw) { return !guardian.hasPassword() || guardian.verify(pw); }
+  function view() {
+    return { ok: true, tasks: data.stageTasks, points: Number(data.profile.points) || 0,
+      whitelist: (data.guardian.whitelist || []).slice(), escalated: !!data.stageEscalation };
+  }
+  return {
+    list: function () { return view(); },
+    create: function (p) {
+      const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
+      const r = st.createTask(p, data.guardian.whitelist || []);
+      if (!r.ok) return r;
+      data.stageTasks.push(r.task);
+      const tr = apply(r.deduction, 0);
+      return { ok: true, task: r.task, deducted: r.deduction, points: tr.after, hits: r.hits, reason: r.reason };
+    },
+    edit: function (p) {
+      const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
+      const old = data.stageTasks.find((t) => t.id === p?.id);
+      if (!old) return { ok: false, reason: '任务不存在' };
+      if (!pwOk(p?.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+      const r = st.editTask(old, p, data.guardian.whitelist || []);
+      if (!r.ok) return r;
+      const i = data.stageTasks.findIndex((t) => t.id === p.id);
+      data.stageTasks[i] = r.task;
+      const tr = apply(r.deduction, 0);
+      return { ok: true, task: r.task, deducted: r.deduction, points: tr.after, added: r.added, needPassword: true, reason: r.reason };
+    },
+    remove: function (id) {
+      const st = ST();
+      const i = data.stageTasks.findIndex((t) => t.id === id);
+      if (i < 0) return { ok: false };
+      const r = st ? st.deleteTask(data.stageTasks[i]) : { deduction: 10 };
+      data.stageTasks.splice(i, 1);
+      const tr = apply(r.deduction, 0);
+      return { ok: true, deducted: r.deduction, points: tr.after, transition: tr.mode };
+    },
+    clear: function (p) {
+      const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
+      let targets = [];
+      if (p && Array.isArray(p.ids)) targets = data.stageTasks.filter((t) => p.ids.includes(t.id));
+      else if (p && Array.isArray(p.dates)) {
+        const set = new Set(p.dates.map((d) => st.dateKeyOf(d)));
+        targets = data.stageTasks.filter((t) => set.has(st.dateKeyOf(t.date)));
+      } else if (p && p.date) {
+        const key = st.dateKeyOf(p.date);
+        targets = data.stageTasks.filter((t) => st.dateKeyOf(t.date) === key);
+      }
+      const r = st.clearTasks(targets);
+      if (!r.ok) return { ok: false, reason: '没有可清空的任务' };
+      const ids = new Set(targets.map((t) => t.id));
+      data.stageTasks = data.stageTasks.filter((t) => !ids.has(t.id));
+      const tr = apply(r.deduction, 0);
+      return { ok: true, count: r.count, deducted: r.deduction, points: tr.after, transition: tr.mode };
+    },
+    complete: function (id) {
+      const st = ST();
+      const t = data.stageTasks.find((x) => x.id === id);
+      if (!t) return { ok: false };
+      const r = st ? st.completeTask(t) : { ok: true, earned: Number(t.reward) || 10, deduction: 0 };
+      if (r.ok === false) return r;
+      t.status = 'done'; t.doneAt = Date.now();
+      const tr = apply(r.deduction, r.earned);
+      return { ok: true, earned: r.earned, points: tr.after, transition: tr.mode };
+    },
+    status: function (id, status) {
+      const t = data.stageTasks.find((x) => x.id === id);
+      if (!t || !['todo', 'doing', 'done'].includes(status)) return { ok: false };
+      t.status = status;
+      t.doneAt = status === 'done' ? Date.now() : 0;
+      saveNow(); emitState();
+      return { ok: true, task: t, deducted: 0 };
+    },
+    copy: function (id) {
+      const st = ST();
+      const t = data.stageTasks.find((x) => x.id === id);
+      if (!t) return { ok: false };
+      const r = st ? st.copyTask(t, data.guardian.whitelist || []) : { ok: false };
+      if (!r.ok) return r;
+      data.stageTasks.push(r.task);
+      saveNow(); emitState();
+      return { ok: true, task: r.task, deducted: 0 };
+    },
+    move: function (id, date) {
+      const st = ST();
+      const t = data.stageTasks.find((x) => x.id === id);
+      if (!t) return { ok: false };
+      const r = st ? st.moveTask(t, date) : { ok: false };
+      if (!r.ok || !r.task.date) return { ok: false, reason: '日期无效' };
+      Object.assign(t, r.task);
+      saveNow(); emitState();
+      return { ok: true, task: t, deducted: 0 };
+    },
+    stats: function (date) { const st = ST(); return st ? st.dateStats(data.stageTasks, date) : { total: 0 }; },
+    group: function () { const st = ST(); return st ? st.groupByDate(data.stageTasks) : {}; },
+    heat: function (date) {
+      const st = ST();
+      if (!st) return { date: date, total: 0, level: 0, net: 0 };
+      const s = st.dateStats(data.stageTasks, date);
+      return { date: s.date, total: s.total, level: st.heatLevel(s.total), net: s.net };
+    },
+  };
+})();
 
 /* ---------------- 初始化 ---------------- */
 loadData();

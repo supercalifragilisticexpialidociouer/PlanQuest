@@ -20,6 +20,26 @@ const gofile = require('./gofile');
 const TIMEOUT = 20000;
 const MAX_JSON = 2 * 1024 * 1024;
 
+/* GitHub 在国内经常连不上，官方直链和 api.github.com 都要过一层加速镜像。
+ * 顺序：官方直链优先（能直连时最快），失败按镜像顺序重试。
+ * gh-proxy.com 同时能代理 api.github.com 与 releases 直链，排第一。 */
+const MIRRORS = [
+  'https://gh-proxy.com/',
+  'https://ghproxy.net/',
+  'https://ghfast.top/',
+];
+
+/* 把 GitHub 系链接展开成「直链 + 各镜像」候选；非 GitHub 链接原样返回 */
+function mirrorUrls(url) {
+  const s = String(url || '').trim();
+  if (!/^https:\/\/(api\.github\.com|github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com)\//i.test(s)) {
+    return s ? [s] : [];
+  }
+  const out = [s];
+  for (const m of MIRRORS) out.push(m + s);
+  return out;
+}
+
 /* 默认 fetcher：fetch 拿文本/buffer；注入后可离线单测 */
 async function defaultFetch(url, opts) {
   const o = opts || {};
@@ -67,9 +87,20 @@ async function resolveGithub(input, fetch, wanted) {
   } else {
     throw err('不是 GitHub Releases 链接');
   }
-  const res = await fetch(api, { maxBytes: MAX_JSON });
-  const j = json(res);
-  if (!j || !j.tag_name) throw err('GitHub 返回的内容不像 release');
+  /* api.github.com 在国内常年 403/超时，逐个候选试：直连 → 镜像代理 API */
+  let j = null;
+  const apiErrors = [];
+  for (const u of mirrorUrls(api)) {
+    try {
+      const res = await fetch(u, { maxBytes: MAX_JSON });
+      const got = json(res);
+      if (got && got.tag_name) { j = got; break; }
+      apiErrors.push('返回内容不像 release');
+    } catch (e) {
+      apiErrors.push(netReason(e));
+    }
+  }
+  if (!j) throw err('拿不到 Release 信息：' + (apiErrors[0] || '未知错误'));
   let assets = Array.isArray(j.assets) ? j.assets : [];
   let picked = [];
   if (wanted) {
@@ -227,16 +258,19 @@ async function downloadFirst(sources, opts) {
       continue;
     }
     for (const file of parsed.files) {
-      if (o.onStage) o.onStage(`尝试下载：${parsed.source} · ${file.name}`);
-      try {
-        const dl = o.downloader || defaultDownloader;
-        const got = await dl(file.url, o.dest, Object.assign({}, file, {
-          size: o.size || file.size, sha256: o.sha256 || file.sha256,
-        }));
-        return { ok: true, file: got.file || o.dest, source: parsed.source, from: file.url, tried };
-      } catch (e) {
-        tried.push({ url, kind: parsed.source, stage: '下载', name: file.name, reason: netReason(e) });
-        if (o.onStage) o.onStage(`下载失败：${parsed.source} — ${netReason(e)}，换下一个源`);
+      /* 同一文件也走镜像：官方直链失败就换镜像重试，别因为一个域连不上整包放弃 */
+      for (const candidate of mirrorUrls(file.url)) {
+        if (o.onStage) o.onStage(`尝试下载：${parsed.source} · ${file.name}`);
+        try {
+          const dl = o.downloader || defaultDownloader;
+          const got = await dl(candidate, o.dest, Object.assign({}, file, {
+            size: o.size || file.size, sha256: o.sha256 || file.sha256,
+          }));
+          return { ok: true, file: got.file || o.dest, source: parsed.source, from: candidate, tried };
+        } catch (e) {
+          tried.push({ url: candidate, kind: parsed.source, stage: '下载', name: file.name, reason: netReason(e) });
+          if (o.onStage) o.onStage(`下载失败：${parsed.source} — ${netReason(e)}，换下一个源`);
+        }
       }
     }
   }
@@ -248,7 +282,10 @@ async function downloadFirst(sources, opts) {
   };
 }
 
-/* 默认下载器：http(s) → .part → 校验 → 改名（注入 downloader 可绕过网络） */
+/* 默认下载器：http(s) → .part → 校验 → 改名（注入 downloader 可绕过网络）
+ * 关键点：边下边写盘，不再把 250MB 整包塞进内存；
+ * 超时按「多久没收到数据」算（默认 120 秒没动静才放弃），不是总时长——
+ * 国内拉 250MB 常常要好几分钟，老实现 120 秒硬超时必然失败。 */
 async function defaultDownloader(url, dest, opts) {
   const fs = require('node:fs');
   const path = require('node:path');
@@ -257,26 +294,66 @@ async function defaultDownloader(url, dest, opts) {
   const part = dest + '.part';
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   try { fs.unlinkSync(part); } catch (_) {}
-  const res = await fetch(url, {
-    headers: Object.assign({ 'User-Agent': 'Mozilla/5.0' }, o.headers || {}),
-    signal: AbortSignal.timeout(120000),
-    redirect: 'follow',
-  });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (o.size && buf.length !== o.size) throw new Error('大小对不上，包可能没下全');
-  if (o.sha256) {
-    const got = crypto.createHash('sha256').update(buf).digest('hex');
-    if (got.toLowerCase() !== String(o.sha256).toLowerCase()) throw new Error('校验没过，包可能被改过');
+  const idleMs = Number(o.idleMs) || 120000;
+  const ctrl = new AbortController();
+  let idleTimer = null;
+  const arm = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => ctrl.abort(new Error('连接卡住超过 ' + Math.round(idleMs / 1000) + ' 秒没有数据')), idleMs);
+  };
+  arm();
+  let out = null;
+  try {
+    const res = await fetch(url, {
+      headers: Object.assign({ 'User-Agent': 'Mozilla/5.0' }, o.headers || {}),
+      signal: ctrl.signal,
+      redirect: 'follow',
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length') || 0) || Number(o.size || 0);
+    let got = 0;
+    out = fs.createWriteStream(part);
+    if (res.body && typeof res.body[Symbol.asyncIterator] === 'function') {
+      for await (const chunk of res.body) {
+        got += chunk.length;
+        arm();
+        if (o.onProgress) { try { o.onProgress(got, total); } catch (_) {} }
+        if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      }
+    } else {
+      /* 老运行时不支持流：退回整块读，至少功能还在 */
+      const buf = Buffer.from(await res.arrayBuffer());
+      got = buf.length;
+      await new Promise((r, j) => out.write(buf, (e) => (e ? j(e) : r())));
+    }
+    await new Promise((r) => out.end(r));
+    out = null;
+    if (o.size && got !== o.size) throw new Error('大小对不上，包可能没下全');
+    if (o.sha256) {
+      /* 按块算哈希，不再把整包读进内存 */
+      const gotHash = await new Promise((resolve, reject) => {
+        const h = crypto.createHash('sha256');
+        const rs = fs.createReadStream(part, { highWaterMark: 1 << 20 });
+        rs.on('data', (c) => h.update(c));
+        rs.on('end', () => resolve(h.digest('hex')));
+        rs.on('error', reject);
+      });
+      if (gotHash.toLowerCase() !== String(o.sha256).toLowerCase()) throw new Error('校验没过，包可能被改过');
+    }
+    fs.renameSync(part, dest);
+    return { ok: true, file: dest, size: got };
+  } catch (e) {
+    try { if (out) out.destroy(); } catch (_) {}
+    try { fs.unlinkSync(part); } catch (_) {}
+    throw e;
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer);
   }
-  fs.writeFileSync(part, buf);
-  fs.renameSync(part, dest);
-  return { ok: true, file: dest, size: buf.length };
 }
 
 module.exports = {
   kindOf, resolveSource, resolveFirst, downloadFirst, netReason, fileNameOf,
   resolveGithub, resolvePixeldrain, resolveMediafire, resolveGofile, resolveDirect,
-  defaultFetch, defaultDownloader,
+  defaultFetch, defaultDownloader, mirrorUrls, MIRRORS,
   GITHUB_API: 'https://api.github.com',
 };

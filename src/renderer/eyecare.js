@@ -7,6 +7,7 @@ let phase = null;
 let endsAt = 0;
 let total = 10 * 60000; // 息屏总时长（由主进程下发）
 let useVideoClock = false;
+let preview = false; // 「立即试一次」：15 秒预览，可直接关，不需要密码
 
 function el(id) {
   return document.getElementById(id);
@@ -35,16 +36,21 @@ video.addEventListener('ended', () => {
 
 function show(p) {
   phase = p.phase;
+  preview = !!p.preview;
   document.body.classList.toggle('rest', phase === 'rest');
   const isEx = phase === 'exercise';
   el('cap').textContent = isEx ? 'EYE CARE · 护眼时间' : 'REST · 息屏休息';
   el('title').textContent = isEx ? '👁 眼保健操时间' : '🌙 息屏休息中';
-  el('sub').textContent = isEx ? '跟着视频做一做 · 做完自动进入息屏' : '闭眼或看远处，让眼睛休息一会儿';
+  el('sub').textContent = preview
+    ? '这是 15 秒预览 · 到点自动关闭，不影响正式护眼节奏'
+    : (isEx ? '跟着视频做一做 · 做完自动进入息屏' : '闭眼或看远处，让眼睛休息一会儿');
   el('vbox').style.display = isEx ? '' : 'none';
   el('rest-hint').style.display = isEx ? 'none' : '';
   total = Number(p.total) || (isEx ? 4 * 60000 : 10 * 60000);
   endsAt = p.endsAt || Date.now() + total;
-  useVideoClock = isEx;
+  // 预览只有 15 秒，进度条跟倒计时走；正式引导才跟视频时长走
+  useVideoClock = isEx && !preview;
+  el('skip').textContent = preview ? '关闭预览' : '跳过本轮（需要守护密码）';
   if (isEx) {
     el('vload').style.display = '';
     video.currentTime = 0;
@@ -72,8 +78,14 @@ function tick() {
   }
 }
 
-/* 跳过：必须验证守护密码 */
-el('skip').onclick = () => {
+/* 跳过：正式轮次要验证守护密码；预览直接关 */
+el('skip').onclick = async () => {
+  if (preview) {
+    try {
+      await api.eyeCareSkip({});
+    } catch (_) {}
+    return;
+  }
   el('pw-err').textContent = '';
   el('pw').value = '';
   el('pw-mask').classList.add('show');
