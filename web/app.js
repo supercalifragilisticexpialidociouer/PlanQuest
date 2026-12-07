@@ -6497,10 +6497,22 @@ function renderSettings() {
         </div>
         <div class="switch ${s.repeatRemind ? 'on' : ''}" data-set="repeatRemind"></div>
       </div>
+      ${
+        !IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported()
+          ? `
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">浏览器系统通知 <span style="color:var(--accent-2);font-size:11px">（网页版）</span></div>
+          <div class="sd">到点在系统里弹通知，带「完成打卡 / 稍后」按钮。需保持本页面打开（或装成 PWA 挂着），浏览器关掉后无法后台提醒。首次开启会请求通知权限。</div>
+        </div>
+        <div class="switch ${window.PQWebNotify.enabled() ? 'on' : ''}" id="web-notify-switch"></div>
+      </div>`
+          : ''
+      }
       <div class="set-row">
         <div class="set-info">
           <div class="st">测试提醒</div>
-          <div class="sd">立即弹出一个打卡提醒窗口，看看效果。</div>
+          <div class="sd">${!IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported() ? '立即发一条系统通知，看看效果。' : '立即弹出一个打卡提醒窗口，看看效果。'}</div>
         </div>
         <button class="btn small" id="test-remind">测试</button>
       </div>
@@ -6880,7 +6892,29 @@ function renderSettings() {
       renderSettings();
     };
   }
+  const webNotifySwitch = $('#web-notify-switch');
+  if (webNotifySwitch) {
+    webNotifySwitch.onclick = async () => {
+      const W = window.PQWebNotify;
+      if (!W) return;
+      if (W.enabled()) {
+        W.disable();
+        webNotifySwitch.classList.remove('on');
+        toast('已关闭浏览器通知', '到点不再弹系统通知', true);
+      } else {
+        const r = await W.enable();
+        if (!r.ok) { toast(r.message, '', true); return; }
+        webNotifySwitch.classList.add('on');
+        toast('已开启浏览器通知', '保持页面打开，到点会弹系统通知', true);
+      }
+    };
+  }
   $('#test-remind').onclick = async () => {
+    if (!IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported()) {
+      const r = await window.PQWebNotify.test();
+      if (!r.ok) toast(r.message, '', true);
+      return;
+    }
     const r = await api.testReminder();
     if (!r.ok) toast(r.message, '', true);
   };
@@ -11413,6 +11447,10 @@ async function boot() {
   api.onQuitWarn((payload) => showQuitWarn(payload));  bindRoomEvents();
   installGhostGuard(); // 隐形遮挡守卫：空浮层不吃鼠标 + 滚轮总能带着页面走
   api.onToast((t) => toast(t.msg, t.sub || '', true));
+  window.addEventListener('pq-web-notify-hint', (e) => {
+    const d = (e && e.detail) || {};
+    toast(d.msg || '', d.sub || '', true);
+  });
   initMsgCenter();
   // 调试：?view=study 直接进入指定视图
   const qv = new URLSearchParams(location.search).get('view');

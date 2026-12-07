@@ -2,7 +2,7 @@
    策略：导航请求走「网络优先」（保证更新能拿到），静态资源走「缓存优先」。 */
 'use strict';
 
-const CACHE = 'pq-web-v56';
+const CACHE = 'pq-web-v57';
 const ASSETS = [
   './',
   './index.html',
@@ -49,6 +49,12 @@ const ASSETS = [
   './assets/ind/04.png',
   './assets/ind/05.png',
   './manifest.webmanifest',
+  './pq-web-notify.js',
+  './msg-center.js',
+  './pq-textlink.js',
+  './pq-stage-tasks.js',
+  './pq-stage-ui.js',
+  './pq-stage-banter.js',
 ];
 
 self.addEventListener('install', (e) => {
@@ -97,6 +103,28 @@ self.addEventListener('fetch', (e) => {
         }
         return res;
       }).catch(() => hit);
+    })
+  );
+});
+
+/* 系统通知点击：完成打卡 / 稍后，回传给页面执行；否则只把页面带到前台 */
+self.addEventListener('notificationclick', (e) => {
+  const n = e.notification;
+  const data = n.data || {};
+  const action = e.action || 'open';
+  n.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const client = list.find((c) => c.focus) || null;
+      if (client && (action === 'done' || action === 'snooze')) {
+        client.postMessage({
+          type: 'pq-notify-action', action,
+          planId: data.planId || '',
+        });
+        return client.focus();
+      }
+      if (client) return client.focus();
+      return self.clients.openWindow('./index.html');
     })
   );
 });
