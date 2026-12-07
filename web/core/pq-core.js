@@ -1161,6 +1161,16 @@ function filterDataByScope(src, scope) {
     for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation']) delete out[k];
     return out;
   }
+  if (scope === 'stage') {
+    // 仅阶段任务：不带周期计划 / 契约 / 打卡日志 / 档案，只留阶段任务本身
+    const keepStage = out.stageTasks || [];
+    for (const k of Object.keys(out)) if (k !== 'stageTasks' && k !== 'stageEscalation' && k !== 'magic' && k !== 'format' && k !== 'app' && k !== 'version' && k !== 'exportedAt' && k !== 'from' && k !== 'checksum') delete out[k];
+    out.plans = [];
+    out.contractProjects = [];
+    out.log = {};
+    out.stageTasks = keepStage;
+    return out;
+  }
   // 先记下契约项目 id：下面 normal 分支会清空 contractProjects，闭包再读就判断不出来了
   const cIds = new Set((out.contractProjects || []).map((c) => c && c.id));
   const isContract = (p) => !!(p && p.contract && cIds.has(p.contract));
@@ -2085,6 +2095,22 @@ window.PQCoreStage = (function () {
       data.stageTasks[i] = r.task;
       const tr = apply(r.deduction, 0);
       return { ok: true, task: r.task, deducted: r.deduction, points: tr.after, added: r.added, needPassword: true, reason: r.reason };
+    },
+    batch: function (p) {
+      const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
+      if (!p || !Array.isArray(p.ids) || !p.ids.length) return { ok: false, reason: '没有选中的任务' };
+      if (!pwOk(p.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+      const idset = new Set(p.ids);
+      const targets = data.stageTasks.filter((t) => idset.has(t.id));
+      const r = st.batchEdit(targets, p.patch || {}, stageAllowProcs());
+      if (!r.ok) return r;
+      // 用返回任务替换原位置
+      const byId = new Map(r.tasks.map((t) => [t.id, t]));
+      data.stageTasks = data.stageTasks.map((t) => byId.get(t.id) || t);
+      const tr = apply(r.deduction, 0);
+      saveNow(); emitState();
+      return { ok: true, changed: r.changed, deducted: r.deduction, points: tr.after,
+        added: r.added, needPassword: true, reason: r.reason };
     },
     remove: function (id) {
       const st = ST();

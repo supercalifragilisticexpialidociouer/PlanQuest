@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('api', {
   stageList: () => ipcRenderer.invoke('stage:list'),
   stageCreate: (payload) => ipcRenderer.invoke('stage:create', payload),
   stageEdit: (payload) => ipcRenderer.invoke('stage:edit', payload),
+  stageBatchEdit: (payload) => ipcRenderer.invoke('stage:batch-edit', payload),
   stageDelete: (id) => ipcRenderer.invoke('stage:delete', id),
   stageClear: (payload) => ipcRenderer.invoke('stage:clear', payload),
   stageComplete: (id) => ipcRenderer.invoke('stage:complete', id),

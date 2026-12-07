@@ -7038,7 +7038,7 @@ async function planFileExport() {
     if (window.PQLegion && typeof PQLegion.exportMeta === 'function') legionMeta = PQLegion.exportMeta();
   } catch (_) {}
 
-  const opts = [{ label: '全部内容' }, { label: '仅普通计划' }, { label: '仅契约计划' }];
+  const opts = [{ label: '全部内容' }, { label: '仅普通计划' }, { label: '仅契约计划' }, { label: '仅阶段任务' }];
   if (legionMeta) {
     opts.push({ label: '全部内容 + 军团元数据' });
     opts.push({ label: '仅军团元数据' });
@@ -7051,8 +7051,8 @@ async function planFileExport() {
   if (v < 0 || v === opts.length - 1) return;
 
   const map = legionMeta
-    ? ['all', 'normal', 'contract', 'all+legion', 'meta']
-    : ['all', 'normal', 'contract'];
+    ? ['all', 'normal', 'contract', 'stage', 'all+legion', 'meta']
+    : ['all', 'normal', 'contract', 'stage'];
   const pick = map[v];
   const scope = pick === 'all+legion' ? 'all' : pick;
   const withLegion = pick === 'all+legion' || pick === 'meta' ? legionMeta : null;

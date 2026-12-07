@@ -142,7 +142,161 @@ window.api = (() => {
     return PO ? PO.vaultIndex(payload, sum) : { at: payload.at, n: payload.plans.length, sha256: sum };
   }
 
-  const refresh = () => { try { emitState(); } catch (e) {} };
+  const refresh = () => {
+    try { emitState(); } catch (e) {}
+    /* 计划一改就把闹钟重排：签名没变时原生那边是空转，开销可忽略 */
+    if (NATIVE_ON) setTimeout(() => { try { syncReminders(false); } catch (e) {} }, 1200);
+  };
+
+  /* ================= 安卓原生能力（PQNative 插件） =================
+   * 桌面版没有这些键，调用处一律先判存在再走，所以同一份 app.js 三端通用。
+   * 原则：原生能做的走原生（TTS/剪贴板/震动/文件/通知/更新），
+   *       原生不在或是浏览器环境，退回 Web API，实在不行才报错。 */
+  function nat() {
+    try {
+      const C = window.Capacitor;
+      if (!C) return null;
+      const isNative = typeof C.isNativePlatform === 'function' ? C.isNativePlatform() : !!(C.isNative);
+      if (!isNative) return null;
+      if (C.Plugins && C.Plugins.PQNative) return C.Plugins.PQNative;
+      if (typeof C.registerPlugin === 'function') return C.registerPlugin('PQNative');
+    } catch (e) {}
+    return null;
+  }
+  const NATIVE_ON = !!nat();
+
+  /* 安卓自更新：GitHub Release 上的 .apk 就是安装包 */
+  const PQ_REPO = 'supercalifragilisticexpialidociouer/PlanQuest';
+  let updateApk = null;
+  let updateApkPath = '';
+  const updateStageCbs = [];
+  function emitUpdateStage(msg) {
+    updateStageCbs.forEach((cb) => { try { cb({ message: msg }); } catch (e) {} });
+  }
+  async function fetchLatestRelease() {
+    const res = await fetch('https://api.github.com/repos/' + PQ_REPO + '/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    const apk = (j.assets || []).find((a) => /\.apk$/i.test(a.name || '')) || null;
+    return { tag: String(j.tag_name || ''), notes: j.body || '', apk };
+  }
+  function compareVersion(a, b) {
+    const pa = String(a || '').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
+    const pb = String(b || '').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d;
+    }
+    return 0;
+  }
+
+  function blobDownload(name, mime, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: mime }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return name;
+  }
+
+  /* 落盘：安卓写「下载/PlanQuest」，浏览器走下载目录 */
+  async function saveText(name, mime, text) {
+    const n = nat();
+    if (n) {
+      try {
+        const r = await n.saveFile({ name, mime, text });
+        if (r && r.ok) return { ok: true, path: r.path || r.name || name, name: r.name || name, uri: r.uri || '', native: true };
+        if (r && r.message) return { ok: false, message: r.message };
+      } catch (e) {}
+    }
+    try {
+      return { ok: true, path: blobDownload(name, mime, text) };
+    } catch (e) {
+      return { ok: false, message: '导出失败：' + (e && e.message ? e.message : '未知原因') };
+    }
+  }
+
+  /* 提醒排期：把「今天到未来 7 天还没打的计划」排成系统闹钟，
+   * 应用被划掉、息屏、进省电也能叫醒（桌面版由主进程定时器负责） */
+  let lastRemindSig = '';
+  async function syncReminders(force) {
+    const n = nat();
+    if (!n) return { ok: false, reason: 'no-native' };
+    try {
+      const list = [];
+      const now = Date.now();
+      const today = new Date();
+      for (let i = 0; i < 8 && list.length < 40; i++) {
+        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+        const key = dateKey(d);
+        let due = [];
+        try { due = plansForDate(key) || []; } catch (e) { due = []; }
+        const log = logOf(key);
+        for (const p of due) {
+          const st = log[p.id];
+          if (st && (st.status === 'done' || st.status === 'awaiting')) continue;
+          const t = String(p.time || '');
+          const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+          if (!m) continue;
+          const at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Number(m[1]), Number(m[2]), 0, 0).getTime();
+          if (at <= now + 30 * 1000) continue;
+          /* 同一天同一计划每天重复：只在首次响过后按 24h 重排 */
+          list.push({
+            id: p.id + '@' + key,
+            at,
+            title: '⏰ 该做「' + String(p.title || '计划').slice(0, 40) + '」了',
+            body: '计划时间 ' + t + '，完成后 +' + (Number(p.points) || 0) + ' 积分',
+            repeatMs: 0,
+          });
+        }
+      }
+      const sig = list.map((x) => x.id + ':' + x.at).join('|');
+      if (!force && sig === lastRemindSig) return { ok: true, scheduled: list.length, cached: true };
+      lastRemindSig = sig;
+      const r = await n.setReminders({ list });
+      const exact = !!(r && r.exact);
+      return { ok: true, scheduled: list.length, exact, needExact: !exact };
+    } catch (e) {
+      return { ok: false, message: String(e && e.message || e) };
+    }
+  }
+
+  /* 通知按钮留下的动作（完成 / 稍后）：回到前台时取走并执行 */
+  const reminderHandlers = [];
+  async function drainReminderActions() {
+    const n = nat();
+    if (!n) return;
+    try {
+      const r = await n.pendingActions();
+      const list = (r && r.list) || [];
+      for (const a of list) {
+        if (a.action === 'done') {
+          const planId = String(a.planId || '').split('@')[0];
+          if (!planId) continue;
+          const res = doCheckin(planId, dateKey());
+          if (res && res.ok) {
+            saveNow();
+            refresh();
+            reminderHandlers.forEach((cb) => { try { cb({ ...a, planId, result: res }); } catch (e) {} });
+          } else if (res && res.needPassword) {
+            reminderHandlers.forEach((cb) => { try { cb({ ...a, planId, needPassword: true }); } catch (e) {} });
+          }
+        } else if (a.action === 'snooze') {
+          const planId = String(a.planId || '').split('@')[0];
+          if (!planId) continue;
+          data.snooze[planId] = Date.now() + (Number(data.settings.snoozeMinutes) || 10) * 60000;
+          saveNow();
+          refresh();
+        }
+      }
+      if (list.length) syncReminders(true);
+    } catch (e) {}
+  }
 
   /* 堡垒模式数据存取（本体在 pq-fortress.js 全局 PQFortress，脚本先于本文件加载） */
   function fortressData() {
@@ -156,10 +310,70 @@ window.api = (() => {
     return c;
   }
 
+  /* 安卓：启动排一次闹钟；回到前台结算通知按钮动作（完成 / 稍后） */
+  if (NATIVE_ON) {
+    async function ensureNotifyPerm() {
+      const n = nat();
+      if (!n) return;
+      let asked = '';
+      try { asked = localStorage.getItem('pq-notify-asked-v1') || ''; } catch (e) {}
+      try {
+        const p = await n.permState();
+        /* Android 13+ 首次必须弹系统授权，否则到点提醒全是哑的 */
+        if (p && p.notify === false && !asked) {
+          try { localStorage.setItem('pq-notify-asked-v1', '1'); } catch (e) {}
+          await n.requestPermission({ name: 'notify' });
+        }
+      } catch (e) {}
+    }
+    setTimeout(() => {
+      try { syncReminders(true); } catch (e) {}
+      drainReminderActions();
+      ensureNotifyPerm();
+    }, 2500);
+    setInterval(() => { drainReminderActions(); }, 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        drainReminderActions();
+        try { syncReminders(false); } catch (e) {}
+      }
+    });
+  }
+
+  /* ================= 局域网自习房（成员端） =================
+   * WebView 里没有裸 TCP，socket 下沉到原生 LanRoom 插件；
+   * 协议语义由 www/room-lan.js（window.PQRoom）负责，和电脑版成员端一一对应。
+   * 手机只当成员：开房要监听端口，电脑版仍是房主。 */
+  function pqroom() {
+    try {
+      return (window.PQRoom && typeof window.PQRoom === 'object') ? window.PQRoom : null;
+    } catch (e) { return null; }
+  }
+
+  /* 娱乐房入场费：按剩余时长每 30 分钟 15 分，最低 15、最高 60（与电脑版一致） */
+  const funJoinFee = (leftMinutes) => Math.min(60, Math.max(15, Math.ceil(leftMinutes / 30) * 15));
+
+  function roomStatus() {
+    const r = pqroom();
+    if (!r || typeof r.available !== 'function' || !r.available()) return { inRoom: false };
+    try { return r.status(); } catch (e) { return { inRoom: false }; }
+  }
+
+  /* 事件转发：房间帧（画面）太密，只对「结构变化」补一次状态广播 */
+  function roomEventTick(evt) {
+    try {
+      if (evt && (evt.type === 'snapshot' || evt.type === 'closed' || evt.type === 'funEnded')) {
+        refresh();
+      }
+    } catch (e) {}
+  }
+
   return {
     /* 状态 */
     getState: async () => {
       const s = await snapshot();
+      /* 房间状态由原生成员端说了算，覆盖核心层的空壳 */
+      try { s.room = roomStatus(); } catch (e) {}
       /* 安卓原生层的开机自启真实状态（桌面版由 preload 提供 autoStartReal） */
       try {
         if (window.NativeGuard && typeof window.NativeGuard.autoStartOn === 'function') {
@@ -171,7 +385,14 @@ window.api = (() => {
     onState: (cb) => onState(cb),
     onToast: (cb) => onToast(cb),
     onReminder: (cb) => cb,           // 手机版提醒走系统通知，无需窗口
-    onRoom: () => () => {},
+    onRoom: (cb) => {
+      const r = pqroom();
+      if (!r || typeof cb !== 'function') return () => {};
+      return r.onRoom((evt) => {
+        roomEventTick(evt);
+        try { cb(evt); } catch (e) {}
+      });
+    },
     onUnlisted: (cb) => {
       // 原生守护检测到名单外 App 时会回调
       if (window.NativeGuard && window.NativeGuard.onUnlisted) window.NativeGuard.onUnlisted(cb);
@@ -196,6 +417,7 @@ window.api = (() => {
     stageList: async () => (window.PQCoreStage ? window.PQCoreStage.list() : { ok: false, tasks: [] }),
     stageCreate: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.create(p) : { ok: false }; refresh(); return r; },
     stageEdit: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.edit(p) : { ok: false }; refresh(); return r; },
+    stageBatchEdit: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.batch(p) : { ok: false }; refresh(); return r; },
     stageDelete: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.remove(id) : { ok: false }; refresh(); return r; },
     stageClear: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.clear(p) : { ok: false }; refresh(); return r; },
     stageComplete: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.complete(id) : { ok: false }; refresh(); return r; },
@@ -216,7 +438,24 @@ window.api = (() => {
     checkin: async (id, password) => { const r = doCheckin(id, dateKey(), password); refresh(); return r; },
     undoCheckin: async (id) => { const r = undoCheckin(id); refresh(); return r; },
     makeupAdd: async (p) => { const r = makeupAdd(p); refresh(); return r; },
-    testReminder: stub('手机版暂不支持手动测试弹窗'),
+    testReminder: async (planId) => {
+      const key = dateKey();
+      const due = plansForDate(key);
+      const plan = data.plans.find((p) => p.id === planId)
+        || due.find((p) => (logOf(key)[p.id] || {}).status !== 'done')
+        || due[0] || data.plans[0];
+      const n = nat();
+      if (!n) return { ok: false, message: '这台设备不支持系统通知' };
+      try {
+        const r = await n.notifyNow({
+          id: 'test-' + Date.now(),
+          title: plan ? '⏰ 该做「' + String(plan.title).slice(0, 40) + '」了' : '⏰ 这是一条测试提醒',
+          body: plan ? '计划时间 ' + plan.time + '，完成后 +' + (Number(plan.points) || 0) + ' 积分' : '点通知上的「完成」或「稍后 10 分钟」试试',
+          planId: plan ? plan.id : '',
+        });
+        return r && r.ok ? { ok: true, test: true } : { ok: false, message: (r && r.message) || '通知发不出去，检查通知权限' };
+      } catch (e) { return { ok: false, message: String(e) }; }
+    },
 
     /* 设置与资料 */
     updateSettings: async (patch) => {
@@ -385,6 +624,10 @@ window.api = (() => {
     pkOauthCancel: async () => ({ ok: true }),
     pkOauthLogout: async () => ({ ok: true }),
     openExternal: async (url) => {
+      const n = nat();
+      if (n) {
+        try { const r = await n.openUrl({ url: String(url) }); if (r && r.ok) return { ok: true }; } catch (e) {}
+      }
       try {
         window.open(url, '_blank', 'noopener');
         return { ok: true };
@@ -438,10 +681,59 @@ window.api = (() => {
     },
 
     /* 导出 */
-    exportCsv: async () => exportCsv(),
-    exportData: async () => exportData(),
-    exportCalendar: stub('手机版暂不支持导出日历'),
-    openDataFolder: stub('手机版数据在应用本地存储，可用「导出数据」备份'),
+    exportCsv: async () => {
+      const r = exportCsv();
+      if (!r || !r.ok) return r || { ok: false };
+      const saved = await saveText('PlanQuest明细-' + dateKey() + '.csv', 'text/csv', '\ufeff' + String(r.csv || ''));
+      return { ...saved, ok: saved.ok, csv: r.csv };
+    },
+    exportData: async () => {
+      const r = exportData();
+      if (!r || !r.ok) return r || { ok: false };
+      return saveText('PlanQuest数据-' + dateKey() + '.json', 'application/json', String(r.json || ''));
+    },
+    /* 打卡日历图：与桌面版同一套配色和文案，手机上落成 HTML 存进「下载」再分享出去 */
+    exportCalendar: async () => {
+      try {
+        const m = snapshot().month;
+        const cells = m.days.map((d) => {
+          const rate = d.due ? d.done / d.due : null;
+          let bg = '#ebedf0';
+          if (rate !== null) {
+            if (rate === 0) bg = '#ffd7d5';
+            else if (rate < 0.34) bg = '#d6f5d6';
+            else if (rate < 0.67) bg = '#8fe88f';
+            else if (rate < 1) bg = '#4fc44f';
+            else bg = '#216e39';
+          }
+          return '<td title="' + d.key + '：' + d.done + '/' + d.due + '" style="background:' + bg + (d.isToday ? ';outline:3px solid #1f6feb' : '') + '">' + d.day + '</td>';
+        }).join('');
+        const html = '<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+          + '<title>PlanQuest 打卡日历 ' + m.year + '年' + m.month + '月</title>'
+          + '<style>body{font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px;color:#1f2328;background:#fff}'
+          + 'h1{font-size:20px}table{border-collapse:separate;border-spacing:6px}td{width:44px;height:44px;border-radius:8px;text-align:center;vertical-align:middle;font-size:14px;color:#333}'
+          + '.legend{margin-top:16px;font-size:12px;color:#57606a}.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin:0 3px}'
+          + '.tip{margin-top:20px;color:#8b949e;font-size:12px}</style></head><body>'
+          + '<h1>🗓️ PlanQuest 打卡日历 · ' + m.year + ' 年 ' + m.month + ' 月</h1>'
+          + '<table><tr>' + '<td></td>'.repeat(m.firstWeekday) + cells + '</tr></table>'
+          + '<div class="legend">完成度：<i style="background:#ffd7d5"></i>0% <i style="background:#d6f5d6"></i>1-33% <i style="background:#8fe88f"></i>34-66% <i style="background:#4fc44f"></i>67-99% <i style="background:#216e39"></i>100% <i style="background:#ebedf0"></i>无计划</div>'
+          + '<div class="tip">截图分享，或在电脑浏览器里打开后 Ctrl+P 打印</div></body></html>';
+        const saved = await saveText('PlanQuest打卡日历-' + m.year + '-' + m.month + '.html', 'text/html', html);
+        return saved;
+      } catch (e) { return { ok: false, message: String(e) }; }
+    },
+    /* 数据目录：安卓没有「文件夹」，改成把备份包直接分享出去（微信/网盘/邮件都行） */
+    openDataFolder: async () => {
+      const n = nat();
+      const json = JSON.stringify(data, null, 2);
+      if (n) {
+        try {
+          const r = await n.shareFileData({ name: 'PlanQuest数据-' + dateKey() + '.json', mime: 'application/json', text: json, title: '分享数据备份' });
+          if (r && r.ok) return { ok: true, shared: true, path: '已分享' };
+        } catch (e) {}
+      }
+      return saveText('PlanQuest数据-' + dateKey() + '.json', 'application/json', json);
+    },
 
     /* 同步码（跨设备迁移，纯本地） */
     syncCode: async () => { try { return { ok: true, code: encodeSyncCode() }; } catch (e) { return { ok: false, message: e.message }; } },
@@ -450,20 +742,12 @@ window.api = (() => {
     /* 计划文件（.pqplan）：导出下载 / 文件选择导入 / 应用 */
     planfileExport: async (scope, legion) => {
       try {
-        const s = ['all', 'normal', 'contract', 'meta'].includes(scope) ? scope : 'all';
+        const s = ['all', 'normal', 'contract', 'meta', 'stage'].includes(scope) ? scope : 'all';
         const env = await planFileEnvelope(s, legion);
         const json = JSON.stringify(env, null, 2);
-        const tip = s === 'normal' ? '-普通' : s === 'contract' ? '-契约' : s === 'meta' ? '-军团元数据' : '';
+        const tip = s === 'normal' ? '-普通' : s === 'contract' ? '-契约' : s === 'meta' ? '-军团元数据' : s === 'stage' ? '-阶段任务' : '';
         const name = 'PlanQuest计划-' + dateKey() + tip + '.pqplan';
-        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-        return { ok: true, path: name };
+        return await saveText(name, 'application/json', json);
       } catch (e) { return { ok: false, message: e.message }; }
     },
     /* 新建空白计划文件：网页/手机版没有「另存为」，直接下载一份空白模版 */
@@ -477,18 +761,22 @@ window.api = (() => {
           data: payload,
         };
         const name = 'PlanQuest新计划-' + dateKey() + '.pqplan';
-        const url = URL.createObjectURL(new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-        return { ok: true, path: name };
+        return await saveText(name, 'application/json', JSON.stringify(env, null, 2));
       } catch (e) { return { ok: false, message: e.message }; }
     },
-    planfilePick: () => new Promise((resolve) => {
+    planfilePick: () => new Promise(async (resolve) => {
+      const n = nat();
+      if (n) {
+        try {
+          const r = await n.pickFile({ mime: '*/*' });
+          if (r && r.ok) {
+            const parsed = await parsePlanFileText(r.text);
+            resolve(parsed.ok ? { ...parsed, source: r.name } : parsed);
+            return;
+          }
+          if (r && r.cancelled) { resolve({ ok: false, cancelled: true }); return; }
+        } catch (e) {}
+      }
       const inp = document.createElement('input');
       inp.type = 'file';
       inp.accept = '.pqplan,application/json';
@@ -531,15 +819,7 @@ window.api = (() => {
           exportedAt: new Date().toISOString(), from: 'PlanQuest 编辑',
           checksum: await sha256Hex(JSON.stringify(payload)), data: payload,
         };
-        const url = URL.createObjectURL(new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'PlanQuest计划-编辑.pqplan';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-        return { ok: true, path: a.download };
+        return await saveText('PlanQuest计划-编辑.pqplan', 'application/json', JSON.stringify(env, null, 2));
       } catch (e) { return { ok: false, message: e.message }; }
     },
     /* 启动翻旧账：读一次即销账 */
@@ -560,31 +840,171 @@ window.api = (() => {
           data: payload,
         };
         const name = 'PlanQuest空白模板.pqplan';
-        const url = URL.createObjectURL(new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-        return { ok: true, path: name };
+        return await saveText(name, 'application/json', JSON.stringify(env, null, 2));
       } catch (e) { return { ok: false, message: e.message }; }
     },
 
-    /* 桌面专属：优雅降级 */
-    roomCreate: stub(DESKTOP_ONLY),    roomProbe: stub(DESKTOP_ONLY),
-    roomJoin: stub(DESKTOP_ONLY),
-    roomLeave: async () => ({ ok: true }),
-    roomState: async () => ({ ok: true }),
-    roomReaction: async () => ({ ok: true }),
-    roomChat: stub(DESKTOP_ONLY),
-    roomCamFrame: async () => ({ ok: true }),
-    roomShareFrame: async () => ({ ok: true }),
-    roomMute: async () => ({ ok: true }),
-    roomUnmute: async () => ({ ok: true }),
-    roomPeers: async () => [],
-    roomInvite: stub(DESKTOP_ONLY),
+    /* 自习房：手机既能开房（原生 ServerSocket），也能加入电脑/别的手机开的房 */
+    roomCreate: async (info) => {
+      const r = pqroom();
+      if (!r) return { ok: false, message: '这个安装包缺少局域网组件，请装最新版 APK' };
+      const o = info || {};
+      const type = o.type === 'fun' ? 'fun' : 'study';
+      let minutes = 0;
+      let cost = 0;
+      if (!data.shop || !Array.isArray(data.shop.history)) data.shop = { items: [], history: [] };
+      if (type === 'fun') {
+        minutes = Math.max(10, Math.min(120, Number(o.minutes) || 30));
+        cost = Math.ceil(minutes / 10) * 15;
+        if ((data.profile.points || 0) < cost) {
+          return { ok: false, message: `里程不足：${minutes} 分钟需 ${cost} 分，当前 ${data.profile.points || 0} 分` };
+        }
+        data.profile.points = (data.profile.points || 0) - cost;
+        data.shop.history.unshift({
+          id: 'h-' + Date.now().toString(36),
+          name: `娱乐房 ${minutes} 分钟`,
+          icon: '🎉',
+          cost,
+          at: Date.now(),
+          type: 'fun',
+        });
+        saveNow();
+      }
+
+      const res = await r.create({
+        type, minutes,
+        name: (data.profile && data.profile.name) || '房主',
+        avatar: (data.profile && data.profile.avatar) || '🙂',
+      });
+      if (!res.ok) {
+        if (type === 'fun' && cost) {
+          data.profile.points = (data.profile.points || 0) + cost;
+          saveNow();
+        }
+        return res;
+      }
+      if (type === 'fun' && res.funEndsAt) {
+        data.guardian.allowUntil = res.funEndsAt;
+        saveNow();
+        res.cost = cost;
+      }
+      refresh();
+      return res;
+    },
+    roomProbe: async (payload) => {
+      const r = pqroom();
+      if (!r) return { ok: false, message: '这个安装包缺少局域网组件，请装最新版 APK' };
+      const o = payload || {};
+      return r.probe({ ip: o.ip, port: Number(o.port) || 48765, code: o.code });
+    },
+    roomJoin: async (payload) => {
+      const r = pqroom();
+      if (!r) return { ok: false, message: '这个安装包缺少局域网组件，请装最新版 APK' };
+      const o = payload || {};
+      const ip = String(o.ip || '').trim();
+      const port = Number(o.port) || 48765;
+      const code = String(o.code || '').trim();
+      if (!ip || !code) return { ok: false, message: '请填写 IP 和房间码' };
+
+      /* 先探一次：娱乐房要先确认里程够，不然进去了再踢出来很尴尬 */
+      const info = await r.probe({ ip, port, code });
+      if (!info.ok) return info;
+      if (info.roomType === 'fun') {
+        if (!info.leftMin) return { ok: false, message: '该娱乐房时间已到' };
+        if (!info.enough) return { ok: false, message: `里程不足：入场需 ${info.fee} 分，当前 ${info.points} 分` };
+      }
+
+      const res = await r.join({
+        ip, port, code,
+        name: (data.profile && data.profile.name) || '我',
+        avatar: (data.profile && data.profile.avatar) || '🙂',
+      });
+      if (!res.ok) return res;
+
+      /* 入场费：和电脑版同一套算法，扣完再落盘 */
+      let fee = 0;
+      if (res.type === 'fun' && res.funEndsAt) {
+        const leftMin = Math.max(1, Math.ceil((res.funEndsAt - Date.now()) / 60000));
+        fee = funJoinFee(leftMin);
+        if (!data.shop || !Array.isArray(data.shop.history)) data.shop = { items: [], history: [] };
+        if ((data.profile.points || 0) < fee) {
+          await r.leave(true);
+          return { ok: false, message: `里程不足：入场需 ${fee} 分，当前 ${data.profile.points || 0} 分` };
+        }
+        if (fee > 0) {
+          data.profile.points = (data.profile.points || 0) - fee;
+          data.shop.history.unshift({
+            id: 'h-' + Date.now().toString(36),
+            name: `娱乐房入场 ${leftMin} 分钟`,
+            icon: '🎟️',
+            cost: fee,
+            at: Date.now(),
+            type: 'fun',
+          });
+          saveNow();
+        }
+        data.guardian.allowUntil = res.funEndsAt;
+        saveNow();
+        res.fee = fee;
+      }
+      refresh();
+      return res;
+    },
+    roomLeave: async () => {
+      const r = pqroom();
+      if (r) { try { await r.leave(false); } catch (e) {} }
+      if (data.guardian && data.guardian.allowUntil) {
+        data.guardian.allowUntil = 0;
+        saveNow();
+      }
+      refresh();
+      return { ok: true };
+    },
+    roomState: async (st) => {
+      const r = pqroom();
+      if (!r) return { ok: false };
+      return r.sendState(st || {});
+    },
+    roomReaction: async (emoji) => {
+      const r = pqroom();
+      if (!r) return { ok: false };
+      return r.sendReaction(emoji);
+    },
+    roomChat: async (text, attach) => {
+      const r = pqroom();
+      if (!r) return { ok: false, message: '还没进房间' };
+      return r.sendChat(text, attach);
+    },
+    roomRtc: async (payload) => {
+      const r = pqroom();
+      const o = payload || {};
+      if (!r || !o.to || !o.data) return { ok: false };
+      return r.sendRtc(o.to, o.data);
+    },
+    roomCamFrame: async (d) => {
+      const r = pqroom();
+      return r ? r.sendCamFrame(d) : { ok: false };
+    },
+    roomShareFrame: async (d) => {
+      const r = pqroom();
+      return r ? r.sendShareFrame(d) : { ok: false };
+    },
+    roomMute: async (payload) => {
+      const r = pqroom();
+      const o = payload || {};
+      if (!r || typeof r.muteMember !== 'function') return { ok: false, message: '这台设备不能禁言' };
+      return r.muteMember(o.id, o.minutes, o.reason);
+    },
+    roomUnmute: async (id) => {
+      const r = pqroom();
+      if (!r || typeof r.unmuteMember !== 'function') return { ok: false, message: '这台设备不能解禁' };
+      return r.unmuteMember(id);
+    },
+    roomPeers: async () => {
+      const st = roomStatus();
+      return (st.members || []).filter((m) => m.id !== st.myId).map((m) => ({ id: m.id, name: m.name, avatar: m.avatar }));
+    },
+    roomInvite: async () => ({ ok: false, message: '手机版不能邀请（邀请由房主电脑发出）' }),
     roomCompanion: async () => ({ ok: false, message: DESKTOP_ONLY }),
     roomFunConfig: async () => ({ minutes: 0, points: data.profile.points || 0, enough: false, leftMin: 0, fee: 0 }),
 
@@ -724,10 +1144,72 @@ window.api = (() => {
     unlistedClose: () => {},
     unlistedKill: async () => ({ ok: true }),
     /* 版本更新只在桌面版有：网页 / 安卓优雅降级，不让按钮点了报错 */
-    updateCheck: async () => ({ ok: false, reason: DESKTOP_ONLY }),
-    updateDownload: async () => ({ ok: false, message: DESKTOP_ONLY }),
-    updateInstall: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    /* 版本更新：安卓走「查 GitHub Release → 下 APK → 系统安装器」，桌面版走 exe 那套 */
+    updateCheck: async () => {
+      const n = nat();
+      if (!n) return { ok: false, reason: DESKTOP_ONLY };
+      try {
+        const info = await n.appInfo();
+        const cur = String((info && info.versionName) || '0');
+        const latest = await fetchLatestRelease();
+        const tag = String(latest.tag || '').replace(/^v/, '');
+        if (!latest.apk) return { ok: true, hasUpdate: false, current: cur, via: 'GitHub', notes: '发布页上没有安卓安装包' };
+        const hasUpdate = compareVersion(tag, cur) > 0;
+        updateApk = { url: latest.apk.browser_download_url, name: latest.apk.name, sha256: latest.apk.digest || '' };
+        return {
+          ok: true, hasUpdate, current: cur, latest: tag, via: 'GitHub Release',
+          notes: String(latest.notes || '').slice(0, 300), size: latest.apk.size,
+        };
+      } catch (e) {
+        return { ok: false, reason: '查不到版本：' + String((e && e.message) || e) };
+      }
+    },
+    updateDownload: async () => {
+      const n = nat();
+      if (!n) return { ok: false, message: DESKTOP_ONLY };
+      if (!updateApk) {
+        const r = await window.api.updateCheck();
+        if (!r.ok || !r.hasUpdate) return { ok: false, message: (r && r.reason) || '没有可下载的新版本' };
+      }
+      try {
+        emitUpdateStage('正在下载安装包…');
+        const sha = /^sha256:([0-9a-f]{64})$/i.exec(String(updateApk.sha256 || ''));
+        const r = await n.downloadApk({ url: updateApk.url, sha256: sha ? sha[1] : '' });
+        if (r && r.ok) updateApkPath = r.path;
+        emitUpdateStage(r && r.ok ? '下载完成' : (r && r.message) || '下载失败');
+        return { ok: !!(r && r.ok), message: (r && r.message) || (r && r.ok ? '安装包已就绪，点「一键更新」继续' : '下载失败') };
+      } catch (e) {
+        return { ok: false, message: String(e) };
+      }
+    },
+    updateInstall: async () => {
+      const n = nat();
+      if (!n) return { ok: false, message: DESKTOP_ONLY };
+      try {
+        let p = updateApkPath;
+        if (!p) {
+          const d = await window.api.updateDownload();
+          if (!d.ok) return { ok: false, message: d.message || '下载没成功' };
+          p = updateApkPath;
+        }
+        const r = await n.installApk({ path: p });
+        if (r && r.needInstallPermission) {
+          try { await n.requestPermission({ name: 'install' }); } catch (e) {}
+          return { ok: false, message: '请在「安装未知应用」里允许 PlanQuest，再点一次一键更新' };
+        }
+        return { ok: !!(r && r.ok), message: (r && r.message) || (r && r.ok ? '已交给系统安装器，按提示完成安装' : '装不上') };
+      } catch (e) {
+        return { ok: false, message: String(e) };
+      }
+    },
     updateComponents: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    onUpdateStage: (cb) => {
+      updateStageCbs.push(cb);
+      return () => {
+        const i = updateStageCbs.indexOf(cb);
+        if (i >= 0) updateStageCbs.splice(i, 1);
+      };
+    },
     /* 阿刺养成/PK 只在桌面版有（数据落本地 data.json），网页/安卓优雅降级 */
     /* 战友调度（外派 / 访客 / 斗嘴）：纯本地状态机，三端都可用（不连账号、不依赖桌面） */
     companionState: async () => {
@@ -780,7 +1262,168 @@ window.api = (() => {
     gistCreate: async () => ({ ok: false, message: DESKTOP_ONLY }),
     gistPush: async () => ({ ok: false, message: DESKTOP_ONLY }),
     gistPull: async () => ({ ok: false, message: DESKTOP_ONLY }),
-    onUpdateStage: () => () => {},
+
+    /* ================= 安卓系统能力（桌面版没有这些键，前端按存在性判断） ================= */
+    /* 朗读：阿刺说话优先用系统 TTS（中文音色），失败时 buddy.js 自己退回 speechSynthesis */
+    nativeSpeak: async (p) => {
+      const n = nat();
+      if (!n) return { ok: false, reason: 'no-native' };
+      const text = String((p && p.text) || '').slice(0, 900);
+      if (!text) return { ok: false, reason: 'empty' };
+      const speed = Number(p && p.speed) || 1;
+      try {
+        const r = await n.ttsSpeak({
+          text,
+          rate: Math.max(0.5, Math.min(2, speed * 1.06)),
+          pitch: 1.12,
+        });
+        return { ok: !!(r && r.ok), reason: (r && r.reason) || '' };
+      } catch (e) { return { ok: false, reason: 'error' }; }
+    },
+    nativeStopSpeak: async () => {
+      const n = nat();
+      if (n) { try { await n.ttsStop(); } catch (e) {} }
+      return { ok: true };
+    },
+    ttsInfo: async () => {
+      const n = nat();
+      if (!n) return { ok: false, reason: 'no-native' };
+      try { return await n.ttsInfo(); } catch (e) { return { ok: false }; }
+    },
+    /* 复制：桌面版走主进程剪贴板，手机走原生 ClipboardManager，浏览器退回 Web API */
+    clipboardWrite: async (t) => {
+      const text = String(t == null ? '' : t);
+      const n = nat();
+      if (n) {
+        try { const r = await n.clipWrite({ text }); if (r && r.ok) return { ok: true, via: 'native' }; } catch (e) {}
+      }
+      try { await navigator.clipboard.writeText(text); return { ok: true, via: 'web' }; } catch (e) {}
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return { ok, via: 'exec' };
+      } catch (e) { return { ok: false }; }
+    },
+    /* 触觉：打卡、扣分、拦截各一套节奏（kind: tap | done | undo | penalty | block | remind） */
+    vibrate: async (kind) => {
+      const n = nat();
+      if (!n) return { ok: false, reason: 'no-native' };
+      const P = {
+        tap: { ms: 12 },
+        done: { pattern: [0, 18, 60, 24] },
+        undo: { pattern: [0, 10, 40, 10] },
+        penalty: { pattern: [0, 40, 80, 40] },
+        block: { pattern: [0, 120, 70, 120] },
+        remind: { pattern: [0, 30, 90, 30, 90, 30] },
+      };
+      const o = P[kind] || P.tap;
+      try { return await n.vibrate(o); } catch (e) { return { ok: false }; }
+    },
+    /* 权限与设备信息：设置页「一项一项点进去」用 */
+    nativeInfo: async () => {
+      const n = nat();
+      if (!n) return { available: false };
+      try {
+        const [perm, app, rem] = await Promise.all([
+          n.permState().catch(() => null),
+          n.appInfo().catch(() => null),
+          n.reminderInfo().catch(() => null),
+        ]);
+        return { available: true, perm: perm || {}, app: app || {}, reminder: rem || {} };
+      } catch (e) { return { available: false }; }
+    },
+    requestPerm: async (name) => {
+      const n = nat();
+      if (!n) return { ok: false, message: '这台设备没有原生权限通道' };
+      try { return await n.requestPermission({ name }); } catch (e) { return { ok: false, message: String(e) }; }
+    },
+    /* 提醒排期：把未来 7 天的计划交给系统闹钟 */
+    syncReminders: async () => syncReminders(true),
+    reminderInfo: async () => {
+      const n = nat();
+      if (!n) return { ok: false, message: '这台设备不支持系统闹钟' };
+      try { return { ok: true, ...(await n.reminderInfo()) }; } catch (e) { return { ok: false }; }
+    },
+    /* 通知按钮（完成/稍后）在回到前台时结算 */
+    onReminderAction: (cb) => {
+      if (typeof cb === 'function') reminderHandlers.push(cb);
+      return () => {
+        const i = reminderHandlers.indexOf(cb);
+        if (i >= 0) reminderHandlers.splice(i, 1);
+      };
+    },
+    reminderAction: async (p) => {
+      /* 与桌面版 reminder:action 同语义：done 打卡 / snooze 顺延 / skip 今天不再提 */
+      const planId = String((p && p.planId) || '');
+      const action = String((p && p.action) || '');
+      if (!planId) return { ok: false, message: '不知道是哪条计划' };
+      if (action === 'done') {
+        if (p && p.test) return { ok: true, test: true };
+        const r = doCheckin(planId, dateKey(), p && p.password);
+        delete (data.reminderStrikes || {})[planId];
+        saveNow();
+        refresh();
+        return r && r.needPassword ? { ok: true, result: r } : { ok: true, result: r };
+      }
+      if (action === 'snooze') {
+        data.snooze[planId] = Date.now() + (Number(data.settings.snoozeMinutes) || 10) * 60000;
+        delete (data.reminderStrikes || {})[planId];
+        saveNow();
+        refresh();
+        return { ok: true };
+      }
+      if (action === 'skip') {
+        const key = dateKey();
+        data.fired[key] = data.fired[key] || {};
+        data.fired[key][planId] = true;
+        delete data.snooze[planId];
+        delete (data.reminderStrikes || {})[planId];
+        saveNow();
+        refresh();
+        return { ok: true };
+      }
+      return { ok: false, message: '不认识的动作：' + action };
+    },
+
+    /* AI 训练集的本地存储（桌面版落文件，这边落 localStorage，接口是同步的） */
+    aiStore: {
+      load: () => {
+        try { return localStorage.getItem('pq-ai-store-v1') || ''; } catch (e) { return ''; }
+      },
+      save: (s) => {
+        try { localStorage.setItem('pq-ai-store-v1', String(s == null ? '' : s)); return true; } catch (e) { return false; }
+      },
+    },
+    /* 本地模型/词表读取：桌面版直接发字节给渲染层，网页端 fetch 同一份 vendor 文件 */
+    readVendorFile: async (relPath) => {
+      const res = await fetch(String(relPath));
+      if (!res.ok) throw new Error('读取失败 ' + relPath + ' (' + res.status + ')');
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    /* 好友 / 身份 / 联机语音 / 认知：需要中继服务或桌面端背书，手机端先给明确答复不报错 */
+    friendState: async () => ({ ok: false, friends: {}, requests: [], message: '好友功能要走中继服务，手机版暂未接入' }),
+    friendSend: async () => ({ ok: false, message: '好友私聊要走中继服务，手机版暂未接入' }),
+    friendMsgs: async () => ({ ok: false, msgs: [] }),
+    friendPactSet: async () => ({ ok: false, message: '对赌契约要在电脑端发起' }),
+    friendPactSettle: async () => ({ ok: false, message: '对赌结算在电脑端完成' }),
+    identityDashboard: async () => ({ ok: false, message: '身份凭证与担保链在电脑端维护' }),
+    livekitConfig: async () => ({ ok: false, message: '异地语音需要中继密钥，请在电脑端配置后同步' }),
+    livekitStatus: async () => ({ ok: false, configured: false }),
+    cognitionState: async () => ({ ok: false, message: '认知档案在电脑端生成' }),
+    planPreview: async () => ({ ok: false, message: '计划包预览要跑电脑端的校验链，请先在电脑上打开' }),
+    planfileImportText: async () => ({ ok: false, message: '计划包拆包要跑电脑端的校验链，请先在电脑上导入' }),
+    planfileBuild: async () => ({ ok: false, message: '打包计划文件请用「导出」里的 .pqplan' }),
+    planSandbox: async () => ({ ok: false, present: false, message: '沙箱在电脑端运行' }),
+    planSandboxPromote: async () => ({ ok: false, message: '沙箱转正要在电脑端操作' }),
+    planSandboxDrop: async () => ({ ok: false, message: '沙箱清理要在电脑端操作' }),
+    planBanToggle: async () => ({ ok: false, message: '计划文件黑名单只有电脑端的军团长能改' }),
+    govCollectiveProgress: async () => ({ ok: false, message: '集体任务进度由团长电脑统计' }),
 
     /* 窗口控制（手机上无意义，静默） */
     minimize: () => {},

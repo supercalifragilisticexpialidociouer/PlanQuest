@@ -1,18 +1,20 @@
-/* pq-stage-tasks.js —— 阶段任务面板 + 里程经济规则（双端 UMD 同源，无 DOM）
+/* pq-stage-tasks.js —— 阶段任务面板 + 里程经济规则（三端 UMD 同源，无 DOM）
  *
- * 「阶段任务」是和周期性「计划」并存的独立实体：一次性、绑定具体日期、
- * 有 待办/进行中/已完成 三态。它不是提醒计划，打卡规则也不共用。
+ * 「阶段任务」是和周期性「计划」并存的独立实体：一次性、绑定日期区间、
+ * 完成一次即算完成。它不是提醒计划，打卡规则也不共用。
  *
  * 硬规则（产品口径，改之前先看测试）：
  *  1. 里程就是界面上的积分。允许为负——负了按全局规则联动名单（见 mileageTransition）。
- *  2. 收费项只有三个：删任务 -10、清空(单日/多日) 每个任务 -10、
- *     描述里出现白名单软件（创建时，或编辑时新增）-10。
- *  3. 免费项：标记完成、复制、拖拽改日期、筛选排序、跳转导航、开/关弹窗、
- *     添加不含白名单词条的任务、编辑但未新增白名单词条。
+ *  2. 收费项只有一个：描述里出现「计划内需要的软件」（各计划 allowProcs 汇总）
+ *     的词条（创建时，或编辑时新增）-10；与普通计划的「新增普通软件」同价。
+ *  3. 免费项：删除单个任务、清空(单日/多日)、标记完成（并得里程）、复制、
+ *     拖拽改日期、筛选排序、跳转导航、开/关弹窗、添加不含目标词条的任务、
+ *     编辑但未新增目标词条。扣分口径与普通计划完全一致。
  *  4. 编辑任何已存在的任务都要过守护密码——哪怕一个字没改。
- *  5. 白名单检测和守护模式共用同一份列表：whitelist 参数由调用方从 guardian 取。
+ *  5. 检测名单来自所有计划里的「计划内需要的软件」（allowProcs），不是守护白名单。
  *     「新增」以编辑前描述为基准，原来就有的词条不重复收费。
- *  6. 热力图只看当日任务数：0 白 / 1-3 浅 / 4-7 中 / 8+ 深。
+ *  6. 一个任务可覆盖 startDate–endDate 区间；区间内每天都看得到，完成一次即算完成。
+ *  7. 热力图只看当日任务数：0 白 / 1-3 浅 / 4-7 中 / 8+ 深。
  *
  * 供 src/main.js（桌面主进程）与 web/core/pq-core.js（Web/安卓）共用。
  */
@@ -25,17 +27,17 @@
 
   /* ---------------- 常量 ---------------- */
   var COST = Object.freeze({
-    deleteTask: 10,       // 删除单个任务
-    clearPerTask: 10,     // 清空：每个任务
-    whitelist: 10,        // 描述含白名单词条
-    create: 0,            // 创建（不含白名单）
-    complete: 0,          // 标记完成
+    deleteTask: 0,        // 删除单个任务：与普通计划一致，免费
+    clearPerTask: 0,      // 清空：免费
+    whitelist: 10,        // 描述含「计划内需要的软件」词条：与普通计划同价
+    create: 0,            // 创建（不含目标词条）
+    complete: 0,          // 标记完成（免费，另到账奖励）
     copy: 0,              // 复制
     drag: 0,              // 拖拽改日期
     filter: 0,            // 筛选/排序
     navigate: 0,          // 跳转导航
     openModal: 0,         // 开关弹窗
-    edit: 0,              // 编辑但未新增白名单
+    edit: 0,              // 编辑但未新增目标词条
   });
   var DEFAULT_REWARD = 10;  // 完成任务到账里程（无独立字段时）
   var STATUS = Object.freeze({ todo: 'todo', doing: 'doing', done: 'done' });
@@ -144,13 +146,40 @@
     return 'st-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
   }
 
+  /* 区间归一：startDate/endDate 都给，兼容只有 date 的旧任务。
+   * 顺序颠倒自动纠正；单日任务的 startDate === endDate === date。 */
+  function dateSpan(payload, base) {
+    var b = base || {};
+    var p = payload || {};
+    var fallback = dateKeyOf(p.date != null ? p.date : b.date) || dateKeyOf(Date.now());
+    var a = dateKeyOf(p.startDate != null ? p.startDate : (b.startDate != null ? b.startDate : fallback)) || fallback;
+    var z = dateKeyOf(p.endDate != null ? p.endDate : (b.endDate != null ? b.endDate : a)) || a;
+    if (z < a) { var t = a; a = z; z = t; }
+    return { start: a, end: z };
+  }
+
+  /* 任务是否覆盖某一天（区间含两端） */
+  function coversDate(task, key) {
+    if (!task) return false;
+    var k = dateKeyOf(key);
+    if (!k) return false;
+    var a = dateKeyOf(task.startDate || task.date);
+    var z = dateKeyOf(task.endDate || task.startDate || task.date) || a;
+    if (!a) return false;
+    if (z < a) { var t = a; a = z; z = t; }
+    return k >= a && k <= z;
+  }
+
   function normalize(payload, base) {
     var b = base || {};
+    var span = dateSpan(payload, b);
     var t = {
       id: str(b.id || (payload && payload.id) || makeId()),
       title: str(payload && payload.title != null ? payload.title : b.title).trim().slice(0, MAX_TITLE),
       desc: str(payload && payload.desc != null ? payload.desc : b.desc).trim().slice(0, MAX_DESC),
-      date: dateKeyOf(payload && payload.date != null ? payload.date : b.date) || dateKeyOf(Date.now()),
+      date: span.start,
+      startDate: span.start,
+      endDate: span.end,
       status: STATUS[str(payload && payload.status != null ? payload.status : b.status)] ? str(payload.status != null ? payload.status : b.status) : STATUS.todo,
       tags: Array.isArray(payload && payload.tags) ? payload.tags.map(str).filter(Boolean).slice(0, 12)
         : (Array.isArray(b.tags) ? b.tags.slice() : []),
@@ -201,6 +230,36 @@
     };
   }
 
+  /* 批量编辑：多个任务统一改 奖励/状态/起止日期。
+     每个任务走 editTask 的校验，扣费只累加"新增白名单词条"的部分；编辑本身免费。
+     patch 里只有字段存在时才覆盖，没给的字段保持原样。 */
+  function batchEdit(tasks, patch, whitelist) {
+    var arr = Array.isArray(tasks) ? tasks : [];
+    if (!arr.length) return { ok: false, reason: '没有选中的任务', deduction: 0, changed: 0 };
+    var fields = ['reward', 'status', 'startDate', 'endDate'];
+    var has = false;
+    for (var f = 0; f < fields.length; f++) if (patch && patch[fields[f]] != null) has = true;
+    if (!has) return { ok: false, reason: '没有要修改的字段', deduction: 0, changed: 0 };
+    var out = [], total = 0, addedAll = [];
+    for (var i = 0; i < arr.length; i++) {
+      var t = arr[i];
+      if (!t || !t.id) continue;
+      var sub = {};
+      if (patch.reward != null) sub.reward = patch.reward;
+      if (patch.status != null) sub.status = patch.status;
+      if (patch.startDate != null) sub.startDate = patch.startDate;
+      if (patch.endDate != null) sub.endDate = patch.endDate;
+      var r = editTask(t, sub, whitelist);
+      if (!r.ok) continue;
+      out.push(r.task);
+      total += r.deduction;
+      if (r.added && r.added.length) addedAll = addedAll.concat(r.added);
+    }
+    if (!out.length) return { ok: false, reason: '没有可编辑的任务', deduction: 0, changed: 0 };
+    return { ok: true, tasks: out, changed: out.length, deduction: total, added: addedAll,
+      reason: '批量编辑 ' + out.length + ' 个任务' + (total ? '，新增白名单词条扣 ' + total : '，免费') };
+  }
+
   /* 删除单个任务：固定 10。契约任务由调用方先拦，这里不认识契约。 */
   function deleteTask(task) {
     return { ok: !!task, deduction: task ? COST.deleteTask : 0, reason: '删除单个任务：10 里程' };
@@ -228,22 +287,40 @@
     return { ok: true, task: copy, deduction: COST.copy, reason: '复制任务免费' };
   }
 
+  /* 拖拽改日期：把整个区间平移到新起始日，长度保持不变 */
   function moveTask(task, toDate) {
     if (!task) return { ok: false, deduction: 0 };
-    var next = normalize({ date: toDate }, task);
+    var to = dateKeyOf(toDate);
+    if (!to) return { ok: false, deduction: 0 };
+    var spanDays = Math.max(0, dateDiffDays(task.startDate || task.date, task.endDate || task.startDate || task.date));
+    var next = normalize({ date: to, startDate: to, endDate: shiftDate(to, spanDays) }, task);
     return { ok: !!next.date, task: next, deduction: COST.drag, reason: '拖拽调整日期免费' };
   }
 
+  /* 两个日期相差天数（b - a），非法返回 0 */
+  function dateDiffDays(a, b) {
+    var ka = dateKeyOf(a), kb = dateKeyOf(b);
+    if (!ka || !kb) return 0;
+    var pa = ka.split('-'), pb = kb.split('-');
+    var da = new Date(Number(pa[0]), Number(pa[1]) - 1, Number(pa[2]));
+    var db = new Date(Number(pb[0]), Number(pb[1]) - 1, Number(pb[2]));
+    return Math.round((db.getTime() - da.getTime()) / 86400000);
+  }
+
   /* ---------------- 分组 / 统计 / 热力图 ---------------- */
+  /* 按日分组：区间任务在覆盖的每一天都出现（同一条任务可落多天） */
   function groupByDate(tasks) {
     var out = Object.create(null);
     var arr = Array.isArray(tasks) ? tasks : [];
     for (var i = 0; i < arr.length; i++) {
       var t = arr[i];
       if (!t) continue;
-      var k = dateKeyOf(t.date);
-      if (!k) continue;
-      (out[k] || (out[k] = [])).push(t);
+      var a = dateKeyOf(t.startDate || t.date);
+      var z = dateKeyOf(t.endDate || t.startDate || t.date) || a;
+      if (!a) continue;
+      if (z < a) { var tmp = a; a = z; z = tmp; }
+      var keys = rangeKeys(a, z);
+      for (var j = 0; j < keys.length; j++) (out[keys[j]] || (out[keys[j]] = [])).push(t);
     }
     return out;
   }
@@ -282,8 +359,10 @@
     return arr.filter(function (t) {
       if (!t) return false;
       var k = dateKeyOf(t.date);
-      if (from && (!k || k < from)) return false;
-      if (to && (!k || k > to)) return false;
+      var a = dateKeyOf(t.startDate || k);
+      var z = dateKeyOf(t.endDate || t.startDate || k) || a;
+      if (from && (!z || z < from)) return false;
+      if (to && (!a || a > to)) return false;
       if (status && t.status !== status) return false;
       if (wlOnly && !(t.whitelistHits && t.whitelistHits.length)) return false;
       return true;
@@ -341,10 +420,11 @@
     num: num, normName: normName, dateKeyOf: dateKeyOf, parseDateInput: parseDateInput,
     shiftDate: shiftDate, rangeKeys: rangeKeys, weekdayOf: weekdayOf, isFuture: isFuture,
     detectWhitelist: detectWhitelist, newWhitelistHits: newWhitelistHits,
-    normalize: normalize, createTask: createTask, editTask: editTask,
+    normalize: normalize, createTask: createTask, editTask: editTask, batchEdit: batchEdit,
     deleteTask: deleteTask, clearTasks: clearTasks, completeTask: completeTask,
     copyTask: copyTask, moveTask: moveTask,
     groupByDate: groupByDate, dateStats: dateStats, heatLevel: heatLevel,
+    coversDate: coversDate, dateSpan: dateSpan, dateDiffDays: dateDiffDays,
     filterTasks: filterTasks, sortTasks: sortTasks,
     mileageTransition: mileageTransition, clearConfirmText: clearConfirmText,
   };

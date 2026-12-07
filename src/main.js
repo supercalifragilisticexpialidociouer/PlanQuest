@@ -3648,6 +3648,16 @@ function createTray() {
       for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation']) delete out[k];
       return out;
     }
+    if (scope === 'stage') {
+      // 仅阶段任务：不带周期计划 / 契约 / 打卡日志 / 档案，只留阶段任务本身
+      const keepStage = out.stageTasks || [];
+      for (const k of Object.keys(out)) if (k !== 'stageTasks' && k !== 'stageEscalation' && k !== 'magic' && k !== 'format' && k !== 'app' && k !== 'version' && k !== 'exportedAt' && k !== 'from' && k !== 'checksum') delete out[k];
+      out.plans = [];
+      out.contractProjects = [];
+      out.log = {};
+      out.stageTasks = keepStage;
+      return out;
+    }
     // 先记下契约项目 id：下面 normal 分支会清空 contractProjects，闭包再读就判断不出来了
     const cIds = new Set((out.contractProjects || []).map((c) => c && c.id));
     const isContract = (p) => !!(p && p.contract && cIds.has(p.contract));
@@ -4004,6 +4014,21 @@ function registerIpc() {
     const tr = applyStageMiles(r.deduction, 0);
     saveNow();
     return { ok: true, task: r.task, deducted: r.deduction, points: tr.after, added: r.added, needPassword: true, reason: r.reason };
+  });
+
+  ipcMain.handle('stage:batch-edit', (_e, payload) => {
+    if (!payload || !Array.isArray(payload.ids) || !payload.ids.length) return { ok: false, reason: '没有选中的任务' };
+    if (!stagePasswordOk(payload.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+    const idset = new Set(payload.ids);
+    const targets = data.stageTasks.filter((t) => idset.has(t.id));
+    const r = stageTasks.batchEdit(targets, payload.patch || {}, stageAllowProcs());
+    if (!r.ok) return r;
+    const byId = new Map(r.tasks.map((t) => [t.id, t]));
+    data.stageTasks = data.stageTasks.map((t) => byId.get(t.id) || t);
+    const tr = applyStageMiles(r.deduction, 0);
+    saveNow();
+    return { ok: true, changed: r.changed, deducted: r.deduction, points: tr.after,
+      added: r.added, needPassword: true, reason: r.reason };
   });
 
   ipcMain.handle('stage:delete', (_e, payload) => {
@@ -4806,8 +4831,8 @@ function registerIpc() {
 
   ipcMain.handle('planfile:export', async (_e, { scope, legion } = {}) => {
     const { dialog } = require('electron');
-    const s = ['all', 'normal', 'contract', 'meta'].includes(scope) ? scope : 'all';
-    const tip = s === 'normal' ? '-普通' : s === 'contract' ? '-契约' : s === 'meta' ? '-军团元数据' : '';
+    const s = ['all', 'normal', 'contract', 'meta', 'stage'].includes(scope) ? scope : 'all';
+    const tip = s === 'normal' ? '-普通' : s === 'contract' ? '-契约' : s === 'meta' ? '-军团元数据' : s === 'stage' ? '-阶段任务' : '';
     const res = await dialog.showSaveDialog(mainWindow, {
       title: s === 'meta' ? '导出军团元数据（.pqplan）' : '导出计划文件（.pqplan）',
       defaultPath: `PlanQuest计划-${dateKey()}${tip}.pqplan`,

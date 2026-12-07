@@ -230,6 +230,36 @@
     };
   }
 
+  /* 批量编辑：多个任务统一改 奖励/状态/起止日期。
+     每个任务走 editTask 的校验，扣费只累加"新增白名单词条"的部分；编辑本身免费。
+     patch 里只有字段存在时才覆盖，没给的字段保持原样。 */
+  function batchEdit(tasks, patch, whitelist) {
+    var arr = Array.isArray(tasks) ? tasks : [];
+    if (!arr.length) return { ok: false, reason: '没有选中的任务', deduction: 0, changed: 0 };
+    var fields = ['reward', 'status', 'startDate', 'endDate'];
+    var has = false;
+    for (var f = 0; f < fields.length; f++) if (patch && patch[fields[f]] != null) has = true;
+    if (!has) return { ok: false, reason: '没有要修改的字段', deduction: 0, changed: 0 };
+    var out = [], total = 0, addedAll = [];
+    for (var i = 0; i < arr.length; i++) {
+      var t = arr[i];
+      if (!t || !t.id) continue;
+      var sub = {};
+      if (patch.reward != null) sub.reward = patch.reward;
+      if (patch.status != null) sub.status = patch.status;
+      if (patch.startDate != null) sub.startDate = patch.startDate;
+      if (patch.endDate != null) sub.endDate = patch.endDate;
+      var r = editTask(t, sub, whitelist);
+      if (!r.ok) continue;
+      out.push(r.task);
+      total += r.deduction;
+      if (r.added && r.added.length) addedAll = addedAll.concat(r.added);
+    }
+    if (!out.length) return { ok: false, reason: '没有可编辑的任务', deduction: 0, changed: 0 };
+    return { ok: true, tasks: out, changed: out.length, deduction: total, added: addedAll,
+      reason: '批量编辑 ' + out.length + ' 个任务' + (total ? '，新增白名单词条扣 ' + total : '，免费') };
+  }
+
   /* 删除单个任务：固定 10。契约任务由调用方先拦，这里不认识契约。 */
   function deleteTask(task) {
     return { ok: !!task, deduction: task ? COST.deleteTask : 0, reason: '删除单个任务：10 里程' };
@@ -390,7 +420,7 @@
     num: num, normName: normName, dateKeyOf: dateKeyOf, parseDateInput: parseDateInput,
     shiftDate: shiftDate, rangeKeys: rangeKeys, weekdayOf: weekdayOf, isFuture: isFuture,
     detectWhitelist: detectWhitelist, newWhitelistHits: newWhitelistHits,
-    normalize: normalize, createTask: createTask, editTask: editTask,
+    normalize: normalize, createTask: createTask, editTask: editTask, batchEdit: batchEdit,
     deleteTask: deleteTask, clearTasks: clearTasks, completeTask: completeTask,
     copyTask: copyTask, moveTask: moveTask,
     groupByDate: groupByDate, dateStats: dateStats, heatLevel: heatLevel,
