@@ -1158,7 +1158,7 @@ function filterDataByScope(src, scope) {
     out.plans = [];
     out.contractProjects = [];
     out.log = {};
-    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin']) delete out[k];
+    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation']) delete out[k];
     return out;
   }
   // 先记下契约项目 id：下面 normal 分支会清空 contractProjects，闭包再读就判断不出来了
@@ -1179,7 +1179,8 @@ function filterDataByScope(src, scope) {
   }
   out.log = log;
   if (scope !== 'all') {
-    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin']) delete out[k];
+    // 阶段任务随「全部 / 仅普通计划」一起走；契约计划不夹带
+    if (scope === 'contract') { out.stageTasks = []; out.stageEscalation = null; }
   }
   return out;
 }
@@ -1213,6 +1214,7 @@ function mergeInto(inc, mode, scope, stats) {
   };
   stats.plans = mergeArr('plans', inc.plans);
   stats.goals = mergeArr('goals', inc.goals);
+    stats.stageTasks = mergeArr('stageTasks', inc.stageTasks || []);
   stats.contracts = mergeArr('contracts', inc.contracts);
   stats.cprojects = mergeArr('contractProjects', inc.contractProjects);
 
@@ -2046,15 +2048,27 @@ window.PQCoreStage = (function () {
     return tr;
   }
   function pwOk(pw) { return !guardian.hasPassword() || guardian.verify(pw); }
+  /* 命中名单 = 所有计划里的「计划内需要的软件」（allowProcs）汇总去重 */
+  function stageAllowProcs() {
+    const out = [], seen = new Set();
+    for (const p of (data.plans || [])) {
+      for (const n of (p && p.allowProcs) || []) {
+        const name = String(n || '').trim();
+        const key = ST() ? ST().normName(name) : name.toLowerCase().replace(/\.exe$/, '').trim();
+        if (key && !seen.has(key)) { seen.add(key); out.push(name); }
+      }
+    }
+    return out;
+  }
   function view() {
     return { ok: true, tasks: data.stageTasks, points: Number(data.profile.points) || 0,
-      whitelist: (data.guardian.whitelist || []).slice(), escalated: !!data.stageEscalation };
+      whitelist: stageAllowProcs(), escalated: !!data.stageEscalation };
   }
   return {
     list: function () { return view(); },
     create: function (p) {
       const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
-      const r = st.createTask(p, data.guardian.whitelist || []);
+      const r = st.createTask(p, stageAllowProcs());
       if (!r.ok) return r;
       data.stageTasks.push(r.task);
       const tr = apply(r.deduction, 0);
@@ -2065,7 +2079,7 @@ window.PQCoreStage = (function () {
       const old = data.stageTasks.find((t) => t.id === p?.id);
       if (!old) return { ok: false, reason: '任务不存在' };
       if (!pwOk(p?.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
-      const r = st.editTask(old, p, data.guardian.whitelist || []);
+      const r = st.editTask(old, p, stageAllowProcs());
       if (!r.ok) return r;
       const i = data.stageTasks.findIndex((t) => t.id === p.id);
       data.stageTasks[i] = r.task;
@@ -2121,7 +2135,7 @@ window.PQCoreStage = (function () {
       const st = ST();
       const t = data.stageTasks.find((x) => x.id === id);
       if (!t) return { ok: false };
-      const r = st ? st.copyTask(t, data.guardian.whitelist || []) : { ok: false };
+      const r = st ? st.copyTask(t, stageAllowProcs()) : { ok: false };
       if (!r.ok) return r;
       data.stageTasks.push(r.task);
       saveNow(); emitState();

@@ -27,6 +27,7 @@
 
   var ctx = null;
   var viewEl = null;
+  var rangeListenerBound = false;
   var ui = {
     anchor: '',        // 当前日历锚点日期 YYYY-MM-DD
     viewMode: 'month', // month | week
@@ -36,6 +37,10 @@
     entered: false,    // 进入面板只喊一次
     lastHover: '',     // tooltip 去重
     pwFails: 0,        // 守护密码连续错误次数（超过 3 触发专门台词）
+    rangeAnchor: '',   // 日历框选起点日期
+    rangeHover: '',    // 日历框选当前终点日期
+    dragging: false,   // 是否正在框选
+    rangeDoneAt: 0,    // 框选完成时间戳：用来吞掉随后的 click
   };
 
   function esc(s) {
@@ -120,7 +125,6 @@
       + '    <button class="btn small ghost" data-nav="jump">跳转</button>'
       + '  </div>'
       + '  <div class="st-cal-grid">' + cellHtml + '</div>'
-      + '  <div class="st-cal-legend"><span class="lg lv0">0</span>少<span class="lg lv1">1-3</span><span class="lg lv2">4-7</span><span class="lg lv3">8+</span>多 <i>红色 = 当日净里程为负</i></div>'
       + '  <div class="st-tip" id="st-tip" style="display:none"></div>'
       + '</div>';
   }
@@ -132,7 +136,9 @@
     var wl = (t.whitelistHits || []).length
       ? '<span class="st-chip wl" title="含白名单词条">⚠ ' + esc((t.whitelistHits || []).join('、')) + '</span>' : '';
     var cost = Number(t.spent) || 0;
-    var cls = 'st-card' + (stCls ? ' ' + stCls : '') + (cost > 0 ? ' charged' : '');
+    var dateLabel = (t.startDate && t.endDate && t.startDate !== t.endDate)
+      ? (t.startDate + ' → ' + t.endDate) : (t.date || t.startDate || '');
+    var cls = 'st-card' + (stCls ? ' ' + stCls : '');
     return ''
       + '<div class="' + cls + '" draggable="true" data-task="' + esc(t.id) + '">'
       + '  <div class="st-card-top">'
@@ -146,9 +152,9 @@
       + '    <span class="st-status ' + esc(t.status) + '">' + label + '</span>'
       + '  </div>'
       + '  <div class="st-card-foot">'
-      + '    <span class="st-chip date">' + esc(t.date) + '</span>'
+      + '    <span class="st-chip date">' + esc(dateLabel) + '</span>'
       + wl
-      + (cost > 0 ? '<span class="st-chip cost" title="创建/编辑时扣的里程">−' + cost + ' 里程</span>' : '')
+      + ''
       + (t.status === 'done' ? '<span class="st-chip earn">+' + (t.reward || 10) + '</span>' : '')
       + '    <span class="st-card-ops">'
       + '      <button data-op="edit" data-id="' + esc(t.id) + '" title="编辑（需守护密码）">编辑</button>'
@@ -181,10 +187,10 @@
     return ''
       + '<div class="st-panel">'
       + '  <div class="st-panel-head">'
-      + '    <div><h2 style="margin:0">阶段任务</h2><p class="st-sub">一次性的事，按日期摆开。删任务要花里程，想清楚再下手。</p></div>'
+      + '    <div><h2 style="margin:0">阶段任务</h2><p class="st-sub">一次性的事，按日期区间摆开。删任务免费，只有描述里写了「计划内需要的软件」才扣里程。</p></div>'
       + '    <div class="st-panel-ops">'
       + '      <button class="btn" data-op="new">＋ 新建任务</button>'
-      + '      <button class="btn ghost small" data-op="clear">清空（按任务数扣里程）</button>'
+      + '      <button class="btn ghost small" data-op="clear">清空（免费）</button>'
       + '    </div>'
       + '  </div>'
       + '  <div class="st-filter">'
@@ -201,6 +207,18 @@
       + '  </div>'
       + '  <div class="st-panel-body">' + body + '</div>'
       + '</div>';
+  }
+
+  /* 日历框选高亮：不重绘整页，只给区间内的格子加 selected 样式 */
+  function highlightRange() {
+    var a = ui.rangeAnchor, z = ui.rangeHover;
+    if (!a || !z) return;
+    if (z < a) { var t = a; a = z; z = t; }
+    qa('[data-day]').forEach(function (cell) {
+      var k = cell.dataset.day;
+      if (k >= a && k <= z) cell.classList.add('selected');
+      else if (!ui.selected.length) cell.classList.remove('selected');
+    });
   }
 
   /* ---------------- 主渲染 ---------------- */
@@ -277,7 +295,7 @@
   }
 
   /* ---------------- 模块四：编辑 / 新建任务 ---------------- */
-  function openEditor(taskId, defaultDate) {
+  function openEditor(taskId, defaultDate, defaultRange) {
     var s = taskState();
     var t = taskId ? s.tasks.find(function (x) { return x.id === taskId; }) : null;
     var isEdit = !!t;
@@ -287,19 +305,15 @@
       + '  <div class="modal" style="width:480px">'
       + '    <h2>' + (isEdit ? '编辑任务' : '新建任务') + '</h2>'
       + '    <p class="st-md-sub">' + (isEdit
-        ? '改已有任务要输守护密码——哪怕一个字没动。新增白名单词条另扣 10 里程。'
-        : '描述里含白名单词条扣 10 里程，不含免费。') + '</p>'
+        ? '改已有任务要输守护密码——哪怕一个字没动。描述里新增「计划内需要的软件」才扣 10 里程。'
+        : '描述里含「计划内需要的软件」扣 10 里程，不含免费；也可以在日历上框选开始结束日期。') + '</p>'
       + '    <label class="form-label">任务标题（必填，限 50 字）</label>'
       + '    <input type="text" id="st-f-title" maxlength="50" value="' + esc(t ? t.title : '') + '" placeholder="要做什么" />'
       + '    <label class="form-label">描述（可选，限 200 字）</label>'
       + '    <textarea id="st-f-desc" maxlength="200" rows="3" placeholder="补充说明">' + esc(t ? t.desc : '') + '</textarea>'
       + '    <div class="st-form-row">'
-      + '      <div><label class="form-label">所属日期</label><input type="date" id="st-f-date" value="' + esc(t ? t.date : (defaultDate || today())) + '" /></div>'
-      + '      <div><label class="form-label">状态</label><select id="st-f-status">'
-      + '        <option value="todo"' + (!t || t.status === 'todo' ? ' selected' : '') + '>待办</option>'
-      + '        <option value="doing"' + (t && t.status === 'doing' ? ' selected' : '') + '>进行中</option>'
-      + '        <option value="done"' + (t && t.status === 'done' ? ' selected' : '') + '>已完成</option>'
-      + '      </select></div>'
+      + '      <div><label class="form-label">开始日期</label><input type="date" id="st-f-start" value="' + esc(t ? (t.startDate || t.date) : ((defaultRange && defaultRange.start) || defaultDate || today())) + '" /></div>'
+      + '      <div><label class="form-label">结束日期</label><input type="date" id="st-f-end" value="' + esc(t ? (t.endDate || t.startDate || t.date) : ((defaultRange && defaultRange.end) || defaultDate || today())) + '" /></div>'
       + '    </div>'
       + (isEdit ? '<label class="form-label">守护密码（编辑必填）</label><input type="password" id="st-f-pw" placeholder="输入守护密码" />' : '')
       + '    <div class="form-foot">'
@@ -318,8 +332,8 @@
           id: t ? t.id : undefined,
           title: node.querySelector('#st-f-title').value.trim(),
           desc: node.querySelector('#st-f-desc').value,
-          date: node.querySelector('#st-f-date').value,
-          status: node.querySelector('#st-f-status').value,
+          startDate: node.querySelector('#st-f-start').value,
+          endDate: node.querySelector('#st-f-end').value,
           password: isEdit ? (node.querySelector('#st-f-pw') || {}).value : undefined,
         };
         if (!payload.title) { toast('标题不能为空', '', true); return; }
@@ -353,15 +367,14 @@
     var need = cf.deduction;
     aciSay('beforeClear', { count: cf.count, deducted: need });
     var desc = '确定要清空 ' + label + ' 的所有任务吗？\n'
-      + '共 ' + cf.count + ' 个任务，将扣除 ' + need + ' 里程\n'
-      + '当前里程：' + s.points
-      + (cf.insufficient ? '\n里程不足（可扣成负数），仍可点击执行。' : '');
+      + '共 ' + cf.count + ' 个任务，清空免费\n'
+      + '当前里程：' + s.points;
     if (ctx.confirmDialog) {
       ctx.confirmDialog('清空确认', desc).then(function (yes) {
         if (!yes) return;
         Promise.resolve(api().stageClear({ dates: keys })).then(function (r) {
           if (!r || !r.ok) { toast('清空失败', (r && r.reason) || '', true); return; }
-          toast('已清空', '扣除 ' + r.deducted + ' 里程', !!r.deducted);
+          toast('已清空', '免费', false);
           aciSay('cleared', { count: r.count, deducted: r.deducted });
           if (r.transition === 'escalate') aciSay('milesNegative');
           if (r.transition === 'restore') aciSay('milesRecovered');
@@ -376,13 +389,13 @@
     var t = s.tasks.find(function (x) { return x.id === id; });
     if (!t) return;
     aciSay('beforeDelete');
-    var desc = '删除「' + t.title + '」？10 里程买你一次反悔机会，划算。\n当前里程：' + s.points + ' → ' + (s.points - 10);
+    var desc = '删除「' + t.title + '」？删除免费，想清楚就行。\n当前里程：' + s.points + '（不变）';
     if (ctx.confirmDialog) {
       ctx.confirmDialog('删除任务', desc).then(function (yes) {
         if (!yes) return;
         Promise.resolve(api().stageDelete(id)).then(function (r) {
           if (!r || !r.ok) { toast('删除失败', '', true); return; }
-          toast('已删除', '扣除 10 里程', true);
+          toast('已删除', '免费', false);
           aciSay('deleted', { points: r.points });
           if (r.transition === 'escalate') aciSay('milesNegative');
           refresh();
@@ -413,9 +426,21 @@
         }
       };
     });
-    // 日历按日点击（Shift/Ctrl 多选 → 多日弹窗）
+    // 日历按日点击 / 框选（按住拖动 → 起止日期区间 → 打开新建任务）
     qa('[data-day]').forEach(function (cell) {
+      cell.onmousedown = function (e) {
+        if (e.button !== 0) return;
+        ui.dragging = true;
+        ui.rangeAnchor = cell.dataset.day;
+        ui.rangeHover = cell.dataset.day;
+      };
+      cell.onmouseenter = function () {
+        if (!ui.dragging) return;
+        ui.rangeHover = cell.dataset.day;
+        highlightRange();
+      };
       cell.onclick = function (e) {
+        if (Date.now() - ui.rangeDoneAt < 350) return;
         var key = cell.dataset.day;
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
           var i = ui.selected.indexOf(key);
@@ -442,7 +467,37 @@
         else aciSay('hoverEmpty');
       };
       cell.onmouseleave = function () { var tip = q('#st-tip'); if (tip) tip.style.display = 'none'; };
+      // 触摸框选（安卓）：按下记录起点，移动经过的格子实时高亮
+      cell.ontouchstart = function (e) {
+        ui.dragging = true;
+        ui.rangeAnchor = cell.dataset.day;
+        ui.rangeHover = cell.dataset.day;
+      };
+      cell.ontouchmove = function (e) {
+        if (!ui.dragging || !e.touches || !e.touches[0]) return;
+        var pt = e.touches[0];
+        var el = document.elementFromPoint(pt.clientX, pt.clientY);
+        var target = el && el.closest && el.closest('[data-day]');
+        if (target && target.dataset.day) { ui.rangeHover = target.dataset.day; highlightRange(); }
+      };
     });
+    // 框选结束：有起点且终点不同 → 用区间新建任务；同一点 → 普通点击处理
+    function onRangeDone() {
+      if (!ui.dragging) return;
+      ui.dragging = false;
+      var a = ui.rangeAnchor, z = ui.rangeHover;
+      ui.rangeAnchor = ''; ui.rangeHover = '';
+      if (a && z && a !== z) {
+        ui.rangeDoneAt = Date.now();
+        openEditor(null, a, { start: a, end: z });
+      }
+    }
+    ui.onRangeDone = onRangeDone;
+    if (!rangeListenerBound) {
+      document.addEventListener('mouseup', function () { if (ui.onRangeDone) ui.onRangeDone(); });
+      document.addEventListener('touchend', function () { if (ui.onRangeDone) ui.onRangeDone(); });
+      rangeListenerBound = true;
+    }
     // 面板操作
     q('[data-op="new"]').onclick = function () { openEditor(null, ui.anchor); };
     q('[data-op="clear"]').onclick = function () {
@@ -524,6 +579,7 @@
     ui.filter = { from: '', to: '', status: '', whitelistOnly: false };
     ui.selected = [];
     ui.dragId = '';
+    ui.rangeAnchor = ''; ui.rangeHover = ''; ui.dragging = false; ui.rangeDoneAt = 0;
   }
 
   return { mount: mount, reset: reset, paint: paint };

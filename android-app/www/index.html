@@ -7,7 +7,25 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="app" data-theme="dark">
+  <!-- 启动屏：纯黑 + 银色商标，1.5~2s 内自动销毁（不加跳过按钮、不用彩色特效） -->
+  <div id="splash" aria-hidden="true">
+    <div class="splash-mark">
+      <svg class="splash-glyph" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="40" height="40" rx="10" stroke="url(#splashStroke)" stroke-width="1.5"/>
+        <path d="M13.6 24.4l7.7 7.7 13.2-13.6" stroke="url(#splashStroke)" stroke-width="3" stroke-linecap="butt" stroke-linejoin="miter"/>
+        <defs>
+          <linearGradient id="splashStroke" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#8E8E8E"/><stop offset=".35" stop-color="#FFFFFF"/>
+            <stop offset=".62" stop-color="#D9D9D9"/><stop offset="1" stop-color="#8A8A8A"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      <div class="splash-word">PLANQUEST</div>
+      <div class="splash-line"></div>
+    </div>
+  </div>
+
+  <div id="app" data-theme="light">
     <header class="titlebar">
       <div class="tb-left">
         <img src="../assets/icon.png" alt="" class="tb-logo" draggable="false" />
@@ -16,13 +34,13 @@
       </div>
       <div class="tb-right">
         <button class="tb-btn" id="btn-full" title="全屏 / 退出全屏">
-          <svg viewBox="0 0 12 12"><path d="M2 4.5V2h2.5M7.5 2H10v2.5M10 7.5V10H7.5M4.5 10H2V7.5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg viewBox="0 0 12 12"><path d="M2 4.5V2h2.5M7.5 2H10v2.5M10 7.5V10H7.5M4.5 10H2V7.5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="butt" stroke-linejoin="miter"/></svg>
         </button>
         <button class="tb-btn" id="btn-min" title="最小化">
-          <svg viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          <svg viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="butt"/></svg>
         </button>
         <button class="tb-btn tb-close" id="btn-close" title="关闭到托盘">
-          <svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          <svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="butt"/></svg>
         </button>
       </div>
     </header>
@@ -30,42 +48,48 @@
     <div class="layout">
       <aside class="sidebar">
         <nav id="nav">
+          <!-- 图标：锐利几何（24 网格 / stroke 1.5 / butt / miter），全站统一，不混搭 -->
           <button class="nav-item active" data-view="today">
-            <span class="nav-ico">🌤️</span><span>今日</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M12 6.5l5.5 5.5L12 17.5 6.5 12z"/><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.8 4.8l1.7 1.7M17.5 17.5l1.7 1.7M19.2 4.8l-1.7 1.7M6.5 17.5l-1.7 1.7"/></svg></span><span>今日</span>
           </button>
           <button class="nav-item" data-view="plans">
-            <span class="nav-ico">🗂️</span><span>计划</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M9 6h11.5M9 12h11.5M9 18h11.5"/><rect x="3.2" y="4.9" width="2.2" height="2.2"/><rect x="3.2" y="10.9" width="2.2" height="2.2"/><rect x="3.2" y="16.9" width="2.2" height="2.2"/></svg></span><span>计划</span>
           </button>
           <button class="nav-item" data-view="goals">
-            <span class="nav-ico">🎯</span><span>目标</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M12 2.5l9.5 9.5-9.5 9.5L2.5 12z"/><path d="M12 8.2l3.8 3.8-3.8 3.8-3.8-3.8z"/></svg></span><span>目标</span>
           </button>
+          <button class="nav-item" data-view="stage">
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><rect x="3.2" y="4.2" width="7.4" height="7.4" rx="1"/><rect x="13.4" y="4.2" width="7.4" height="7.4" rx="1"/><rect x="3.2" y="14.4" width="7.4" height="5.4" rx="1"/><rect x="13.4" y="14.4" width="7.4" height="5.4" rx="1"/></svg></span><span>阶段</span>
+          </button>
+          <div class="nav-group-label">空间</div>
           <button class="nav-item" data-view="study">
-            <span class="nav-ico">📚</span><span>自习房</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M2.2 10.2h19.6M4.8 10.2v9.8M19.2 10.2v9.8M7 10.2V4h4.2v6.2M13.6 10.2V6.4h4v3.8"/></svg></span><span>自习房</span>
           </button>
           <button class="nav-item" data-view="legion">
-            <span class="nav-ico">🏰</span><span>军团</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M5 21V3h14l-3 4.8 3 4.8H5"/></svg></span><span>军团</span>
           </button>
           <button class="nav-item" data-view="friends">
-            <span class="nav-ico">🤝</span><span>好友</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><rect x="3.2" y="3.4" width="6.4" height="6.4" rx="1"/><path d="M1.6 20.8v-2.4a4 4 0 0 1 4-4h2a4 4 0 0 1 4 4v2.4"/><path d="M18 8.5v8M14 12.5h8"/></svg></span><span>好友</span>
           </button>
           <button class="nav-item" data-view="guard">
-            <span class="nav-ico">🛡️</span><span>守护</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M12 2.5l8.5 3.2v7.1L12 21.5l-8.5-8.7V5.7z"/><path d="M8.6 12.2l2.4 2.4 4.4-4.6"/></svg></span><span>守护</span>
           </button>
           <button class="nav-item" data-view="stats">
-            <span class="nav-ico">🏅</span><span>成就</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M2.5 21h19"/><rect x="4.6" y="13" width="3.6" height="6"/><rect x="10.2" y="9" width="3.6" height="10"/><rect x="15.8" y="4" width="3.6" height="15"/></svg></span><span>成就</span>
           </button>
+          <div class="nav-sep"></div>
           <button class="nav-item" data-view="settings">
-            <span class="nav-ico">⚙️</span><span>设置</span>
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M10 2.5h4v2.6l2.2 1.3 2.3-1.3 2 3.4-2.3 1.3v2.4l2.3 1.3-2 3.4-2.3-1.3-2.2 1.3v2.6h-4v-2.6l-2.2-1.3-2.3 1.3-2-3.4 2.3-1.3v-2.4L3.5 8.5l2-3.4 2.3 1.3L10 5.1z"/><circle cx="12" cy="12" r="2.6"/></svg></span><span>设置</span>
           </button>
         </nav>
 
         <div class="side-card" id="side-level">
           <div class="side-lv-top">
             <span class="lv-badge" id="side-lv">Lv.1</span>
-            <span class="lv-streak" id="side-streak">🔥 0 天</span>
+            <span class="lv-streak" id="side-streak">连续 0 天</span>
           </div>
           <div class="bar"><div class="bar-fill" id="side-bar" style="width:0%"></div></div>
-          <div class="side-lv-sub" id="side-lv-sub">0 / 120 积分</div>
+          <div class="side-lv-sub" id="side-lv-sub">0 / 120 里程</div>
         </div>
       </aside>
 
@@ -97,11 +121,17 @@
   <script src="aci-skin.js"></script>
   <script src="aci-perk.js"></script>
   <script src="contract-fine.js"></script>
+  <script src="pq-identity.js"></script>
+  <script src="pq-cognition.js"></script>
   <script src="pq-fortress.js"></script>
+  <script src="pq-guard-recovery.js"></script>
+  <script src="pq-rules.js"></script>
+  <script src="pq-rule-templates.js"></script>
   <script src="onboarding.js"></script>
   <script src="buddy3d.js"></script>
   <script src="buddy.js"></script>
   <script src="share.js"></script>
+  <script src="pq-textlink.js"></script>
   <script src="credit-priv.js"></script>
   <script src="chat-mod.js"></script>
   <script src="legion-gov.js"></script>
@@ -128,6 +158,14 @@
   <script src="pq-companion.js"></script>
   <script src="pq-social.js"></script>
   <script src="pq-3d-inline.js"></script>
+  <script src="pq-rules-ui.js"></script>
+  <script src="pq-stage-tasks.js"></script>
+  <script src="pq-stage-banter.js"></script>
+  <script src="pq-stage-ui.js"></script>
+  <script src="core/pq-core.js"></script>
+  <script src="api-bridge.js"></script>
+  <script src="room-lan.js"></script>
+  <script src="native-guard.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

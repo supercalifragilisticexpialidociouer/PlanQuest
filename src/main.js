@@ -3645,7 +3645,7 @@ function createTray() {
       out.plans = [];
       out.contractProjects = [];
       out.log = {};
-      for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin']) delete out[k];
+      for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation']) delete out[k];
       return out;
     }
     // 先记下契约项目 id：下面 normal 分支会清空 contractProjects，闭包再读就判断不出来了
@@ -3668,7 +3668,8 @@ function createTray() {
     out.log = log;
     if (scope !== 'all') {
       // 范围导入/导出只带计划与打卡记录，不夹带档案、目标、守护名单等其它数据
-      for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin']) delete out[k];
+      // 阶段任务随「全部 / 仅普通计划」一起走；契约计划不夹带
+      if (scope === 'contract') { out.stageTasks = []; out.stageEscalation = null; }
     }
     return out;
   }
@@ -3746,6 +3747,7 @@ function createTray() {
     };
     stats.plans = mergeArr('plans', inc.plans);
     stats.goals = mergeArr('goals', inc.goals);
+    stats.stageTasks = mergeArr('stageTasks', inc.stageTasks || []);
     stats.contracts = mergeArr('contracts', inc.contracts);
     stats.cprojects = mergeArr('contractProjects', inc.contractProjects);
     for (const [k, day] of Object.entries(inc.log || {})) {
@@ -3954,12 +3956,26 @@ function registerIpc() {
   }
 
   function stagePasswordOk(pw) { return !guardian.hasPassword() || guardian.verify(pw); }
+  /* 阶段任务的命中名单 = 所有计划里的「计划内需要的软件」（allowProcs）汇总去重。
+     与守护白名单无关；普通计划新增这类软件也是扣 10 里程，口径一致。 */
+  function stageAllowProcs() {
+    const out = [];
+    const seen = new Set();
+    for (const p of (data.plans || [])) {
+      for (const n of (p && p.allowProcs) || []) {
+        const name = String(n || '').trim();
+        const key = stageTasks.normName(name);
+        if (key && !seen.has(key)) { seen.add(key); out.push(name); }
+      }
+    }
+    return out;
+  }
   function stageView() {
     return {
       ok: true,
       tasks: data.stageTasks,
       points: Number(data.profile.points) || 0,
-      whitelist: (data.guardian.whitelist || []).slice(),
+      whitelist: stageAllowProcs(),
       escalated: (Number(data.profile.points) || 0) < 0,
     };
   }
@@ -3967,7 +3983,7 @@ function registerIpc() {
   ipcMain.handle('stage:list', () => stageView());
 
   ipcMain.handle('stage:create', (_e, payload) => {
-    const r = stageTasks.createTask(payload, data.guardian.whitelist || []);
+    const r = stageTasks.createTask(payload, stageAllowProcs());
     if (!r.ok) return r;
     data.stageTasks.push(r.task);
     const tr = applyStageMiles(r.deduction, 0);
@@ -3981,7 +3997,7 @@ function registerIpc() {
     if (!old) return { ok: false, reason: '任务不存在' };
     // 编辑任何已存在任务都要过守护密码，哪怕一个字没改
     if (!stagePasswordOk(payload?.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
-    const r = stageTasks.editTask(old, payload, data.guardian.whitelist || []);
+    const r = stageTasks.editTask(old, payload, stageAllowProcs());
     if (!r.ok) return r;
     const idx = data.stageTasks.findIndex((t) => t.id === id);
     data.stageTasks[idx] = r.task;
@@ -4049,7 +4065,7 @@ function registerIpc() {
   ipcMain.handle('stage:copy', (_e, id) => {
     const t = data.stageTasks.find((x) => x.id === id);
     if (!t) return { ok: false };
-    const r = stageTasks.copyTask(t, data.guardian.whitelist || []);
+    const r = stageTasks.copyTask(t, stageAllowProcs());
     data.stageTasks.push(r.task);
     saveNow();
     return { ok: true, task: r.task, deducted: 0 };

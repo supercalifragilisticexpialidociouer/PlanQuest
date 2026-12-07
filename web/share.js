@@ -737,8 +737,10 @@
       ? '<button class="pqs-btn primary" data-act="wechat">发微信好友</button>'
         + '<button class="pqs-btn primary" data-act="moments">发朋友圈</button>'
         + '<button class="pqs-btn ghost" data-act="save">保存海报</button>'
-        + '<button class="pqs-btn ghost" data-act="copy">复制链接</button>'
-      : '<button class="pqs-btn ghost" data-act="copy">复制链接</button>'
+        + '<button class="pqs-btn ghost" data-act="copy">复制邀请链接</button>'
+        + '<button class="pqs-btn ghost" data-act="copylink">复制内容链接</button>'
+      : '<button class="pqs-btn ghost" data-act="copy">复制邀请链接</button>'
+        + '<button class="pqs-btn ghost" data-act="copylink">复制内容链接</button>'
         + '<button class="pqs-btn ghost" data-act="save">保存海报</button>'
         + '<button class="pqs-btn primary" data-act="share">分享</button>';
 
@@ -812,6 +814,29 @@
     mask.querySelector('[data-act="copy"]').addEventListener('click', function () {
       /* 复制的是带邀请码的地址，不是首页：这样对方点开也知道是谁喊他来的 */
       copyText(invite().url).then(function () { toast('邀请链接已复制', '24 小时内有效'); }).catch(function () { toast('复制失败，请手动复制'); });
+    });
+
+    mask.querySelector('[data-act="copylink"]').addEventListener('click', function () {
+      /* 内容链接：只带「本次勾选显示」的字段摘要，可在微信发，对方粘贴回 App 能看懂 */
+      var lines = [];
+      if (opts.streak) lines.push('连续打卡 ' + (data.streak || 0) + ' 天');
+      if (opts.help) lines.push('本周帮人 ' + (data.helpWeek || 0) + ' 次');
+      if (opts.challenge) lines.push('完成挑战 ' + (data.challengeDone || 0) + ' 个');
+      if (opts.focus) lines.push('最长专注 ' + (data.focusMax || 0) + ' 分钟');
+      if (opts.plans) {
+        var ps = (data.plans || []).filter(function (p) { return p.done; }).map(function (p) { return p.title; });
+        if (ps.length) lines.push('今天完成了：' + ps.join('、'));
+      }
+      var d = new Date();
+      var dateStr = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      var link = window.PQTextLink
+        ? PQTextLink.posterLink({ title: 'PlanQuest 打卡海报', date: dateStr, summary: lines.join('\n') || '今天也在路上' })
+        : '';
+      if (!link) { toast('链接模块没加载到', '', true); return; }
+      copyText(link).then(function () { toast('内容链接已复制', '发微信，对方粘贴即可看到这张海报的内容'); })
+        .catch(function () {
+          try { window.prompt('手动复制这段文本：', link); } catch (_) {}
+        });
     });
 
     mask.querySelector('[data-act="save"]').addEventListener('click', function () {

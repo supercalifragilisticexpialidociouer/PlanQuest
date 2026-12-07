@@ -206,6 +206,90 @@ function chooseDialog(title, desc, options) {
   });
 }
 
+/* ================= 文本链接：「在planquest中打开PQ1:...」 =================
+ * 纯文本链接，可在微信里发；粘贴回 PlanQuest 时自动识别 → 预览 → 导入。
+ */
+
+/* 复制失败时的兜底：把链接原文显示出来让用户手动复制 */
+function showTextLinkDialog(link, title) {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:460px">
+      <h2>链接已生成</h2>
+      <p style="font-size:13px;color:var(--text-2);line-height:1.6">复制下面这段文本，发到微信。对方在 PlanQuest 里粘贴即可看到「${esc(title || '计划')}」。</p>
+      <textarea class="textarea" readonly rows="4" style="width:100%;font-size:12px">${esc(link)}</textarea>
+      <div class="form-foot"><button class="btn" data-x="close">好了</button></div>
+    </div>`;
+  mask.addEventListener('click', (e) => {
+    if (e.target.closest('[data-x="close"]') || e.target === mask) mask.remove();
+  });
+  $('#modal-root').appendChild(mask);
+  const ta = mask.querySelector('textarea');
+  ta && ta.select();
+}
+
+/* 预览并导入一个文本链接载荷 */
+async function handleTextLinkPayload(payload) {
+  const d = PQTextLink.describe(payload);
+  if (!d) return;
+  if (d.kind === 'poster') {
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    mask.innerHTML = `
+      <div class="modal" style="width:460px">
+        <h2>${esc(d.title)}</h2>
+        <p style="font-size:12px;color:var(--text-3)">${esc(d.date || '打卡海报')}</p>
+        <p style="font-size:14px;line-height:1.8;white-space:pre-wrap">${esc(d.summary || '（这张海报没有文字摘要）')}</p>
+        <div class="form-foot"><button class="btn" data-x="close">收下了</button></div>
+      </div>`;
+    mask.addEventListener('click', (e) => { if (e.target.closest('[data-x="close"]') || e.target === mask) mask.remove(); });
+    $('#modal-root').appendChild(mask);
+    return;
+  }
+  if (d.kind === 'plan') {
+    const titleList = d.titles.map((t) => '· ' + esc(t)).join('<br/>');
+    const yes = await confirmDialog(
+      d.count === 1 ? `在planquest中打开：${d.titles[0]}` : `在planquest中打开 ${d.count} 个计划`,
+      `${titleList}
+
+导入后按「合并导入」处理：同 id 的保留本机版本，新计划按新建规则扣里程。确定导入吗？`
+    );
+    if (!yes) return;
+    /* 走既有 .pqplan 合并链：构造信封 → 主进程校验 → 应用 */
+    const env = { magic: 'PLANQUEST-PLAN', format: 1, app: 'PlanQuest',
+      version: '3.0.0', exportedAt: new Date().toISOString(),
+      from: 'PlanQuest 文本链接', data: { plans: payload.ps, contractProjects: [], log: {} } };
+    try {
+      const picked = await api.planfileImportText({ text: JSON.stringify(env), from: '文本链接', fromAlias: '文本链接' });
+      if (picked && picked.ok) toast('链接内容已放入沙箱', picked.message || '预览确认后转正即可导入', false);
+      else {
+        const r = await api.planfileApply({ data: env.data, mode: 'merge', scope: 'normal', source: '文本链接' });
+        if (r && r.ok) { toast('计划已从链接导入', `新增 ${d.count} 个`, false); refreshState(); }
+        else toast('导入失败', (r && r.message) || '', true);
+      }
+    } catch (e) { toast('导入失败', String(e && e.message || e), true); }
+  }
+}
+
+/* 粘贴识别：输入框粘贴 / 全局 paste 事件里抓到链接就弹预览 */
+function installTextLinkPaste() {
+  document.addEventListener('paste', (e) => {
+    try {
+      const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      const hit = PQTextLink.findFirst(text);
+      if (!hit) return;
+      /* 如果是在输入框里粘贴一整段链接，拦下来避免把 token 写进输入 */
+      const t = e.target;
+      const isInput = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+      if (isInput && text.trim() === e.clipboardData.getData('text').trim()) {
+        e.preventDefault();
+      }
+      setTimeout(() => handleTextLinkPayload(hit.payload), 0);
+    } catch (_) {}
+  }, true);
+}
+
 /* ================= 身份系统：誓言 / 称号 / 里程 / 兑换 =================
  * 「积分」在界面上叫「里程」：它记你走了多远，不是能换糖的货币。
  * 三个入口：首启誓言、今日问候 + 新手契约、成就页的身份与兑换。 */
@@ -839,6 +923,12 @@ function renderToday() {
   const normalPlans = state.todayPlans.filter((p) => !p.contract);
   const contractPlans = state.todayPlans.filter((p) => p.contract);
   const projects = state.contractProjects || [];
+  /* 阶段任务：区间覆盖今天的都显示在今日列表里（完成一次即算完成） */
+  const todayKey = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+  const stageToday = (state.stageTasks || []).filter((t) => {
+    const a = t.startDate || t.date, z = t.endDate || a || t.date;
+    return a && z && todayKey >= a && todayKey <= z;
+  });
 
   const tlItem = (p, i, extra = '') => `
     <div class="tl-item ${p.status === 'done' ? 'done' : ''} ${extra}" style="animation-delay:${i * 45}ms">
@@ -855,6 +945,19 @@ function renderToday() {
   const normalHtml = normalPlans.length
     ? normalPlans.map((p, i) => tlItem(p, i)).join('')
     : '<div class="empty" style="padding:14px"><p>今天没有普通计划</p></div>';
+
+  const stageHtml = stageToday.length
+    ? stageToday.map((t, i) => `
+    <div class="tl-item ${t.status === 'done' ? 'done' : ''}" style="animation-delay:${i * 45}ms">
+      <span class="tl-check ${t.status === 'done' ? 'on' : ''}" ${t.status === 'done' ? '' : `data-stage-done="${esc(t.id)}"`} title="${t.status === 'done' ? '已完成' : '完成'}">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter"><path d="M2.2 6.4l2.4 2.4 5.2-5.6"/></svg>
+      </span>
+      <div class="tl-main">
+        <div class="tl-title">${esc(t.title)} <span class="pts">+${Number(t.reward) || 10}</span> <span class="st-pill">阶段</span></div>
+        <div class="tl-desc">${esc((t.startDate || t.date) === (t.endDate || t.startDate || t.date) ? (t.startDate || t.date) : ((t.startDate || t.date) + ' → ' + (t.endDate || t.startDate || t.date)))} · ${esc(t.desc || '无描述')}</div>
+      </div>
+    </div>`).join('')
+    : '<div class="empty" style="padding:14px"><p>今天没有阶段任务，去「阶段」里加一个吧</p></div>';
 
   const contractHtml = contractPlans.length
     ? projects
@@ -975,6 +1078,8 @@ function renderToday() {
 
       <div class="section-head"><div class="section-title">普通任务</div></div>${normalHtml}
 
+      <div class="section-head"><div class="section-title">阶段任务<span class="section-sub"> · 跨日任务，完成一次即可</span></div></div>${stageHtml}
+
       <div class="section-head"><div class="section-title">契约任务</div></div>${contractHtml}
 
       <div class="section-head"><div class="section-title">每日小结</div></div>
@@ -1091,6 +1196,14 @@ function bindTodayActions() {
           mood: 'fired',
         });
       } else toast(`离正分又近了 ${r.gain} 分`, r.message);
+      api.getState().then((s) => ((state = s), renderToday()));
+    };
+  });
+  $$('#view [data-stage-done]').forEach((btn) => {
+    btn.onclick = async (e) => {
+      const r = await api.stageComplete(btn.dataset.stageDone);
+      if (!r || !r.ok) return toast(r?.message || '阶段任务完成失败', '', true);
+      toast('阶段任务完成 +' + r.earned, '免费', false);
       api.getState().then((s) => ((state = s), renderToday()));
     };
   });
@@ -1247,6 +1360,7 @@ function renderPlans() {
       <div class="pc-foot">
         <span class="pc-chip">${p.contract ? `契约任务 · ${proj ? (proj.expired ? `已到期（${proj.endDate}）` : `${proj.endDate} 到期，此前不可删除`) : ''} · 创建不扣里程 · 创建后不可修改` : p.temp ? '时段结束后失效 · 明天自动删除' : p.when === 'boot' ? '开机后自动弹窗提醒（已强制开机自启）' : p.enabled ? '到点自动弹窗提醒' : '提醒已关闭'}</span>
         <div class="pc-ops">${immutable ? '<span class="cp-tag" title="契约任务创建后不可修改">不可改</span>' : `<button class="icon-btn" data-edit="${p.id}" title="编辑">✏️</button>`}
+          <button class="icon-btn" data-planlink="${p.id}" title="复制链接（发微信，对方粘贴即可导入）">🔗</button>
           ${locked ? '<span class="cp-tag" title="契约未到期，任务不可删除">不可删</span>' : `<button class="icon-btn del" data-del="${p.id}" title="删除"></button>`}
         </div>
       </div>
@@ -1286,6 +1400,19 @@ function renderPlans() {
   });
   $$('[data-edit]').forEach((el) => {
     el.onclick = () => openPlanForm(state.plans.find((p) => p.id === el.dataset.edit));
+  });
+  $$('[data-planlink]').forEach((el) => {
+    el.onclick = async () => {
+      const p = state.plans.find((x) => x.id === el.dataset.planlink);
+      if (!p || !window.PQTextLink) return;
+      const link = PQTextLink.planLink([p]);
+      try {
+        await api.clipboardWrite(link);
+        toast('链接已复制', '发到微信，对方在 PlanQuest 里粘贴即可看到并导入', false);
+      } catch (_) {
+        showTextLinkDialog(link, p.title);
+      }
+    };
   });
     $$('[data-del]').forEach((el) => {
     el.onclick = async () => {
@@ -11309,6 +11436,7 @@ async function boot() {
 
   $$('.nav-item').forEach((n) => (n.onclick = () => switchView(n.dataset.view)));
   mountPlanFileBar(); // 标题栏常驻 [新建][导入][导出]
+  installTextLinkPaste(); // 粘贴「在planquest中打开...」自动识别
   const btnMin = $('#btn-min');
   const btnFull = $('#btn-full');
   const btnClose = $('#btn-close');

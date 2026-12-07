@@ -114,6 +114,9 @@ function defaultData() {
     },
     profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0 },
     plans: [],
+    /* 阶段任务（一次性、绑定日期）+ 里程变负联动快照 */
+    stageTasks: [],
+    stageEscalation: null,
     log: {}, fired: {}, snooze: {}, bonus: {}, pomodoro: {}, focus: {}, mits: {},
     guardian: { user: '', salt: '', hash: '', whitelist: [], graylist: [], blacklist: [], enabled: false, allowUntil: 0 },
     reminderStrikes: {},
@@ -142,6 +145,8 @@ function defaultData() {
     companion: (PC() ? PC().defaultState() : { active: null, visitor: null, deployment: null, museum: [], pendingGift: null }),
     /* 规则集市：JSON 配置驱动的反应规则（条件命中→动作），三端同源 */
     rules: { list: [], lastFired: {}, enabled: true, archive: {} },
+    /* 守护密码找回三重保险（提示 / 恢复码 / 邮箱熔断） */
+    guardPassword: {},
   };
 }
 
@@ -151,9 +156,14 @@ function normalize(d) {
   out.settings = { ...base.settings, ...(d?.settings || {}) };
   out.profile = { ...base.profile, ...(d?.profile || {}) };
   out.plans = Array.isArray(d?.plans) ? d.plans : [];
+  /* 阶段任务已由写入侧规范化，这里只做数组兜底（pq-stage-tasks.js 加载晚于本文件） */
+  out.stageTasks = Array.isArray(d?.stageTasks) ? d.stageTasks.slice() : [];
+  out.stageEscalation = d?.stageEscalation && typeof d.stageEscalation === 'object' ? d.stageEscalation : null;
   for (const k of ['log', 'fired', 'snooze', 'bonus', 'pomodoro', 'focus', 'mits', 'reminderStrikes', 'diary', 'reviews', 'makeups', 'lastRemind', 'grayRedeem'])
     out[k] = d?.[k] && typeof d[k] === 'object' ? d[k] : {};
   out.guardian = { ...base.guardian, ...(d?.guardian && typeof d.guardian === 'object' ? d.guardian : {}) };
+  out.guardPassword = (typeof window !== 'undefined' && window.PQGuardRecovery)
+    ? window.PQGuardRecovery.ensure(d?.guardPassword) : (d?.guardPassword || {});
   out.shop = { items: Array.isArray(d?.shop?.items) ? d.shop.items : [], history: Array.isArray(d?.shop?.history) ? d.shop.history : [], seeded: !!d?.shop?.seeded };
   out.goals = Array.isArray(d?.goals) ? d.goals : [];
   out.contracts = Array.isArray(d?.contracts) ? d.contracts : [];
@@ -446,6 +456,8 @@ function snapshot() {
     peers: [],
     shop: { items: data.shop.items || [], history: data.shop.history || [] },
     guard: guardian.publicInfo(),
+    stageTasks: data.stageTasks || [],
+    stageEscalation: data.stageEscalation || null,
     overwrite: PO() ? PO().publicState(data.overwrite, Date.now()) : data.overwrite,
     sin: PK() ? PK().publicSin(data.sin, Date.now(), skinNow()) : data.sin,
     penalty: (() => {
@@ -738,15 +750,25 @@ function shopRedeem(id) {
 
 /* ---------------- 守护（名单 / 强制模式 / 灰名单兑换） ---------------- */
 const normProc = (s) => String(s || '').trim().toLowerCase().replace(/\.exe$/, '');
-async function guardSetup({ user, password }) {
+async function guardSetup({ user, password, hint, backupEmail }) {
   if (guardian.hasPassword()) return { ok: false, message: '密码已设置' };
   if (!password || String(password).length < 4) return { ok: false, message: '密码至少 4 位' };
   const salt = Math.random().toString(36).slice(2, 10);
   data.guardian.user = String(user || '').slice(0, 20);
   data.guardian.salt = salt;
   data.guardian.hash = syncHash(salt, password);
+  // 提示 + 邮箱 + 一次性恢复码（找回三重保险的地基）
+  const GR = (typeof window !== 'undefined' && window.PQGuardRecovery) || null;
+  let rec = { ok: true, code: '' };
+  if (GR) {
+    rec = GR.setup(grState(), { password, hint, backupEmail }, guardRecoveryDeps());
+    if (!rec.ok) {
+      data.guardian.user = ''; data.guardian.salt = ''; data.guardian.hash = '';
+      return { ok: false, message: rec.error };
+    }
+  }
   saveNow();
-  return { ok: true };
+  return { ok: true, recoveryCode: rec.code || '', line: rec.line || '' };
 }
 function guardSetLists({ lists, password }) {
   if (guardian.hasPassword() && !guardian.verify(password)) return { ok: false, needPassword: true };
@@ -1136,7 +1158,7 @@ function filterDataByScope(src, scope) {
     out.plans = [];
     out.contractProjects = [];
     out.log = {};
-    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin']) delete out[k];
+    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation']) delete out[k];
     return out;
   }
   // 先记下契约项目 id：下面 normal 分支会清空 contractProjects，闭包再读就判断不出来了
@@ -1157,7 +1179,8 @@ function filterDataByScope(src, scope) {
   }
   out.log = log;
   if (scope !== 'all') {
-    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin']) delete out[k];
+    // 阶段任务随「全部 / 仅普通计划」一起走；契约计划不夹带
+    if (scope === 'contract') { out.stageTasks = []; out.stageEscalation = null; }
   }
   return out;
 }
@@ -1191,6 +1214,7 @@ function mergeInto(inc, mode, scope, stats) {
   };
   stats.plans = mergeArr('plans', inc.plans);
   stats.goals = mergeArr('goals', inc.goals);
+    stats.stageTasks = mergeArr('stageTasks', inc.stageTasks || []);
   stats.contracts = mergeArr('contracts', inc.contracts);
   stats.cprojects = mergeArr('contractProjects', inc.contractProjects);
 
@@ -1919,6 +1943,224 @@ window.PQCoreRules = {
   },
   tick: function () { return rulesTick(); },
 };
+
+/* ---------------- 忘记守护密码（三重保险 · 网页/安卓软约束版） ----------------
+ * 网页端不能用浏览器直发 SMTP，验证码在软件内显示；其余状态机与桌面同源。 */
+function guardRecoveryDeps() {
+  const GR = (typeof window !== 'undefined' && window.PQGuardRecovery) || null;
+  return {
+    verifyPassword: (pw) => guardian.verify(pw),
+    hashSecret: (s) => syncHash('gr', s),
+    now: () => Date.now(),
+    exposeCode: true, // 浏览器不发信，验证码在面板显示一次
+    clearPassword: () => {
+      data.guardian.user = ''; data.guardian.salt = ''; data.guardian.hash = '';
+      data.guardian.enabled = false;
+      // 同步拆除堡垒（页面软约束）；老账户顺手并入一把钥匙，不留残余字段
+      try {
+        if (data.fortress && data.fortress.status !== 'off') {
+          data.fortress.status = 'off';
+          const FT = (typeof window !== 'undefined' && window.PQFortress) || null;
+          if (FT && typeof FT.migrate === 'function') FT.migrate(data.fortress);
+        }
+      } catch (_) {}
+      saveNow(); emitState();
+    },
+    sendMail: () => Promise.resolve({ ok: false, error: '网页版不发送邮件，验证码在软件内显示' }),
+  };
+}
+function grState() {
+  if (!data.guardPassword || typeof data.guardPassword !== 'object') data.guardPassword = {};
+  return (typeof window !== 'undefined' && window.PQGuardRecovery)
+    ? window.PQGuardRecovery.ensure(data.guardPassword) : data.guardPassword;
+}
+window.PQCoreGuardForgot = {
+  info: function () {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.publicInfo(grState()) : { hasHint: false, hasRecovery: false, cooldownMs: 0, meltdown: {}, archive: [] };
+  },
+  attempt: function (pw) {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.verifyAttempt(grState(), pw, guardRecoveryDeps()) : { ok: false, line: '找回模块没加载' };
+  },
+  hint: function () {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.revealHint(grState(), guardRecoveryDeps()) : { ok: false };
+  },
+  recover: function (code) {
+    const GR = window.PQGuardRecovery;
+    const r = GR ? GR.useRecoveryCode(grState(), code, guardRecoveryDeps()) : { ok: false };
+    if (r.ok) emitState();
+    return r;
+  },
+  meltRequest: function () {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.meltdownRequest(grState(), guardRecoveryDeps()) : Promise.resolve({ ok: false });
+  },
+  meltVerify: function (code) {
+    const GR = window.PQGuardRecovery;
+    const r = GR ? GR.meltdownVerify(grState(), code, guardRecoveryDeps()) : { ok: false };
+    if (r.ok) emitState();
+    return r;
+  },
+  meltCancel: function (reason) {
+    const GR = window.PQGuardRecovery;
+    const r = GR ? GR.meltdownCancel(grState(), reason === 'STOP' ? 'STOP' : '本人') : { ok: false };
+    if (r.ok) emitState();
+    return r;
+  },
+  tick: function () {
+    const GR = window.PQGuardRecovery;
+    return GR ? GR.meltdownTick(grState(), guardRecoveryDeps()) : { actions: [], cleared: false };
+  },
+};
+
+/* ---------------- 阶段任务（Web / 安卓同源，与桌面主进程规则一致） ---------------- */
+window.PQCoreStage = (function () {
+  function ST() { return (typeof window !== 'undefined' && window.PQStageTasks) || null; }
+  /* 统一结算：扣里程 + 负分联动（灰升黑/强制关，转正降回灰）+ 落盘 */
+  function apply(deducted, earned) {
+    const st = ST();
+    const before = Number(data.profile.points) || 0;
+    const tr = st ? st.mileageTransition(before, deducted, earned)
+      : { after: before - (deducted || 0) + (earned || 0), mode: 'ok' };
+    setProfilePoints(tr.after);
+    if (tr.mode === 'escalate') {
+      const g = Array.isArray(data.guardian.graylist) ? data.guardian.graylist.slice() : [];
+      const b = Array.isArray(data.guardian.blacklist) ? data.guardian.blacklist.slice() : [];
+      data.stageEscalation = { grayBackup: g, blackBackup: b, at: Date.now() };
+      const merged = b.slice();
+      for (const n of g) if (!merged.some((x) => String(x).toLowerCase() === String(n).toLowerCase())) merged.push(n);
+      data.guardian.blacklist = merged;
+      data.guardian.graylist = [];
+      data.guardian.enabled = false;
+    } else if (tr.mode === 'restore') {
+      const snap = data.stageEscalation;
+      if (snap && Array.isArray(snap.grayBackup)) {
+        const restored = snap.grayBackup.filter((n) => !snap.blackBackup || !snap.blackBackup.some((x) => String(x).toLowerCase() === String(n).toLowerCase()));
+        data.guardian.blacklist = Array.isArray(snap.blackBackup) ? snap.blackBackup.slice() : [];
+        data.guardian.graylist = restored;
+        data.stageEscalation = null;
+      }
+    }
+    saveNow();
+    emitState();
+    return tr;
+  }
+  function pwOk(pw) { return !guardian.hasPassword() || guardian.verify(pw); }
+  /* 命中名单 = 所有计划里的「计划内需要的软件」（allowProcs）汇总去重 */
+  function stageAllowProcs() {
+    const out = [], seen = new Set();
+    for (const p of (data.plans || [])) {
+      for (const n of (p && p.allowProcs) || []) {
+        const name = String(n || '').trim();
+        const key = ST() ? ST().normName(name) : name.toLowerCase().replace(/\.exe$/, '').trim();
+        if (key && !seen.has(key)) { seen.add(key); out.push(name); }
+      }
+    }
+    return out;
+  }
+  function view() {
+    return { ok: true, tasks: data.stageTasks, points: Number(data.profile.points) || 0,
+      whitelist: stageAllowProcs(), escalated: !!data.stageEscalation };
+  }
+  return {
+    list: function () { return view(); },
+    create: function (p) {
+      const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
+      const r = st.createTask(p, stageAllowProcs());
+      if (!r.ok) return r;
+      data.stageTasks.push(r.task);
+      const tr = apply(r.deduction, 0);
+      return { ok: true, task: r.task, deducted: r.deduction, points: tr.after, hits: r.hits, reason: r.reason };
+    },
+    edit: function (p) {
+      const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
+      const old = data.stageTasks.find((t) => t.id === p?.id);
+      if (!old) return { ok: false, reason: '任务不存在' };
+      if (!pwOk(p?.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+      const r = st.editTask(old, p, stageAllowProcs());
+      if (!r.ok) return r;
+      const i = data.stageTasks.findIndex((t) => t.id === p.id);
+      data.stageTasks[i] = r.task;
+      const tr = apply(r.deduction, 0);
+      return { ok: true, task: r.task, deducted: r.deduction, points: tr.after, added: r.added, needPassword: true, reason: r.reason };
+    },
+    remove: function (id) {
+      const st = ST();
+      const i = data.stageTasks.findIndex((t) => t.id === id);
+      if (i < 0) return { ok: false };
+      const r = st ? st.deleteTask(data.stageTasks[i]) : { deduction: 10 };
+      data.stageTasks.splice(i, 1);
+      const tr = apply(r.deduction, 0);
+      return { ok: true, deducted: r.deduction, points: tr.after, transition: tr.mode };
+    },
+    clear: function (p) {
+      const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
+      let targets = [];
+      if (p && Array.isArray(p.ids)) targets = data.stageTasks.filter((t) => p.ids.includes(t.id));
+      else if (p && Array.isArray(p.dates)) {
+        const set = new Set(p.dates.map((d) => st.dateKeyOf(d)));
+        targets = data.stageTasks.filter((t) => set.has(st.dateKeyOf(t.date)));
+      } else if (p && p.date) {
+        const key = st.dateKeyOf(p.date);
+        targets = data.stageTasks.filter((t) => st.dateKeyOf(t.date) === key);
+      }
+      const r = st.clearTasks(targets);
+      if (!r.ok) return { ok: false, reason: '没有可清空的任务' };
+      const ids = new Set(targets.map((t) => t.id));
+      data.stageTasks = data.stageTasks.filter((t) => !ids.has(t.id));
+      const tr = apply(r.deduction, 0);
+      return { ok: true, count: r.count, deducted: r.deduction, points: tr.after, transition: tr.mode };
+    },
+    complete: function (id) {
+      const st = ST();
+      const t = data.stageTasks.find((x) => x.id === id);
+      if (!t) return { ok: false };
+      const r = st ? st.completeTask(t) : { ok: true, earned: Number(t.reward) || 10, deduction: 0 };
+      if (r.ok === false) return r;
+      t.status = 'done'; t.doneAt = Date.now();
+      const tr = apply(r.deduction, r.earned);
+      return { ok: true, earned: r.earned, points: tr.after, transition: tr.mode };
+    },
+    status: function (id, status) {
+      const t = data.stageTasks.find((x) => x.id === id);
+      if (!t || !['todo', 'doing', 'done'].includes(status)) return { ok: false };
+      t.status = status;
+      t.doneAt = status === 'done' ? Date.now() : 0;
+      saveNow(); emitState();
+      return { ok: true, task: t, deducted: 0 };
+    },
+    copy: function (id) {
+      const st = ST();
+      const t = data.stageTasks.find((x) => x.id === id);
+      if (!t) return { ok: false };
+      const r = st ? st.copyTask(t, stageAllowProcs()) : { ok: false };
+      if (!r.ok) return r;
+      data.stageTasks.push(r.task);
+      saveNow(); emitState();
+      return { ok: true, task: r.task, deducted: 0 };
+    },
+    move: function (id, date) {
+      const st = ST();
+      const t = data.stageTasks.find((x) => x.id === id);
+      if (!t) return { ok: false };
+      const r = st ? st.moveTask(t, date) : { ok: false };
+      if (!r.ok || !r.task.date) return { ok: false, reason: '日期无效' };
+      Object.assign(t, r.task);
+      saveNow(); emitState();
+      return { ok: true, task: t, deducted: 0 };
+    },
+    stats: function (date) { const st = ST(); return st ? st.dateStats(data.stageTasks, date) : { total: 0 }; },
+    group: function () { const st = ST(); return st ? st.groupByDate(data.stageTasks) : {}; },
+    heat: function (date) {
+      const st = ST();
+      if (!st) return { date: date, total: 0, level: 0, net: 0 };
+      const s = st.dateStats(data.stageTasks, date);
+      return { date: s.date, total: s.total, level: st.heatLevel(s.total), net: s.net };
+    },
+  };
+})();
 
 /* ---------------- 初始化 ---------------- */
 loadData();

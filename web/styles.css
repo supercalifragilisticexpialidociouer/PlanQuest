@@ -2893,3 +2893,7 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
   border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
   font-size: 13px; font-family: var(--font); resize: vertical;
 }
+
+/* 阶段任务：主页任务列表里的标签 + 区块副标题 */
+.st-pill{display:inline-block;padding:1px 7px;margin-left:5px;border-radius:9px;font-size:10px;line-height:1.6;background:linear-gradient(135deg,rgba(45,212,191,.16),rgba(13,148,136,.16));color:var(--teal,#2dd4bf);border:1px solid rgba(45,212,191,.3);vertical-align:middle}
+.section-sub{font-size:12px;color:var(--text-3);font-weight:400}

@@ -10,12 +10,19 @@ const MIRROR_BASES = [
   `https://gh-proxy.com/https://github.com/${REPO}/releases/download/`,
   `https://ghproxy.net/https://github.com/${REPO}/releases/download/`,
 ];
+/* Gitee 国内源优先：单附件上限 100 MB，大文件走合并页自动拼回原文件 */
+const GITEE_MERGE = 'gitee-merge.html';
+/* 安装助手只有 2 MB，Gitee 上单独存了原始文件名，直接下即可（不走分卷合并） */
+const GITEE_ASSISTANT = 'https://gitee.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-install-assistant.exe';
+const GITEE_RELEASE = 'https://gitee.com/supercalifragilisticexpialidociouer/PlanQuest/releases/tag/v3.0.0';
 const ISSUES_URL = `https://github.com/${REPO}/issues`;
 const SOURCE_URL = `https://github.com/${REPO}`;
 const REPO_URL_FOR_COMMUNITY = `${SOURCE_URL}/discussions`;
 const MAIL = 'zirc0656@agent.qq.com';
-/* 网页版与下载站同域：网页版就在 web/ 下，打开即同源共享状态 */
-const WEB_APP_URL = location.protocol === 'file:' ? '../web/index.html' : 'web/index.html';
+/* 网页版单独部署在 planquest-pwa（含本地模型，体积大不适合与官网同包）；本地预览走 ../web/ */
+const WEB_APP_URL = location.protocol === 'file:'
+  ? '../web/index.html'
+  : 'https://planquest-pwa.app.workbuddy.host/?sharecode=VC5RTBJIBN';
 
 const state = {
   version: '3.0.0',
@@ -36,12 +43,13 @@ const app = document.getElementById('app');
 function fallbackManifest() {
   const v = state.version;
   return {
-    version: v, channel: 'stable', releasedAt: '2026-12-02',
-    notes: '认知层 v3.0：生理节律三条曲线、七个小球、模糊任务追问、今日复盘三问；契约誓言坐标、阿刺四副面孔、里程与契约金口径全部保留；旧数据不用迁移。',
-    installer: { size: 234909667, sha256: '96e83b27f0a40eaabae0636e88fb34f9daa54aeea7425e80524696121f00749e' },
-    assistant: { size: 2125412, sha256: 'ffa1edb70e2ccccbe224464b92afecba5356362707b5fe12cf4d44934a45de11' },
-    portable: { size: 271348181, sha256: '29146cfd048b5ad282f1fca3d38cf091138440a2597e252bb7148d69c60340ab' },
-    portableBackup: { size: 271348181, sha256: '29146cfd048b5ad282f1fca3d38cf091138440a2597e252bb7148d69c60340ab' },
+    version: v, channel: 'stable', releasedAt: '2026-12-01',
+    notes: '认知层 v3.0：把「知道自己怎么运转」做进产品，版本号一次跨到 3.0。新增生理节律卡（体力 23 / 情绪 28 / 智力 33 天正弦曲线，从中线往两边长，正值冷青负值琥珀，右侧标明日变化，只作娱乐参考、绝不影响里程）；七个小球——一天最多 7 件事，新建第 8 件时阿刺会拦一句「你脑子装得下吗」，可以硬加也可以先清旧任务，只在新建普通计划时触发；模糊任务检测——「好好学习」「努力」「早点睡」这类只有方向没有数字的标题会被追问「背 10 个单词算不算」，可改可坚持；今日全部交付后出现 30 秒复盘三问，答案只存本机、不写也不扣分；节律/七球/模糊/复盘的规则写在同一份纯函数里，桌面、网页、安卓三端同时生效；上一版的契约誓言坐标、阿刺四副面孔、里程与契约金口径、退出前契约金前置提醒、理想距离报告全部保留；data.json 新增字段全部可选，旧数据不用迁移',
+    installer: { size: 235791639, sha256: '5dae8694e1f32e7a0d85bcf88ab63fe0ac2925693c761a9dcea4ae14eb414f21' },
+    assistant: { size: 2126033, sha256: '7b8a49d33e2045816371cba5ad1e83d10103111617a05e466fe2aa48acf928dc' },
+    portable: { size: 272111583, sha256: '0055f0db103ccbc69488cdce6bd7eb0d292490a912b128b4e9adc34e91391867' },
+    portableBackup: { size: 272111583, sha256: '0055f0db103ccbc69488cdce6bd7eb0d292490a912b128b4e9adc34e91391867' },
+    android: { file: 'PlanQuest-3.0.0-android.apk', size: 154146262, sha256: '5dd25313f9ae689b1a58580bc2765084607964b60c535798e719c307745af199', versionName: '3.0.0', minSdk: 24 },
     components: [
       { id: 'ollama', name: 'Ollama 绿色版 + Qwen2.5 3B', size: 1618522644, official: 'https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-windows-amd64.zip', note: '本地 AI 推理，无独显 CPU 推理较慢（几十秒）' },
       { id: 'melotts', name: 'MeloTTS 本地语音合成', size: null, official: 'https://github.com/myshell-ai/MeloTTS/archive/refs/heads/main.zip', note: '仅源码包，需自备 Python 3.10 环境，当前版本不支持一键运行' },
@@ -151,6 +159,7 @@ function releaseInfo() {
     version, releasedAt, channel: state.channel, notes, assets,
     installer: base.installer || {}, assistant: base.assistant || {},
     portable: base.portable || {}, portableBackup: base.portableBackup || {},
+    android: base.android || {},
     components: base.components || [], policy: base.policy || { defaultSelected: [] },
   };
 }
@@ -194,6 +203,14 @@ function homeView() {
     <h3 style="margin-top:26px">它怎么管你？很简单。</h3>
     <p>你写下计划，它盯着你执行。你完成，它心情好一点；你糊弄，它记你一笔。连续打卡会积累连击，阿刺对你的态度会慢慢变好。计划写崩了、文件被误删了？它可能替你扛一次扣分——也可能冷眼看着你自食其果。这套东西不讲道理，但它会让你真的动起来。</p>
     <p><strong>免费、开源、不用注册。</strong>全平台打通（网页 / Win / 安卓），.pqplan 文件在哪，阿刺跟到哪。下载，认领你的战友，然后开始服役（别指望它哄你）。</p>
+  </section>
+  <section class="card section" id="stage-entry">
+    <h2>新：阶段任务，把一次性的活钉在日历上</h2>
+    <p>计划是循环的，阶段任务是一次性的。给它一个日期、一个状态，日历上就多一块颜色——任务越多颜色越深。删任务要扣里程，删到负债会连累守护模式，所以想清楚再手贱。</p>
+    <div class="btn-row">
+      <a class="btn btn-primary" href="#/guide#stage">看五模块怎么用</a>
+      <a class="btn btn-ghost" href="#/download">直接下载试</a>
+    </div>
   </section>
   <section class="card section" id="community-entry">
     <h2>去刺窝（吐槽 / 求援）</h2>
@@ -248,9 +265,19 @@ function downloadRootHtml() {
     ['安装助手', (info.assistant || {}).sha256],
     ['安装包', (info.installer || {}).sha256],
     ['便携版', (info.portable || {}).sha256],
+    ['安卓 APK', (info.android || {}).sha256],
   ].filter((x) => x[1]).map(([label, sha]) => `<div class="hash-row"><b>${label}</b><code>${sha}</code></div>`).join('');
 
-  const apkUrl = assetOf(info, 'PlanQuest.apk');
+  const android = info.android || {};
+  const apkName = android.file || `PlanQuest-${info.version}-android.apk`;
+  const apkUrl = mirrorOf(info, apkName);
+  const apkDirect = android.url
+    || `${RELEASES_URL}/download/v${info.version}/${encodeURIComponent(apkName)}`;
+  const apkMeta = [
+    android.size ? fmtSize(android.size) : '',
+    android.versionName ? `v${String(android.versionName).replace(/^v/, '')}` : '',
+    android.minSdk ? `Android ${android.minSdk}+` : '',
+  ].filter(Boolean).join(' · ');
 
   return `
   <div class="channel-tabs" role="tablist" aria-label="版本通道">${channels}</div>
@@ -274,26 +301,44 @@ function downloadRootHtml() {
       <span class="pill">新手推荐</span><h3>下载安装助手</h3>
       <p>PlanQuest-install-assistant.exe · ${fmtSize((info.assistant || {}).size)}</p>
       <p class="note">全中文向导，自动下载主程序，无需管理员权限。</p>
-      <a class="btn btn-primary" href="${mirrorOf(info, 'PlanQuest-install-assistant.exe')}">下载</a>
+      <p class="note warn">Chrome / Edge 会弹「通常不会下载」，点条上的「…」→ 保留 即可，见下方说明。</p>
+      <a class="btn btn-primary" href="${GITEE_ASSISTANT}">Gitee 下载</a>
+      <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-install-assistant.exe')}">加速直链</a>
       ${altLinks(info, 'PlanQuest-install-assistant.exe')}
     </div>
     <div class="download-option">
       <span class="pill">离线部署</span><h3>下载安装包</h3>
       <p>${setupName} · ${fmtSize((info.installer || {}).size)}</p>
       <p class="note">解包即用，适合离线安装或重复部署。</p>
-      <a class="btn btn-ghost" href="${mirrorOf(info, setupName)}">下载</a>
+      <p class="note warn">同样的拦截：点「…」→ 保留；双击后弹蓝框就点「更多信息」→「仍要运行」。</p>
+      <a class="btn btn-primary" href="${GITEE_MERGE}?file=setup">Gitee 下载</a>
+      <a class="btn btn-ghost" href="${mirrorOf(info, setupName)}">加速直链</a>
       ${altLinks(info, setupName)}
     </div>
     <div class="download-option">
       <span class="pill">绿色携带</span><h3>下载便携版</h3>
       <p>PlanQuest-win64-portable.zip · ${fmtSize((info.portable || {}).size)}</p>
       <p class="note">解压即用，数据存 %APPDATA%，换目录自动沿用。</p>
-      <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-win64-portable.zip')}">下载</a>
+      <p class="note good">ZIP 不触发浏览器的「通常不会下载」，被拦到烦就走这条。</p>
+      <a class="btn btn-primary" href="${GITEE_MERGE}?file=portable">Gitee 下载</a>
+      <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-win64-portable.zip')}">加速直链</a>
       ${altLinks(info, 'PlanQuest-win64-portable.zip')}
       <a class="mirror" href="${assetOf(info, 'PlanQuest-win64-portable-backup.zip')}">便携版备用镜像（双源冗余，SHA256 一致）</a>
     </div>
   </div>
-  <p class="note">下载按钮走国内加速通道，文件与 GitHub Release 逐字节一致；想从原始地址下载，点上面的「查看发布页」。</p>
+  <section class="card trust-card" id="browser-warning">
+    <h2>浏览器说「通常不会下载」？没毒，是没交保护费</h2>
+    <p class="note">Chrome / Edge 对<b>没有数字签名</b>的软件默认这句提示，新域名 + 下载量少更容易触发。文件与 GitHub Release 逐字节一致，SHA256 就在下面，信不过可以先核对再运行。</p>
+    <ol class="trust-steps">
+      <li><b>还没删：</b>点下载条右边 <code>…</code>（或「显示全部」）→ 选 <b>保留</b>。</li>
+      <li><b>手快点了删除：</b>打开 <code>chrome://downloads</code>（Edge 是 <code>edge://downloads</code>），在这条记录上点 <b>保留危险文件</b> → <b>仍然保留</b>。</li>
+      <li><b>双击又弹「Windows 已保护你的电脑」：</b>点 <b>更多信息</b> → <b>仍要运行</b>。这是 SmartScreen 的常识提示，不是报毒。</li>
+    </ol>
+    <p class="note good">不想跟浏览器打架：改下上面的「便携版」ZIP，解压双击 <code>PlanQuest.exe</code> 就能用，不触发下载拦截。</p>
+    <p class="note">想彻底消掉提示只能给 exe 买代码签名证书（每年几百到几千），个人项目暂时没这预算，所以请认准本页 + SHA256，别从别处下。</p>
+  </section>
+
+  <p class="note good"><b>下载源顺序：Gitee（国内直连，首选）→ 加速通道 → GitHub 原始地址。</b>Gitee 单附件上限 100 MB，所以大文件切成几卷，点「Gitee 下载」后页面会自动抓齐并拼回原文件；所有文件与 GitHub Release 逐字节一致，SHA256 见下方。<a href="${GITEE_RELEASE}" target="_blank" rel="noopener">去 Gitee 发行版看分卷</a></p>
 
   <details class="components-box">
     <summary>可选组件（勾选后一并下载，默认一个都不选）</summary>
@@ -319,10 +364,16 @@ function downloadRootHtml() {
   <section class="card mobile-card">
     <div><h2>手机党别走错</h2>
       <p class="note">安卓 APK 直装，提示风险那是阿刺在扎你。不想装？直接开网页版，同一只阿刺盯着你。</p>
+      <p class="note">${apkName}${apkMeta ? ` · ${apkMeta}` : ''}</p>
+      <p class="note good">v3.0 安卓版已接原生：精确闹钟 + 通知按钮、系统 TTS、剪贴板、文件选择器、分享、震动、APK 自更新、手机开自习房。</p>
+      <p class="note warn">手机上下不动？多半是两件事：① 微信 / QQ 内置浏览器不让装 APK——点右上角「…」→「在浏览器打开」再下；② 网络不顺——主按钮走 Gitee 国内源（自动合并分卷，约 147 MB），不行再点「加速直链」或「备用通道」。</p>
       <div class="btn-row">
-        <a class="btn btn-primary" href="${apkUrl}">下载 APK</a>
+        <a class="btn btn-primary" href="${GITEE_MERGE}?file=apk">Gitee 下载 APK</a>
+        <a class="btn btn-ghost" href="${apkUrl}">加速直链</a>
+        <a class="btn btn-ghost" href="${mirrorOf(info, apkName, 1)}">备用通道</a>
         <a class="btn btn-ghost" href="${WEB_APP_URL}" target="_blank" rel="noopener">打开网页版（免安装）</a>
       </div>
+      <span class="mirror">都不通？<a href="${apkDirect}">GitHub 直链</a></span>
     </div>
     <img class="qr" alt="扫码打开网页版" src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(new URL(WEB_APP_URL, location.href).href)}">
   </section>
@@ -403,12 +454,50 @@ function guideView() {
     <div class="pitfall"><strong>⚠️ 坑一：新建空白文件会覆盖原计划</strong><br>如果你在已有计划位置新建空 .pqplan，原计划被清空且无法恢复。这不是 Bug，是对“随手乱建文件”的惩罚。（阿刺可能扣你积分，别试。）</div>
     <div class="pitfall"><strong>⚠️ 坑二：顶罪不是你能求来的</strong><br>阿刺偶尔替你扛一次扣分，但：不能主动请求、不能规定时间、无法预测。它有自己判断和次数限制。所以，别指望它，靠自己。</div>
   </section>
+  <section class="card section" id="stage-tasks">
+    <h2 id="stage">阶段任务：一次性的活，绑死具体日期</h2>
+    <p class="note">「阶段任务」和「计划」是两套东西：计划按星期重复、到点弹窗催你打卡；阶段任务是一次性的，绑定具体日期，有「待办 / 进行中 / 已完成」状态。从侧栏「阶段」进。这里的「里程」就是积分，同一个数字，可以扣成负数。</p>
+    <div class="steps">
+      <div class="step"><h3>模块一 · 阶段任务面板</h3>
+        <p>左侧按日期分组列卡片，每张显示标题、描述、状态、所属日期、里程消耗。点卡片编辑；右键可标记完成 / 删除 / 复制；拖拽卡片到别的日期组就是改日期；顶部可按日期范围、状态、是否含白名单软件筛选。</p>
+      </div>
+      <div class="step"><h3>模块二 · 日历热度图</h3>
+        <p>右上角日历用颜色深浅表示当天任务数：白 0 个、浅绿 1-3 个、中绿 4-7 个、深绿 8 个以上。鼠标悬停看当天任务总数、总消耗、总收入、净里程；净里程为负的日子边框标红。点日期开弹窗，左右箭头翻月，还有「今日」按钮。</p>
+      </div>
+      <div class="step"><h3>模块三 · 单日 / 多日弹窗</h3>
+        <p>点日期开单日弹窗；按住 Shift 或 Ctrl 连点多个日期开多日弹窗。顶部显示日期范围和里程收支，中部按日期列任务，底部可添加任务、清空、关闭。清空会二次确认，写明「共 N 个任务，将扣除 N×10 里程，当前里程：X」；里程不够也能清，会扣成负数。</p>
+      </div>
+      <div class="step"><h3>模块四 · 编辑任务</h3>
+        <p>字段：标题（必填，50 字内）、描述（200 字内）、所属日期、状态、标签。提交时检测描述里有没有白名单软件名（和守护模式共用同一份白名单）。改任何已存在的任务都要先输守护密码，一个字不改也得输。</p>
+      </div>
+      <div class="step"><h3>模块五 · 跳转导航</h3>
+        <p>左右箭头翻月 / 周，「今日」回到当月并高亮今天；日期框支持 YYYY-MM-DD 或 YYYY年M月D日，回车跳转，非法日期提示「请输入有效日期」，未来日期也能跳。可切周 / 月视图。</p>
+      </div>
+    </div>
+    <h3 style="margin-top:22px">里程扣费：只有三项收费，其余全免费</h3>
+    <table class="compare-table">
+      <thead><tr><th>操作</th><th>费用</th></tr></thead>
+      <tbody>
+        <tr><td>删除单个任务</td><td>−10 里程</td></tr>
+        <tr><td>清空单日 / 多日</td><td>每个任务 −10（共 N×10）</td></tr>
+        <tr><td>创建任务，描述含白名单词条</td><td>−10 里程</td></tr>
+        <tr><td>编辑任务，「新增」白名单词条</td><td>−10 里程（同一批新增只收一次）</td></tr>
+        <tr><td>创建 / 编辑，不含白名单词条</td><td>免费（编辑仍需守护密码）</td></tr>
+        <tr><td>标记完成 / 复制 / 拖拽改日期</td><td>免费</td></tr>
+        <tr><td>筛选 / 排序 / 跳转 / 开关弹窗</td><td>免费</td></tr>
+        <tr><td>完成任务</td><td>按任务奖励里程入账（默认 +10）</td></tr>
+      </tbody>
+    </table>
+    <div class="pitfall"><strong>⚠️ 里程扣成负数，灰名单自动升黑名单</strong><br>任一操作把里程扣成负数（比如删任务删到负债），守护模式的灰名单自动升级为黑名单，强制模式始终关闭。把里程挣回正数后，黑名单自动降回灰名单。白名单在「守护」页统一管理，改完即时生效，任务检测和进程监控一起变。</div>
+  </section>
   <section class="card section faq" id="faq">
     <h2>常见问题（阿刺版）</h2>
+    <details><summary>Q：浏览器说「通常不会下载」，是不是有病毒？</summary><p>A：没毒，是没买代码签名证书。Chrome / Edge 对无签名 exe 一律这句提示，下载量少的域名更容易撞上。点下载条上的「…」→ 保留就行；已经删了就去 <code>chrome://downloads</code> 点「保留危险文件」；双击再弹蓝框就点「更多信息」→「仍要运行」。怕麻烦直接下便携版 ZIP，不触发拦截。</p></details>
     <details><summary>Q：皮肤选错了能换吗？</summary><p>A：不能。重装也没用。数据在本地，删了重来才会重置，你舍得断连击吗？</p></details>
     <details><summary>Q：阿刺为什么不理我？</summary><p>A：看它心情。有的天生冷淡（比如豪猪），有的要养熟。多打卡，少摆烂，别问废话。</p></details>
     <details><summary>Q：.pqplan 文件能同步吗？网页版和安卓能打通吗？</summary><p>A：能。文件就是普通本地文件，网盘 / U 盘 / 手机全平台认账。阿刺跟文件走，你换设备它照样记你黑账。</p></details>
     <details><summary>Q：网页版能离线吗？安卓为啥没上架商店？</summary><p>A：网页版支持 PWA，断网能撑一会儿；安卓没上架，APK 直装，提示风险是阿刺在扎你，真没毒。</p></details>
+    <details><summary>Q：安卓版和电脑版差多少？</summary><p>A：差得不多。v3.0 起手机上的提醒、朗读、剪贴板、文件导入导出、分享、震动、自习房、AI 盯学都走安卓原生接口，规则与电脑版同一份代码。真正没做的只有三样：屏幕共享（要 MediaProjection 授权）、跨网络异地联机、语音识别。手机还多四条系统限制：杀不掉别的 App（只能遮挡拦截）、后台可能被厂商省电清掉、精确闹钟与通知要手动授权、不随包带本地大模型。</p></details>
     <details><summary>Q：刺窝分类名咋是中文？能改不？</summary><p>A：我们顺手给你汉化了，看着不费劲。你非想改？那是你 GitHub 仓库的事，阿刺不管（建议别折腾，用着顺手就行）。</p></details>
     <details><summary>Q：支持哪些系统？收费吗？</summary><p>A：网页版（现代浏览器）、Windows、安卓。免费、开源、不注册。</p></details>
   </section>`;
