@@ -16,6 +16,8 @@ const GITEE_MERGE = 'gitee-merge.html';
 const GITEE_ASSISTANT = 'https://gitee.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-install-assistant.exe';
 const GITEE_RELEASE = 'https://gitee.com/supercalifragilisticexpialidociouer/PlanQuest/releases/tag/v3.0.0';
 const ISSUES_URL = `https://github.com/${REPO}/issues`;
+/* 双栈版本：Electron 稳定线从 version.json 读；Tauri 预览线独立版本，资产名用它拼接（定稿微调2） */
+const TAURI_VERSION = '3.1.0-snapshot.1';
 const SOURCE_URL = `https://github.com/${REPO}`;
 const REPO_URL_FOR_COMMUNITY = `${SOURCE_URL}/discussions`;
 const MAIL = 'zirc0656@agent.qq.com';
@@ -297,7 +299,7 @@ function downloadRootHtml() {
     <button type="button" class="btn btn-ghost" id="pq-components-download">下载所选组件</button>
   </div>
   <div class="edition-block stable-edition">
-    <h2>稳定版（Electron）<span class="pill good">推荐</span></h2>
+    <h2>稳定版（Electron Edition）<span class="pill good">推荐</span></h2>
     <p class="note">功能完整，经过充分测试，推荐大多数用户使用。大小约 150 MB。</p>
   </div>
   <div class="download-cards">
@@ -331,29 +333,29 @@ function downloadRootHtml() {
     </div>
   </div>
   <section class="card tauri-card" id="tauri-download">
-    <h2>轻量版（Tauri · Beta）<span class="pill">尝鲜</span></h2>
+    <h2>轻量版（Tauri Edition · Snapshot）<span class="pill">预览</span></h2>
     <p class="note">全新架构，体积更小、启动更快，正在逐步完善中。大小约 10 MB（Windows）/ 50 MB（macOS）。Windows / macOS / Linux 三端原生支持，系统守护走各平台原生端口（Windows 计划任务/注册表、macOS launchd、Linux systemd）。</p>
     <p class="note">注：此版本基于 Tauri 重构，功能与稳定版基本一致。如遇到任何问题，请通过 <a href="" target="_blank" rel="noopener">Issue / 反馈渠道</a> 告知。</p>
     <div class="download-cards tauri-cards">
       <div class="download-option">
-        <span class="pill">Windows</span><h3>Tauri 版 · Windows</h3>
-        <p>PlanQuest-tauri-${info.version}-setup.exe</p>
+        <span class="pill">Windows</span><h3>Tauri Edition · Windows</h3>
+        <p>PlanQuest-tauri-${TAURI_VERSION}-setup.exe</p>
         <p class="note">原生端口：计划任务守护 + 注册表自启 + ACL 目录保护。</p>
-        <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-tauri-${info.version}-setup.exe')}">下载</a>
-        ${altLinks(info, 'PlanQuest-tauri-${info.version}-setup.exe')}
+        <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-tauri-${TAURI_VERSION}-setup.exe')}">下载</a>
+        ${altLinks(info, 'PlanQuest-tauri-${TAURI_VERSION}-setup.exe')}
       </div>
       <div class="download-option">
-        <span class="pill">macOS</span><h3>Tauri 版 · macOS</h3>
-        <p>PlanQuest-tauri-${info.version}-aarch64.dmg</p>
+        <span class="pill">macOS</span><h3>Tauri Edition · macOS</h3>
+        <p>PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg</p>
         <p class="note">原生端口：launchd KeepAlive 守护 + chflags 目录保护。支持 Apple Silicon。</p>
         <p class="note warn">macOS Sequoia 首次打开会弹「Apple 无法验证」，别删：去 <b>系统设置 → 隐私与安全性</b>，找到 PlanQuest 点一次「仍要打开」即可。没交 Apple 公证费才会这样，不是报毒。</p>
-        <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-tauri-${info.version}-aarch64.dmg')}">下载</a>
+        <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg')}">下载</a>
       </div>
       <div class="download-option">
-        <span class="pill">Linux</span><h3>Tauri 版 · Linux</h3>
-        <p>PlanQuest-tauri-${info.version}-amd64.AppImage</p>
+        <span class="pill">Linux</span><h3>Tauri Edition · Linux</h3>
+        <p>PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage</p>
         <p class="note">原生端口：systemd Restart=always 守护 + chattr 目录保护。</p>
-        <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-tauri-${info.version}-amd64.AppImage')}">下载</a>
+        <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage')}">下载</a>
       </div>
     </div>
     <p class="note warn">轻量版正在陆续打包上传；若上面链接暂时 404，说明该平台资产还没发布，先用上面的稳定版，或关注 GitHub Release。</p>

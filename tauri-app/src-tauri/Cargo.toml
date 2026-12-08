@@ -1,6 +1,6 @@
 [package]
 name = "planquest"
-version = "3.0.0"
+version = "3.1.0-snapshot.1"
 description = "PlanQuest - 计划打卡奖励助手（Tauri 三端版）"
 authors = ["wya"]
 edition = "2021"

@@ -52,20 +52,20 @@ jobs:
             label: Windows
             rust_target: x86_64-pc-windows-msvc
             bundle: nsis
-            src_name: PlanQuest_Lite_3.0.0_x64-setup.exe
-            out_name: PlanQuest-tauri-3.0.0-setup.exe
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_x64-setup.exe
+            out_name: PlanQuest-tauri-3.1.0-snapshot.1-setup.exe
           - os: macos-latest
             label: macOS-ARM
             rust_target: aarch64-apple-darwin
             bundle: dmg
-            src_name: PlanQuest_Lite_3.0.0_aarch64.dmg
-            out_name: PlanQuest-tauri-3.0.0-aarch64.dmg
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_aarch64.dmg
+            out_name: PlanQuest-tauri-3.1.0-snapshot.1-aarch64.dmg
           - os: ubuntu-22.04
             label: Linux
             rust_target: x86_64-unknown-linux-gnu
             bundle: appimage
-            src_name: PlanQuest_Lite_3.0.0_amd64.AppImage
-            out_name: PlanQuest-tauri-3.0.0-amd64.AppImage
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_amd64.AppImage
+            out_name: PlanQuest-tauri-3.1.0-snapshot.1-amd64.AppImage
 
     steps:
       - name: 检出代码
@@ -75,6 +75,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+
+      - name: 版本号唯一真源校验（打 tag 前门禁）
+        run: node tools/check-version.js --ci
 
       - name: 安装 Rust（runner 自带 rustup，零本机依赖）
         uses: dtolnay/rust-toolchain@stable
@@ -147,8 +150,23 @@ jobs:
           VER=$(node -p "require('./tauri-app/src-tauri/tauri.conf.json').version")
           TAG="v${VER}"
           echo "目标 Release: $TAG"
+          # 定稿第七条：prerelease（snapshot/pre/rc）标 prerelease + 不进 latest；光板才进稳定通道
+          CHANNEL=$(node tools/check-version.js --channel)
+          if [ "$CHANNEL" != "stable" ]; then
+            PRE_FLAG="--prerelease"
+            LATEST_FLAG="--make-latest=false"
+            echo "预览通道（$CHANNEL）→ prerelease:true, make_latest:false"
+          else
+            PRE_FLAG=""
+            LATEST_FLAG=""
+            echo "稳定通道 → 可进 latest"
+          fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG · PlanQuest 双版本" --notes "稳定版(Electron) + 轻量版(Tauri) 自动化产物" || true
+            gh release create "$TAG" --title "$TAG · PlanQuest Tauri Edition" \
+              --notes "轻量版（Tauri / Bedrock Edition 位）自动化产物" \
+              $PRE_FLAG $LATEST_FLAG || true
+          else
+            gh release edit "$TAG" $PRE_FLAG $LATEST_FLAG || true
           fi
           gh release upload "$TAG" "artifacts/${{ matrix.out_name }}" --clobber
-          echo "已上传 artifacts/${{ matrix.out_name }} 到 $TAG"
+          echo "已上传 artifacts/${{ matrix.out_name }} 到 $TAG（通道 $CHANNEL）"
