@@ -5,6 +5,20 @@
  */
 'use strict';
 
+/* 局域网组件缺失提示：按运行环境给准确说法，三端文案不再共用同一句，
+   避免网页版冒出「请装最新版 APK」、手机版冒出「Windows 客户端」这种外行话。 */
+function lanMissingMsg() {
+  try {
+    var isNative = !!(window.Capacitor || (window.navigator && /PlanQuestAndroid/i.test(window.navigator.userAgent)));
+    var isDesktop = !!(window.electronAPI || window.__ELECTRON__ ||
+      (window.process && window.process.versions && window.process.versions.electron));
+    if (isNative) return '这个安装包缺少局域网组件，请装最新版 APK';
+    if (isDesktop) return '这个安装包缺少局域网组件，请装最新版 Windows 客户端';
+    return '当前网页版不支持局域网自习房，请用桌面版或手机版';
+  } catch (e) { return '当前环境不支持局域网自习房'; }
+}
+
+
 /* 军团桥接（手机版只能当成员：开服务要监听端口，WebView 做不到）
  * 复用自习房的 LanRoom 原生插件，只是把协议换成了 logger 的批量上报。 */
 let lgPlugin = null;
@@ -847,7 +861,7 @@ window.api = (() => {
     /* 自习房：手机既能开房（原生 ServerSocket），也能加入电脑/别的手机开的房 */
     roomCreate: async (info) => {
       const r = pqroom();
-      if (!r) return { ok: false, message: '这个安装包缺少局域网组件，请装最新版 APK' };
+      if (!r) return { ok: false, message: lanMissingMsg() };
       const o = info || {};
       const type = o.type === 'fun' ? 'fun' : 'study';
       let minutes = 0;
@@ -893,13 +907,13 @@ window.api = (() => {
     },
     roomProbe: async (payload) => {
       const r = pqroom();
-      if (!r) return { ok: false, message: '这个安装包缺少局域网组件，请装最新版 APK' };
+      if (!r) return { ok: false, message: lanMissingMsg() };
       const o = payload || {};
       return r.probe({ ip: o.ip, port: Number(o.port) || 48765, code: o.code });
     },
     roomJoin: async (payload) => {
       const r = pqroom();
-      if (!r) return { ok: false, message: '这个安装包缺少局域网组件，请装最新版 APK' };
+      if (!r) return { ok: false, message: lanMissingMsg() };
       const o = payload || {};
       const ip = String(o.ip || '').trim();
       const port = Number(o.port) || 48765;

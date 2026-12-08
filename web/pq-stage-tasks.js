@@ -186,6 +186,17 @@
       whitelistHits: Array.isArray(b.whitelistHits) ? b.whitelistHits.slice() : [],
       spent: num(payload && payload.spent != null ? payload.spent : (b.spent != null ? b.spent : 0), 0),
       reward: num(payload && payload.reward != null ? payload.reward : (b.reward != null ? b.reward : DEFAULT_REWARD), DEFAULT_REWARD),
+      /* 以下字段与普通计划对齐：图标 / 颜色 / 触发时机 / 提醒时间 / 重复星期 / 完成确认 / 计划内软件。
+         阶段任务用 startDate~endDate 代替「重复星期」决定执行日，但保留 days 以便将来切回普通视图。 */
+      icon: str(payload && payload.icon != null ? payload.icon : b.icon).slice(0, 8),
+      color: str(payload && payload.color != null ? payload.color : b.color) || 'indigo',
+      when: (payload && payload.when === 'boot') || b.when === 'boot' ? 'boot' : 'time',
+      time: str(payload && payload.time != null ? payload.time : b.time) || '09:00',
+      days: Array.isArray(payload && payload.days) ? payload.days.map(num).filter((d) => d >= 0 && d <= 6).slice(0, 7)
+        : (Array.isArray(b.days) ? b.days.slice() : []),
+      needConfirm: !!(payload && payload.needConfirm != null ? payload.needConfirm : b.needConfirm),
+      allowProcs: Array.isArray(payload && payload.allowProcs) ? payload.allowProcs.map(str).filter(Boolean).slice(0, 12)
+        : (Array.isArray(b.allowProcs) ? b.allowProcs.slice() : []),
       createdAt: num(b.createdAt, Date.now()),
       doneAt: num(payload && payload.doneAt != null ? payload.doneAt : (b.doneAt != null ? b.doneAt : 0), 0),
     };

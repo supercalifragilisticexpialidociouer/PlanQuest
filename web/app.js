@@ -229,6 +229,105 @@ function showTextLinkDialog(link, title) {
   ta && ta.select();
 }
 
+/* ================= 批量复制链接 / 传计划：按类别 + 勾选 =================
+ * 类别：全部 / 仅普通 / 仅契约 / 仅阶段 / 自定义勾选。
+ * 链接走 PQTextLink.planLink([...])；传计划走对应 scope 的 .pqplan 导出。
+ * 三端共用同一套 UI，只有最终产出动作不同。 */
+function pickPlansDialog(title, purpose) {
+  return new Promise((resolve) => {
+    const normals = (state.plans || []).filter((p) => !p.contract);
+    const contracts = (state.plans || []).filter((p) => !!p.contract);
+    const stages = (window.PQCoreStage && window.PQCoreStage.list().tasks) || state.stageTasks || [];
+    const total = normals.length + contracts.length + stages.length;
+    if (!total) { toast('还没有可分享的计划', '', true); resolve(null); return; }
+    const row = (kind, id, label, sub) => `
+      <label class="pq-pick-row" data-kind="${kind}" data-id="${esc(id)}">
+        <input type="checkbox" class="pq-pick-cb" data-kind="${kind}" data-id="${esc(id)}" />
+        <span class="pq-pick-name">${esc(label)}</span>
+        <span class="pq-pick-sub">${esc(sub || '')}</span>
+      </label>`;
+    const section = (kind, heading, arr, labelFn, subFn) => arr.length
+      ? `<div class="pq-pick-group"><div class="pq-pick-h"><label><input type="checkbox" class="pq-pick-all" data-kind="${kind}" /> ${heading}（${arr.length}）</label></div>
+         ${arr.map((x) => row(kind, x.id, labelFn(x), subFn(x))).join('')}</div>`
+      : '';
+    const groups =
+      section('normal', '普通计划', normals, (p) => p.title, (p) => `${p.when === 'boot' ? '开机后' : p.time || ''} · +${p.points || 10} 里程`) +
+      section('contract', '契约计划', contracts, (p) => p.title, (p) => '创建不扣里程 · 不可修改') +
+      section('stage', '阶段任务', stages, (t) => t.title, (t) => `${t.startDate || ''} ~ ${t.endDate || ''} · +${t.reward || 10} 里程`);
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    mask.innerHTML = `
+      <div class="modal" style="width:540px;max-height:86vh;overflow:auto">
+        <h2>${esc(title || '选择要分享的计划')}</h2>
+        <p class="form-hint">勾选要${purpose === 'file' ? '传' : '复制链接'}的计划；也可以整类全选。链接可发微信，对方粘贴即可预览导入。</p>
+        <div class="pq-pick-list">${groups}</div>
+        <div class="form-foot">
+          <button class="btn ghost" data-x="cancel">取消</button>
+          <button class="btn ghost" data-x="all">全选全部</button>
+          <button class="btn" data-x="ok">确定（<span id="pq-pick-n">0</span> 项）</button>
+        </div>
+      </div>`;
+    const cbAll = () => Array.prototype.slice.call(mask.querySelectorAll('.pq-pick-cb'));
+    const updateN = () => { const n = mask.querySelector('#pq-pick-n'); if (n) n.textContent = String(cbAll().filter((c) => c.checked).length); };
+    cbAll().forEach((c) => { c.onchange = updateN; });
+    mask.querySelectorAll('.pq-pick-all').forEach((a) => {
+      a.onchange = () => {
+        const kind = a.dataset.kind;
+        mask.querySelectorAll(`.pq-pick-cb[data-kind="${kind}"]`).forEach((c) => { c.checked = a.checked; });
+        updateN();
+      };
+    });
+    mask.addEventListener('change', (e) => {
+      if (!e.target.classList.contains('pq-pick-cb')) return;
+      const kind = e.target.dataset.kind;
+      const all = mask.querySelector(`.pq-pick-all[data-kind="${kind}"]`);
+      if (all) all.checked = Array.prototype.slice.call(mask.querySelectorAll(`.pq-pick-cb[data-kind="${kind}"]`)).every((c) => c.checked);
+    });
+    mask.addEventListener('click', (e) => {
+      const x = e.target.closest('[data-x]') && e.target.closest('[data-x]').dataset.x;
+      if (x === 'cancel' || e.target === mask) { mask.remove(); resolve(null); return; }
+      if (x === 'all') { cbAll().forEach((c) => { c.checked = true; }); mask.querySelectorAll('.pq-pick-all').forEach((a) => { a.checked = true; }); updateN(); return; }
+      if (x === 'ok') {
+        const picked = cbAll().filter((c) => c.checked).map((c) => ({ kind: c.dataset.kind, id: c.dataset.id }));
+        if (!picked.length) { toast('至少选一项', '', true); return; }
+        mask.remove();
+        resolve(picked);
+      }
+    });
+    $('#modal-root').appendChild(mask);
+    updateN();
+  });
+}
+
+/* 把勾选结果换成计划对象数组：普通/契约取 state.plans，阶段取 stageTasks */
+function pickedToPlans(picked) {
+  const out = [];
+  for (const it of picked) {
+    if (it.kind === 'stage') {
+      const t = (state.stageTasks || []).find((x) => x.id === it.id);
+      if (t) out.push(t);
+    } else {
+      const p = (state.plans || []).find((x) => x.id === it.id);
+      if (p) out.push(p);
+    }
+  }
+  return out;
+}
+
+/* 批量复制链接：弹出勾选 → 生成一条包含多份计划的文本链接 */
+async function copyPlansLinks() {
+  const picked = await pickPlansDialog('复制计划链接 · 选择计划', 'link');
+  if (!picked) return;
+  const plans = pickedToPlans(picked);
+  if (!plans.length) return;
+  const link = window.PQTextLink ? PQTextLink.planLink(plans) : '';
+  if (!link) { toast('链接生成失败', '', true); return; }
+  try {
+    await api.clipboardWrite(link);
+    toast(`已复制 ${plans.length} 项计划的链接`, '发到微信，对方粘贴即可预览导入', false);
+  } catch (_) { showTextLinkDialog(link, `${plans.length} 项计划`); }
+}
+
 /* 预览并导入一个文本链接载荷 */
 async function handleTextLinkPayload(payload) {
   const d = PQTextLink.describe(payload);
@@ -1375,7 +1474,10 @@ function renderPlans() {
     </div>
     <div class="section-head">
       <div class="section-title">全部计划</div>
-      <button class="btn" id="add-plan">＋ 新建计划</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn ghost small" id="copy-plan-links" title="可复制全部 / 普通 / 契约 / 阶段，或勾选部分">🔗 复制链接</button>
+        <button class="btn" id="add-plan">＋ 新建计划</button>
+      </div>
     </div>${state.plans.length ? `<div class="plan-grid">${cards}</div>` : `
       <div class="empty"><div class="big"></div><p>还没有计划。设计计划 → 设置提醒时间 → 到点弹窗打卡拿奖励。</p>
       <button class="btn" id="empty-add2">＋ 新建计划</button></div>`}
@@ -1383,6 +1485,7 @@ function renderPlans() {
 
   $('#add-plan') && ($('#add-plan').onclick = () => openPlanForm());
   $('#empty-add2') && ($('#empty-add2').onclick = () => openPlanForm());
+  $('#copy-plan-links') && ($('#copy-plan-links').onclick = copyPlansLinks);
 
   $$('[data-toggle]').forEach((el) => {
     el.onclick = async () => {
@@ -4986,18 +5089,23 @@ async function openInviteDialog() {
   document.body.appendChild(mask);
   mask.addEventListener('click', async (e) => {
     const t = e.target;
-    if (t === mask || t.dataset.close) return mask.remove();
-    if (t.dataset.companion) {
+    if (t === mask || t.closest('[data-close]')) return mask.remove();
+    /* 用 closest 取按钮：点到按钮里的文字 / 图标也能命中，避免「点不动」。 */
+    const compBtn = t.closest('[data-companion]');
+    if (compBtn) {
+      if (compBtn.disabled) return;
       const r = await api.roomCompanion(true);
-      if (r && r.ok) { toast('阿刺进房了 ', r.message); t.textContent = '已进房'; t.disabled = true; }
-      else toast((r && r.message) || '拉入失败', '', true);
+      if (r && r.ok) { toast('阿刺进房了', r.message || ''); compBtn.textContent = '已进房'; compBtn.disabled = true; }
+      else toast((r && r.message) || '拉入失败，先确认自己已进房', '', true);
       return;
     }
-    if (t.dataset.inv) {
-      const r = await api.roomInvite({ ip: t.dataset.inv, port: Number(t.dataset.port) });
+    const invBtn = t.closest('[data-inv]');
+    if (invBtn) {
+      if (invBtn.disabled) return;
+      const r = await api.roomInvite({ ip: invBtn.dataset.inv, port: Number(invBtn.dataset.port) });
       if (r.ok) {
-        t.textContent = '已邀请';
-        t.disabled = true;
+        invBtn.textContent = '已邀请';
+        invBtn.disabled = true;
       } else toast(r.message || '邀请失败', '', true);
     }
   });
@@ -10979,10 +11087,27 @@ function stageAciSay(scene, payload) {
   try {
     if (window.PQStageBanter && typeof window.PQStageBanter.say === 'function') {
       const line = window.PQStageBanter.say(scene, payload || {}, state);
-      if (line && window.PQAlly && typeof window.PQAlly.card === 'function') {
-        window.PQAlly.card(line.kind || 'chat', {
-          title: line.title || '阿刺', body: line.body || String(line), mood: line.mood || 'calm',
-        });
+      if (line) {
+        const text = line.body || String(line);
+        /* 阿刺说的话三处同步：① 直接进阿刺聊天面板（和手动聊天同一条渲染路径）
+           ② 右上角消息弹窗（和好友 / 军团 / 自习房消息一样）③ 右下角浮层卡片（即时反馈）。 */
+        if (window.PQBuddy && typeof window.PQBuddy.push === 'function') {
+          try { window.PQBuddy.push('bud', text); } catch (_) {}
+        }
+        if (msgCenter && typeof msgCenter.push === 'function') {
+          try {
+            msgCenter.push({
+              kind: 'aci', convId: 'aci', name: '阿刺', avatar: '刺',
+              from: '阿刺', text, id: 'aci-stage-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            });
+            paintNavDots();
+          } catch (_) {}
+        }
+        if (window.PQAlly && typeof window.PQAlly.card === 'function') {
+          window.PQAlly.card(line.kind || 'chat', {
+            title: line.title || '阿刺', body: text, mood: line.mood || 'calm',
+          });
+        }
       }
       return line;
     }

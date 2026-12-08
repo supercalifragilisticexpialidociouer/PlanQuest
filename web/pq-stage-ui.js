@@ -210,7 +210,8 @@
       + '</div>';
   }
 
-  /* 日历框选高亮：不重绘整页，只给区间内的格子加 selected 样式 */
+  /* 日历框选高亮：不重绘整页，只给区间内的格子加 selected 样式
+     跨月时锚点可能不在当前网格里：仍按日期字符串比较，落在本月的区间自然会亮起。 */
   function highlightRange() {
     var a = ui.rangeAnchor, z = ui.rangeHover;
     if (!a || !z) return;
@@ -220,6 +221,31 @@
       if (k >= a && k <= z) cell.classList.add('selected');
       else if (!ui.selected.length) cell.classList.remove('selected');
     });
+  }
+
+  /* 按住鼠标拖动时滚滚轮 → 翻到上一个/下一个月继续框选。
+     只换日历网格，不重置 dragging / rangeAnchor，滑过的日期仍会实时高亮。
+     滚轮方向：deltaY>0 向下滚 = 下个月，<0 = 上个月（符合日历直觉）。 */
+  function wheelWhileDragging(e) {
+    if (!ui.dragging) return;
+    // 只处理日历范围内的滚轮，别拦住页面其它区域的滚动
+    var t = e.target;
+    var cal = viewEl && viewEl.querySelector('.st-cal');
+    if (!cal || (t !== cal && !cal.contains(t))) return;
+    e.preventDefault();
+    var now = Date.now();
+    if (now - (ui.lastWheelAt || 0) < 180) return; // 节流：一次滚轮手势只翻一月
+    ui.lastWheelAt = now;
+    if (ui.viewMode === 'week') {
+      ui.anchor = T.shiftDate(ui.anchor, e.deltaY > 0 ? 7 : -7);
+    } else {
+      ui.anchor = shiftMonth(e.deltaY > 0 ? 1 : -1);
+    }
+    paint();                    // 重绘新月份的日历（bind 会重新接上单元格事件）
+    highlightRange();           // 跨月区间：让本月落在区间里的格子继续高亮
+    var tip = q('#st-tip');
+    if (tip) tip.style.display = 'none';
+    aciSay(e.deltaY > 0 ? 'next' : 'prev');
   }
 
   /* ---------------- 主渲染 ---------------- */
@@ -395,30 +421,67 @@
     var startVal = t ? (t.startDate || t.date) : ((range && range.start) || defaultDate || today());
     var endVal = t ? (t.endDate || t.startDate || t.date) : ((range && range.end) || defaultDate || today());
     var mask = document.createElement('div');
-    /* 表单结构与普通任务一致：form-row / form-label / input / textarea / select；
-       阶段任务特有的只是「开始日期 / 结束日期」两项（普通任务用重复星期）。 */
+    /* 表单字段与普通任务完全对齐：名称 / 备注 / 图标 / 颜色 / 触发时机 / 提醒时间 /
+       打卡里程 / 完成确认 / 计划内需要的软件；阶段任务额外多「开始日期 / 结束日期」。
+       普通任务用「重复星期」决定执行日，阶段任务用起止日期区间。 */
+    var ICON_KEYS = ['book', 'code', 'run', 'write', 'music', 'clean', 'call', 'idea', 'water', 'focus'];
+    var COLORS = { mint: '#17cda8', indigo: '#7c6cff', coral: '#ff6b81', amber: '#ffb454', violet: '#a855f7', sky: '#38bdf8' };
+    function iconHtml(k) {
+      return (typeof planIconSvg === 'function') ? planIconSvg(k) : '';
+    }
+    var curIcon = t && t.icon ? t.icon : 'book';
+    var curColor = t && t.color ? t.color : 'indigo';
+    var curWhen = t && t.when === 'boot' ? 'boot' : 'time';
+    var curTime = t && t.time ? t.time : '09:00';
+    var curProc = (t && Array.isArray(t.allowProcs) ? t.allowProcs : []).join(', ');
     mask.innerHTML = ''
       + '<div class="modal-mask" id="st-edit-mask">'
-      + '  <div class="modal" style="width:480px">'
+      + '  <div class="modal" style="width:520px;max-height:88vh;overflow:auto">'
       + '    <h2>' + (isEdit ? '编辑阶段任务' : '新建阶段任务') + '</h2>'
-      + '    <p class="st-md-sub">' + (isEdit
-        ? '改已有任务要输守护密码——哪怕一个字没动。描述里新增「计划内需要的软件」才扣 10 里程。'
-        : '和新建计划一样，只是把「重复星期」换成「开始 / 结束日期」。描述含「计划内需要的软件」扣 10 里程。') + '</p>'
-      + '    <div class="form-row"><label class="form-label">任务名称</label>'
-      + '      <input class="input" type="text" id="st-f-title" maxlength="50" value="' + esc(t ? t.title : '') + '" placeholder="例如：写完论文初稿" /></div>'
+      + (isEdit
+        ? '    <p class="st-md-sub">修改已有任务需要守护密码。只有这里新增「计划内需要的软件」才扣 10 里程。</p>'
+        : '')
+      + '    <div class="form-row"><label class="form-label">计划名称</label>'
+      + '      <input class="input" type="text" id="st-f-title" maxlength="50" value="' + esc(t ? t.title : '') + '" placeholder="例如：晨间阅读" /></div>'
       + '    <div class="form-row"><label class="form-label">备注（可选）</label>'
       + '      <textarea class="textarea" id="st-f-desc" maxlength="200" rows="3" placeholder="具体要做什么？">' + esc(t ? t.desc : '') + '</textarea></div>'
+      + '    <div class="form-row"><label class="form-label">图标</label>'
+      + '      <div class="emoji-row" id="st-f-emoji">' + ICON_KEYS.map(function (k) {
+        return '<button type="button" class="emoji-opt icon-opt ' + (k === curIcon ? 'sel' : '') + '" data-v="' + k + '" title="' + k + '">' + iconHtml(k) + '</button>';
+      }).join('') + '</div></div>'
+      + '    <div class="form-row"><label class="form-label">颜色</label>'
+      + '      <div class="color-row" id="st-f-color">' + Object.keys(COLORS).map(function (k) {
+        return '<button type="button" class="color-opt ' + (k === curColor ? 'sel' : '') + '" data-v="' + k + '" style="background:' + COLORS[k] + '"></button>';
+      }).join('') + '</div></div>'
+      + '    <div class="form-row"><label class="form-label">触发时机</label>'
+      + '      <div class="day-picker" id="st-f-when">'
+      + '        <button type="button" class="day-opt ' + (curWhen !== 'boot' ? 'sel' : '') + '" data-v="time">⏰ 定时时间</button>'
+      + '        <button type="button" class="day-opt ' + (curWhen === 'boot' ? 'sel' : '') + '" data-v="boot">开机后提醒</button>'
+      + '      </div>'
+      + '      <div class="form-hint">选「开机后提醒」：会自动开启开机自启；每次开机后弹窗提醒，不需要固定时间。</div></div>'
       + '    <div class="form-row" style="display:flex;gap:14px">'
-      + '      <div style="flex:1"><label class="form-label">开始日期（执行的天）</label>'
+      + '      <div style="flex:1"><label class="form-label">提醒时间</label>'
+      + '        <input type="time" class="input" id="st-f-time" value="' + esc(curTime) + '"' + (curWhen === 'boot' ? ' disabled style="opacity:.4"' : '') + ' /></div>'
+      + '      <div style="flex:1"><label class="form-label">打卡里程（5~200）</label>'
+      + '        <input type="number" class="input" id="st-f-reward" min="5" max="200" value="' + (t ? (Number(t.reward) || 10) : 10) + '" /></div>'
+      + '    </div>'
+      + '    <div class="form-row" style="display:flex;gap:14px">'
+      + '      <div style="flex:1"><label class="form-label">开始日期</label>'
       + '        <input class="input" type="date" id="st-f-start" value="' + esc(startVal) + '" /></div>'
       + '      <div style="flex:1"><label class="form-label">结束日期</label>'
       + '        <input class="input" type="date" id="st-f-end" value="' + esc(endVal) + '" /></div>'
       + '    </div>'
-      + '    <div class="form-hint">区间内每天都算执行日，完成一次即算完成；也可以在日历上按住鼠标拖动 / 手指滑动框选。</div>'
-      + '    <div class="form-row" style="display:flex;gap:14px">'
-      + '      <div style="flex:1"><label class="form-label">打卡里程（5~200）</label>'
-      + '        <input class="input" type="number" id="st-f-reward" min="5" max="200" value="' + (t ? (Number(t.reward) || 10) : 10) + '" /></div>'
-      + '    </div>'
+      + '    <div class="form-hint">区间内每天都算执行日，完成一次即算完成；也可以在日历上按住鼠标拖动 / 手指滑动框选，按住时滚滚轮可翻到上个月 / 下个月继续框选。</div>'
+      + '    <div class="form-row"><label class="form-label">完成确认</label>'
+      + '      <div class="day-picker" id="st-f-confirm">'
+      + '        <button type="button" class="day-opt ' + (t && t.needConfirm ? 'sel' : '') + '" data-v="1">需密码确认</button>'
+      + '      </div>'
+      + '      <div class="form-hint">开启后，打卡先记为「待验证」；要真正完成、拿到里程，必须在主界面输入守护密码验证——防止顺手点掉。</div></div>'
+      + '    <div class="form-row"><label class="form-label">计划内需要的软件（可选）</label>'
+      + '      <select class="select" id="st-f-procs-pick" style="margin-bottom:8px"><option value="">从运行中的进程选择…</option></select>'
+      + '      <input class="input" id="st-f-procs" maxlength="120" placeholder="例如：chrome, wechat, vscode（逗号分隔）" value="' + esc(curProc) + '" />'
+      + '      <div class="form-hint">计划时段内放行这些软件，累计使用不超过 <b>1 小时</b>；用满后按普通软件处理。<br/>不能与黑名单 / 灰名单重叠，重叠的会被自动剔除。<br/>只有这里<b>新增非白名单普通软件</b>时才扣 10 里程；改标题、时间、星期不扣分。'
+      + '      </div></div>'
       + (isEdit ? '<div class="form-row"><label class="form-label">守护密码（编辑必填）</label><input class="input" type="password" id="st-f-pw" placeholder="输入守护密码" /></div>' : '')
       + '    <div class="form-foot">'
       + '      <button class="btn ghost" data-fe="cancel">取消</button>'
@@ -428,17 +491,72 @@
       + '</div>';
     var node = mask.firstElementChild;
     document.getElementById('modal-root').appendChild(node);
+
+    /* 选择型控件：图标 / 颜色 / 完成确认 单选；触发时机切换禁用时间输入 */
+    function bindSingle(sel) {
+      Array.prototype.slice.call(node.querySelectorAll(sel + ' [data-v]')).forEach(function (b) {
+        b.onclick = function () {
+          Array.prototype.slice.call(node.querySelectorAll(sel + ' .sel')).forEach(function (x) { x.classList.remove('sel'); });
+          b.classList.add('sel');
+        };
+      });
+    }
+    bindSingle('#st-f-emoji');
+    bindSingle('#st-f-color');
+    bindSingle('#st-f-when');
+    bindSingle('#st-f-confirm');
+    Array.prototype.slice.call(node.querySelectorAll('#st-f-when [data-v]')).forEach(function (b) {
+      var orig = b.onclick;
+      b.onclick = function () {
+        orig();
+        var timeInput = node.querySelector('#st-f-time');
+        if (timeInput) {
+          if (b.dataset.v === 'boot') { timeInput.setAttribute('disabled', ''); timeInput.style.opacity = '.4'; }
+          else { timeInput.removeAttribute('disabled'); timeInput.style.opacity = ''; }
+        }
+      };
+    });
+    /* 从运行中的进程挑选，和普通任务一致 */
+    Promise.resolve(api().guardProcesses ? api().guardProcesses() : []).then(function (procs) {
+      var sel = node.querySelector('#st-f-procs-pick');
+      if (!sel || !procs || !procs.length) return;
+      sel.innerHTML = '<option value="">从运行中的进程选择…</option>' + procs.map(function (p) {
+        return '<option value="' + esc(p.name) + '">' + esc(p.name) + '</option>';
+      }).join('');
+      sel.onchange = function () {
+        var v = sel.value;
+        if (!v) return;
+        var input = node.querySelector('#st-f-procs');
+        var cur = (input.value || '').split(/[,，;；\s]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+        if (!cur.some(function (x) { return x.toLowerCase() === v.toLowerCase(); })) cur.push(v);
+        input.value = cur.join(', ');
+        sel.value = '';
+      };
+    }).catch(function () {});
+
     node.addEventListener('click', function (e) {
       var act = e.target.closest('[data-fe]') && e.target.closest('[data-fe]').dataset.fe;
       if (act === 'cancel' || e.target === node) { node.remove(); aciSay('cancelEdit'); return; }
       if (act === 'save') {
+        var whenSel = node.querySelector('#st-f-when .sel');
+        var when = whenSel && whenSel.dataset.v === 'boot' ? 'boot' : 'time';
+        var iconSel = node.querySelector('#st-f-emoji .sel');
+        var colorSel = node.querySelector('#st-f-color .sel');
+        var allowProcs = (node.querySelector('#st-f-procs').value || '')
+          .split(/[,，;；\s]+/).map(function (x) { return x.trim().replace(/\.exe$/i, ''); }).filter(Boolean).slice(0, 12);
         var payload = {
           id: t ? t.id : undefined,
           title: node.querySelector('#st-f-title').value.trim(),
           desc: node.querySelector('#st-f-desc').value,
           startDate: node.querySelector('#st-f-start').value,
           endDate: node.querySelector('#st-f-end').value,
+          icon: iconSel ? iconSel.dataset.v : 'book',
+          color: colorSel ? colorSel.dataset.v : 'indigo',
+          when: when,
+          time: when === 'boot' ? (t && t.time ? t.time : '09:00') : (node.querySelector('#st-f-time').value || '09:00'),
           reward: node.querySelector('#st-f-reward') ? Number(node.querySelector('#st-f-reward').value) || 10 : 10,
+          needConfirm: !!node.querySelector('#st-f-confirm .sel'),
+          allowProcs: allowProcs,
           password: isEdit ? (node.querySelector('#st-f-pw') || {}).value : undefined,
         };
         if (!payload.title) { toast('标题不能为空', '', true); return; }
@@ -608,6 +726,9 @@
     if (!rangeListenerBound) {
       document.addEventListener('mouseup', function () { if (ui.onRangeDone) ui.onRangeDone(); });
       document.addEventListener('touchend', function () { if (ui.onRangeDone) ui.onRangeDone(); });
+      // 按住拖动时滚轮翻月继续框选。绑 document 级、只绑一次——
+      // 绑在 .st-cal 上会因每次 paint 重建 DOM 而失效。
+      document.addEventListener('wheel', wheelWhileDragging, { passive: false });
       rangeListenerBound = true;
     }
     // 面板操作

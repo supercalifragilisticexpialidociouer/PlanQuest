@@ -307,9 +307,71 @@ begin
   end;
 end;
 
+{ 带实时进度的大文件下载（仅用于 Gitee 分卷）：
+  原来的 ewWaitUntilTerminated 会冻结向导，70MB 分卷下载期间界面毫无变化，用户以为卡死。
+  这里用 ewNoWait 启动 curl，轮询目标文件大小实时更新状态文字；curl 完成写标记文件，
+  据此判断成功/失败（失败保留半截文件供下次 continue-at 续传）。CfgExtra 是 curl config 行，
+  例如 'continue-at = -' 表示断点续传，空串表示从头下。 }
+function DownloadToProgress(const Url, Target, CfgExtra, LabelText: string): Boolean;
+var
+  Bat, Cfg, Mark, ErrFile: string;
+  RC, Ticks: Integer;
+  Size: Int64;
+  L: TStringList;
+begin
+  Result := False;
+  Mark := Target + '.ok';
+  DeleteFile(Mark);
+  ErrFile := AddBackslash(ExpandConstant('{localappdata}')) + 'Temp\pq-curl-last.log';
+  Cfg := AddBackslash(ExpandConstant('{tmp}')) + 'pq-dl.cfg';
+  Bat := AddBackslash(ExpandConstant('{tmp}')) + 'pq-dl.bat';
+
+  L := TStringList.Create;
+  try
+    L.Add('url = "' + Url + '"');
+    L.Add('output = "' + Target + '"');
+    L.Add('stderr = "' + ErrFile + '"');
+    L.Add('location');
+    L.Add('fail');
+    L.Add('silent');
+    L.Add('show-error');
+    L.Add('retry = 3');
+    L.Add('retry-delay = 3');
+    L.Add('retry-all-errors');
+    L.Add('connect-timeout = 15');
+    L.Add('speed-time = 30');
+    L.Add('speed-limit = 1024');
+    L.Add('max-time = 7200');
+    if CfgExtra <> '' then L.Add(CfgExtra);
+    L.SaveToFile(Cfg);
+
+    L.Clear;
+    L.Add('@echo off');
+    L.Add('"' + ExpandConstant('{sys}') + 'curl.exe" --config "' + Cfg + '"');
+    L.Add('if not errorlevel 1 echo ok > "' + Mark + '"');
+    L.SaveToFile(Bat);
+  finally
+    L.Free;
+  end;
+
+  if not Exec(Bat, '', ExpandConstant('{tmp}'), SW_HIDE, ewNoWait, RC) then Exit;
+  Ticks := 0;
+  repeat
+    Sleep(200);
+    Inc(Ticks);
+    Size := FileSize64(Target);
+    WizardForm.StatusLabel.Caption := LabelText + ' · 已下载 ' + IntToStr(Size div 1048576) + ' MB…';
+    WizardForm.StatusLabel.Update;
+    if Ticks > 36000 then Break; { 200ms × 36000 = 2 小时兜底，避免死循环 }
+  until FileExists(Mark);
+  DeleteFile(Bat);
+  DeleteFile(Cfg);
+  Result := FileExists(Mark) and FileExists(Target);
+end;
+
 function DownloadGiteeZip(const Ver, Target: string): Boolean;
 var
-  TmpDir, Base, Part, Name, Extra: string;
+  TmpDir, Base, Part, Name, CfgExtra, StatusText: string;
   Names: array[0..2] of string;
   I, N: Integer;
   Buf: string;
@@ -331,12 +393,11 @@ begin
     CurSize := FileSize64(Part);
     if CurSize = ExpSize then Continue; { 上一轮已下完，不重复拉 }
     if CurSize > ExpSize then DeleteFile(Part);
-    Extra := '';
-    if FileSize64(Part) > 0 then Extra := '-C - ';
-    WizardForm.StatusLabel.Caption := '正在从 Gitee 下载 ' + Ver + ' 绿色包（分卷 ' +
-      IntToStr(I + 1) + '/3，网络慢时请稍候，失败会自动换源）…';
-    WizardForm.StatusLabel.Update;
-    if not DownloadToEx(Base + Name, Part, Extra) then
+    CfgExtra := '';
+    if FileSize64(Part) > 0 then CfgExtra := 'continue-at = -';
+    StatusText := '正在从 Gitee 下载 ' + Ver + ' 绿色包（分卷 ' +
+      IntToStr(I + 1) + '/3，失败会自动换源）';
+    if not DownloadToProgress(Base + Name, Part, CfgExtra, StatusText) then
     begin
       { 断流保留半截文件，下一轮/下一次运行可续传 }
       Exit;
