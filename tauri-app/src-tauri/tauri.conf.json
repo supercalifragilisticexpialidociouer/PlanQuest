@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PlanQuest",
+  "productName": "PlanQuest Lite",
   "version": "3.0.0",
-  "identifier": "com.planquest.app",
+  "identifier": "com.planquest.lite",
   "build": {
-    "beforeDevCommand": "node tools/sync-frontend.js",
+    "beforeDevCommand": "node ../../tools/sync-frontend.js",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "node tools/sync-frontend.js",
+    "beforeBuildCommand": "node ../../tools/sync-frontend.js",
     "frontendDist": "../frontend"
   },
   "app": {
@@ -25,7 +25,7 @@
     ],
     "security": {
       "csp": null,
-      "capabilities": []
+      "capabilities": ["default"]
     }
   },
   "bundle": {
@@ -35,7 +35,10 @@
     "category": "Productivity",
     "shortDescription": "计划打卡奖励助手",
     "longDescription": "PlanQuest：开机自启、定时提醒、名单守护、堡垒模式、阿刺陪伴。",
-    "windows": { "nsis": {}, "wix": {} },
+    "windows": {
+      "nsis": { "installDir": "$LOCALAPPDATA\\PlanQuest Lite", "createDesktopShortcut": "always" },
+      "wix": {}
+    },
     "macOS": { "minimumSystemVersion": "10.15" },
     "linux": { "deb": {} }
   }
