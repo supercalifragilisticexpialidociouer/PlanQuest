@@ -1,0 +1,125 @@
+name: Tauri 三端构建
+
+# 手动触发，或打 v* 标签时触发；三个平台并行出包，重命名成官网期待的名字后上传 Release。
+# 本机零 Rust / 零 MSVC：rustup、VS Build Tools、macOS SDK、Linux webkit 依赖全由 runner 提供。
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: 构建 ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+            rust_target: x86_64-pc-windows-msvc
+            bundle: nsis
+            src_name: PlanQuest_Lite_3.0.0_x64-setup.exe
+            out_name: PlanQuest-tauri-3.0.0-setup.exe
+          - os: macos-latest
+            label: macOS-ARM
+            rust_target: aarch64-apple-darwin
+            bundle: dmg
+            src_name: PlanQuest_Lite_3.0.0_aarch64.dmg
+            out_name: PlanQuest-tauri-3.0.0-aarch64.dmg
+          - os: ubuntu-22.04
+            label: Linux
+            rust_target: x86_64-unknown-linux-gnu
+            bundle: appimage
+            src_name: PlanQuest_Lite_3.0.0_amd64.AppImage
+            out_name: PlanQuest-tauri-3.0.0-amd64.AppImage
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 安装 Rust（runner 自带 rustup，零本机依赖）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust 构建缓存
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri-app/src-tauri
+
+      # Linux runner 需装 WebKitGTK / AppIndicator 等原生开发库
+      - name: 安装 Linux 原生依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev \
+            build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
+      # Windows 的 MSVC、macOS 的 Xcode CLT 都由 runner 镜像预装，无需额外步骤
+
+      - name: 安装 Tauri CLI
+        working-directory: tauri-app
+        run: npm install
+
+      - name: 同步前端（web/ -> tauri-app/frontend/）
+        working-directory: tauri-app
+        run: node ../tools/sync-frontend.js
+
+      - name: 构建 ${{ matrix.bundle }} 包
+        working-directory: tauri-app
+        run: npx tauri build --target ${{ matrix.rust_target }} --bundles ${{ matrix.bundle }}
+
+      - name: 重命名产物为官网链接名
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="tauri-app/src-tauri/target/${{ matrix.rust_target }}/release/bundle"
+          echo "bundle 目录内容："
+          find "$BUNDLE_DIR" -maxdepth 2 -type f 2>/dev/null | head -40
+          SRC=$(find "$BUNDLE_DIR" -type f -name '${{ matrix.src_name }}' | head -1)
+          if [ -z "$SRC" ]; then
+            echo "::error::未找到产物 ${{ matrix.src_name }}，尝试按扩展名兜底"
+            case '${{ matrix.bundle }}' in
+              nsis)     SRC=$(find "$BUNDLE_DIR/nsis" -type f -name '*-setup.exe' | head -1) ;;
+              dmg)      SRC=$(find "$BUNDLE_DIR/dmg" -type f -name '*.dmg' | head -1) ;;
+              appimage) SRC=$(find "$BUNDLE_DIR/appimage" -type f -name '*.AppImage' | head -1) ;;
+            esac
+          fi
+          if [ -z "$SRC" ]; then echo "::error::兜底也没找到产物"; exit 1; fi
+          mkdir -p artifacts
+          cp "$SRC" "artifacts/${{ matrix.out_name }}"
+          echo "产物：$SRC -> artifacts/${{ matrix.out_name }}"
+
+      - name: 上传构建产物（供核对）
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.label }}
+          path: artifacts/${{ matrix.out_name }}
+          if-no-files-found: error
+
+      - name: 附加到 v3.0.0 Release（官网下载源）
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VER=$(node -p "require('./tauri-app/src-tauri/tauri.conf.json').version")
+          TAG="v${VER}"
+          echo "目标 Release: $TAG"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG · Tauri 三端" --notes "Tauri 版自动化构建产物（Windows/macOS/Linux）" || true
+          fi
+          gh release upload "$TAG" "artifacts/${{ matrix.out_name }}" --clobber
+          echo "已上传 artifacts/${{ matrix.out_name }} 到 $TAG"

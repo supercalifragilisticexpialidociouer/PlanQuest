@@ -29,3 +29,9 @@ tools/Output/
 tauri-app/frontend/
 tauri-app/src-tauri/target/
 tauri-app/node_modules/
+
+# 本地凭证（绝不入库）
+.pq-gh-token
+.pq-gitee-token
+.pq-rel-id
+.pq-upload-body.json
