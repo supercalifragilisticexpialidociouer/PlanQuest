@@ -34,7 +34,18 @@
     },
 
     async notify(payload) {
-      try { await native.notify(payload || {}); return { ok: true }; }
+      const o = payload || {};
+      let id = o.id;
+      if (!id) {
+        if (o.planId) {
+          const d = new Date();
+          const p2 = (n) => String(n).padStart(2, '0');
+          id = o.planId + '@' + d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+        } else {
+          id = 'js-' + Date.now();
+        }
+      }
+      try { await native.notify({ ...o, id }); return { ok: true }; }
       catch (e) { return { ok: false }; }
     },
 
@@ -80,6 +91,51 @@
 
     async goHome() {
       try { await native.goHome(); return { ok: true }; } catch (e) { return { ok: false }; }
+    },
+
+    /* ---------------- 原生堡垒 ---------------- */
+    async fortressInfo() {
+      try { return await native.fortressInfo(); }
+      catch (e) { return { on: false, locked: false, remainMs: 0, attemptsLeft: 3, deviceAdmin: false, usageStats: false, serviceRunning: false }; }
+    },
+
+    async fortressSet(on) {
+      try { return await native.fortressSet({ on: !!on }); } catch (e) { return { ok: false }; }
+    },
+
+    /* 堡垒密码校验（3错锁5分钟，原生落盘） */
+    async fortressVerify(password) {
+      try { return await native.fortressVerify({ password }); }
+      catch (e) { return { ok: false, message: String(e) }; }
+    },
+
+    async fortressAttemptStatus() {
+      try { return await native.fortressAttemptStatus(); }
+      catch (e) { return { locked: false, remainMs: 0, attemptsLeft: 3 }; }
+    },
+
+    async fortressPause(minutes) {
+      try { return await native.fortressPause({ minutes: minutes || 15 }); } catch (e) { return { ok: false }; }
+    },
+
+    async requestDeviceAdmin() {
+      try { return await native.requestDeviceAdmin(); } catch (e) { return { ok: false, message: String(e) }; }
+    },
+
+    async removeDeviceAdmin() {
+      try { return await native.removeDeviceAdmin(); } catch (e) { return { ok: false }; }
+    },
+
+    async fortressRecoveryInfo() {
+      try { return await native.fortressRecoveryInfo(); } catch (e) { return { hasRecovery: false, cooldownUntil: 0 }; }
+    },
+
+    async fortressRecover(code) {
+      try { return await native.fortressRecover({ code }); } catch (e) { return { ok: false }; }
+    },
+
+    async fortressMeltRequest() {
+      try { return await native.fortressMeltRequest(); } catch (e) { return { ok: false }; }
     },
 
     /* 原生 → JS 事件 */

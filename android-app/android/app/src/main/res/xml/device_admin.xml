@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies>
+        <!-- 只申请"增加卸载摩擦"相关策略，不做锁屏密码/加密等强策略 -->
+        <force-lock />
+        <wipe-data />
+    </uses-policies>
+</device-admin>

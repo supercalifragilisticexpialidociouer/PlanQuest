@@ -503,6 +503,9 @@ window.api = (() => {
 
     /* 守护 */
     guardInfo: async () => guardian.publicInfo(),
+    /* 守护密码反暴力门禁：只校验+计数，不执行业务；供密码弹窗显示"剩余次数/锁定倒计时" */
+    guardCheckPassword: async (pw) => (typeof guardian.verifyGuarded === 'function' ? guardian.verifyGuarded(pw) : { ok: guardian.verify(pw) }),
+    guardAttemptStatus: async () => (typeof guardian.attemptStatus === 'function' ? guardian.attemptStatus() : { locked: false, remainMs: 0, attemptsLeft: 3 }),
     guardSetup: (info) => guardSetup(info || {}),
     guardSetLists: (p) => guardSetLists(p || {}),
     /* 忘记守护密码：三重保险（网页端验证码在软件内显示，不发信） */

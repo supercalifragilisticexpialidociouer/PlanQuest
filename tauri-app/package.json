@@ -1,0 +1,15 @@
+{
+  "name": "planquest-tauri",
+  "version": "3.0.0",
+  "private": true,
+  "description": "PlanQuest Tauri 三端版（Windows / macOS / Linux）",
+  "scripts": {
+    "sync": "node ../tools/sync-frontend.js",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "node ../tools/sync-frontend.js && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PlanQuest",
+  "version": "3.0.0",
+  "identifier": "com.planquest.app",
+  "build": {
+    "beforeDevCommand": "node tools/sync-frontend.js",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "node tools/sync-frontend.js",
+    "frontendDist": "../frontend"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "PlanQuest",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 600,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true,
+        "transparent": false
+      }
+    ],
+    "security": {
+      "csp": null,
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico", "icons/icon.icns"],
+    "category": "Productivity",
+    "shortDescription": "计划打卡奖励助手",
+    "longDescription": "PlanQuest：开机自启、定时提醒、名单守护、堡垒模式、阿刺陪伴。",
+    "windows": { "nsis": {}, "wix": {} },
+    "macOS": { "minimumSystemVersion": "10.15" },
+    "linux": { "deb": {} }
+  }
+}

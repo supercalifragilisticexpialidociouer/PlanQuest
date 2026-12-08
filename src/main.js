@@ -50,11 +50,30 @@ const identityLib = require('./pq-identity');
 const cognitionLib = require('./pq-cognition');
 /* 堡垒模式（自愿开启 · 守护密码锁定 · 恢复码 · 身份熔断） */
 const fortress = require('./pq-fortress');
+/* 堡垒系统锁定项：可选禁用任务管理器 / CMD / regedit / Ctrl+Alt+Del / 杀进程命令 */
+const lockdown = require('./pq-lockdown');
+/* 目录保护（可选组件）：安装时勾选才启用，检测安装目录改名/删文件 */
+const dirGuard = require('./pq-dirguard');
 /* 一把钥匙：堡垒不再单独持有密码，改为复用全局守护密码（用户可感知的「一套密码开所有锁」） */
 fortress.setGuardAdapter({
   hasPassword: () => guardian.hasPassword(),
   verify: (pw) => guardian.verify(pw),
+  verifyGuarded: (pw) => guardian.verifyGuarded(pw),
 });
+/* 守护密码校验失败统一出口：把锁定态透传给 UI（按钮置灰 + 倒计时） */
+function pwDeny(v) {
+  return { ok: false, needPassword: true, locked: !!(v && v.locked), remainMs: (v && v.remainMs) || 0,
+           attemptsLeft: v && typeof v.attemptsLeft === 'number' ? v.attemptsLeft : null,
+           reason: '密码错误次数过多，请等待 5 分钟' };
+}
+
+/* 守护密码校验失败统一出口：把锁定态透传给 UI（按钮置灰 + 倒计时） */
+function pwDeny(v) {
+  return { ok: false, needPassword: true, locked: !!(v && v.locked), remainMs: (v && v.remainMs) || 0,
+           attemptsLeft: v && typeof v.attemptsLeft === 'number' ? v.attemptsLeft : null,
+           reason: '密码错误次数过多，请等待 5 分钟' };
+}
+
 /* 规则集市：JSON 配置驱动的反应规则（条件命中→动作），纯查表无代码执行 */
 const rulesEngine = require('./pq-rules');
 const ruleTemplates = require('./pq-rule-templates');
@@ -69,6 +88,8 @@ const contractFine = require('./contract-fine');
 const stageTasks = require('./pq-stage-tasks');
 
 const APP_NAME = 'PlanQuest';
+/* taskkill 被 IFEO 重定向到这里时，只弹提示就退出，不启动主程序 */
+if (typeof handleLockBlockedArg === 'function' && handleLockBlockedArg()) { /* 退出中 */ }
 app.setName(APP_NAME);
 // 会议语音：允许远端音频在无用户手势时自动播放（连上即听见，符合会议软件习惯）
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -117,6 +138,9 @@ let unlistedWindow = null;
 let quitting = false;
 /* 堡垒模式：密码验证通过后允许「下一次」关闭/退出（一次性，用完即焚） */
 let fortressAllowCloseOnce = false;
+/* 堡垒三层进程守护：主进程 ← 守护进程(PowerShell) ← 计划服务(Windows 计划任务)。
+   守护进程用 powershell.exe，避开 Electron 单实例锁与 clearStaleInstances 的同名清理。 */
+let watchdogChild = null;
 /* 身份系统：退出前已确认（扣钱 / 用券）后放行这一次关闭 */
 let identityQuitAllow = false;
 /* 系统正在关机 / 注销：这时候一律不拦，也不能把弹窗糊到用户脸上 */
@@ -582,6 +606,8 @@ function fortressApplyWindow() {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(fortressEngaged(), 'screen-saver');
   } catch (_) {}
   try { buildTrayMenu(); } catch (_) {}
+  /* 三层守护随堡垒启停：堡垒在 → 盯进程；堡垒解除 → 撤守护 */
+  try { if (fortressEngaged()) watchdogStart(); else watchdogStop(); } catch (_) {}
 }
 function fortressSync() {
   /* 状态归一化：冷静期到点激活 / 熔断到点自动解除（写违约档案） */
@@ -608,6 +634,261 @@ function fortressPromptLock() {
       if (!mainWindow.isVisible()) mainWindow.show();
       mainWindow.focus();
       mainWindow.webContents.send('fortress:lockPrompt');
+    }
+  } catch (_) {}
+}
+
+/* ------------------------------------------------------------------ */
+/* 堡垒三层进程守护（Windows）                                          */
+/*  第 1 层 主进程：启动时写 pid 文件；正常退出写 stop 标记并撤守护        */
+/*  第 2 层 守护进程：每 2s 刷心跳 + 盯 pid；主进程没了 → 写 breach + 拉起 */
+/*  第 3 层 计划服务：每分钟看心跳；守护进程没了 → 重新拉起守护进程        */
+/* 通信标记（userData 下）：                                            */
+/*   pq-watchdog.pid     主进程 PID                                    */
+/*   pq-watchdog.heartbeat 守护进程心跳（>25s 未更新视为守护进程死亡）    */
+/*   pq-watchdog.stop    正常退出/系统关机 → 守护见它就退，不拉起         */
+/*   pq-watchdog.breach  强杀判定 → 主进程下次启动读它记一次违约         */
+/* ------------------------------------------------------------------ */
+const WATCH_TASK = 'PlanQuestWatchSvc'; // 第 3 层：守护进程的计划服务
+function watchdogFlags() {
+  const d = app.getPath('userData');
+  return {
+    pid: path.join(d, 'pq-watchdog.pid'),
+    beat: path.join(d, 'pq-watchdog.heartbeat'),
+    stop: path.join(d, 'pq-watchdog.stop'),
+    breach: path.join(d, 'pq-watchdog.breach'),
+  };
+}
+/* 生成「守护进程」PowerShell 脚本：盯 pid 文件，心跳，强杀则拉起 */
+function watchdogScript() {
+  const f = watchdogFlags();
+  const exe = process.execPath.replace(/'/g, "''");
+  const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  return [
+    '$ud = ' + q(app.getPath('userData')) + ';',
+    '$pidFile = Join-Path $ud ' + q('pq-watchdog.pid') + ';',
+    '$beatFile = Join-Path $ud ' + q('pq-watchdog.heartbeat') + ';',
+    '$stopFlag = Join-Path $ud ' + q('pq-watchdog.stop') + ';',
+    '$breachFlag = Join-Path $ud ' + q('pq-watchdog.breach') + ';',
+    'while ($true) {',
+    '  if (Test-Path -LiteralPath $stopFlag -ErrorAction SilentlyContinue) { exit 0 }',
+    '  try { Set-Content -LiteralPath $beatFile -Value (Get-Date -Format o) -Encoding UTF8 } catch {}',
+    '  $targetPid = 0',
+    '  if (Test-Path -LiteralPath $pidFile -ErrorAction SilentlyContinue) {',
+    '    try { $targetPid = [int](Get-Content -LiteralPath $pidFile -Raw) } catch { $targetPid = 0 }',
+    '  }',
+    '  if ($targetPid -gt 0) {',
+    '    $proc = Get-Process -Id $targetPid -ErrorAction SilentlyContinue',
+    '    if ($null -eq $proc) {',
+    '      if (Test-Path -LiteralPath $stopFlag -ErrorAction SilentlyContinue) { exit 0 }',
+    '      try { Set-Content -LiteralPath $breachFlag -Value (Get-Date -Format o) -Encoding UTF8 } catch {}',
+    '      Start-Sleep -Seconds 3',
+    '      $hasTask = $false',
+    '      try { $q = & schtasks /Query /TN ' + q('PlanQuestGuard') + ' 2>$null; $hasTask = ($LASTEXITCODE -eq 0) } catch {}',
+    '      if ($hasTask) { & schtasks /Run /TN ' + q('PlanQuestGuard') + ' 2>$null | Out-Null }',
+    '      else { Start-Process -FilePath ' + q(process.execPath) + ' -ArgumentList ' + q('--force-new') + ' -ErrorAction SilentlyContinue }',
+    '      exit 0',
+    '    }',
+    '  }',
+    '  Start-Sleep -Seconds 2',
+    '}',
+  ].join('\r\n');
+}
+/* 生成「计划服务」检查脚本：心跳超时则重新拉起守护进程 */
+function watchServiceScript(watchB64) {
+  const f = watchdogFlags();
+  const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  return [
+    '$ud = ' + q(app.getPath('userData')) + ';',
+    '$beatFile = Join-Path $ud ' + q('pq-watchdog.heartbeat') + ';',
+    '$stopFlag = Join-Path $ud ' + q('pq-watchdog.stop') + ';',
+    'if (Test-Path -LiteralPath $stopFlag -ErrorAction SilentlyContinue) { exit 0 }',
+    '$stale = $true',
+    'if (Test-Path -LiteralPath $beatFile -ErrorAction SilentlyContinue) {',
+    '  $age = (Get-Date) - (Get-Item -LiteralPath $beatFile).LastWriteTime',
+    '  if ($age.TotalSeconds -lt 25) { $stale = $false }',
+    '}',
+    'if ($stale) {',
+    '  Start-Process -FilePath ' + q('powershell.exe') +
+      ' -ArgumentList ' + q('-NoProfile -WindowStyle Hidden -EncodedCommand ' + watchB64) +
+      ' -WindowStyle Hidden -ErrorAction SilentlyContinue',
+    '}',
+    'exit 0',
+  ].join('\r\n');
+}
+function watchdogStart() {
+  if (process.platform !== 'win32' || !app.isPackaged) return; // 仅打包版桌面端
+  const { spawn } = require('node:child_process');
+  const f = watchdogFlags();
+  try {
+    if (fs.existsSync(f.stop)) fs.unlinkSync(f.stop);
+    fs.writeFileSync(f.pid, String(process.pid));
+  } catch (_) {}
+  if (watchdogChild && !watchdogChild.killed) return;
+  const watchdogB64 = Buffer.from(watchdogScript(), 'utf16le').toString('base64');
+  try {
+    watchdogChild = spawn('powershell.exe',
+      ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', watchdogB64],
+      { windowsHide: true, detached: true, stdio: 'ignore' });
+    watchdogChild.unref();
+    bootLog('堡垒守护进程已启动 pid=' + watchdogChild.pid);
+  } catch (e) {
+    watchdogChild = null;
+    bootLog('堡垒守护进程启动失败: ' + e.message);
+  }
+  /* 第 3 层：注册计划服务（需管理员权限；非管理员时跳过，等提权后补） */
+  try { ensureWatchService(watchdogB64); } catch (e) { bootLog('计划服务注册失败: ' + e.message); }
+}
+/* 注册/刷新「守护进程的计划服务」：每分钟巡检一次（最高权限） */
+async function ensureWatchService(watchdogB64) {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const svcB64 = Buffer.from(watchServiceScript(watchdogB64), 'utf16le').toString('base64');
+  const ps = [
+    '$a = New-ScheduledTaskAction -Execute ' + "'powershell.exe'" +
+      ' -Argument ' + "'" + ('-NoProfile -WindowStyle Hidden -EncodedCommand ' + svcB64).replace(/'/g, "''") + "'" + ';',
+    '$t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration ([TimeSpan]::MaxValue);',
+    '$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\\$env:USERNAME" -LogonType Interactive -RunLevel Highest;',
+    'Register-ScheduledTask -TaskName ' + "'" + WATCH_TASK + "'" + ' -Action $a -Trigger $t -Principal $p -Force | Out-Null;',
+  ].join(' ');
+  const cp = require('node:child_process');
+  try {
+    const r = cp.spawnSync('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps],
+      { windowsHide: true, timeout: 15000, encoding: 'utf8' });
+    bootLog('堡垒计划服务注册 ' + (r && r.status === 0 ? '成功' : '失败 code=' + (r && r.status)));
+  } catch (e) { bootLog('堡垒计划服务注册异常: ' + e.message); }
+}
+function removeWatchService() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  try {
+    require('node:child_process').spawnSync('schtasks',
+      ['/Delete', '/TN', WATCH_TASK, '/F'],
+      { windowsHide: true, timeout: 15000 });
+  } catch (_) {}
+}
+function watchdogStop() {
+  const f = watchdogFlags();
+  try { fs.writeFileSync(f.stop, String(Date.now())); } catch (_) {}
+  if (watchdogChild) {
+    try { watchdogChild.kill(); } catch (_) {}
+    watchdogChild = null;
+  }
+  try { removeWatchService(); } catch (_) {}
+}
+function watchdogConsumeBreach() {
+  const f = watchdogFlags();
+  if (!fs.existsSync(f.breach)) return;
+  let when = '';
+  try { when = fs.readFileSync(f.breach, 'utf8').trim(); } catch (_) {}
+  try { fs.unlinkSync(f.breach); } catch (_) {}
+  if (!fortressEngaged()) return;
+  try {
+    fortress.noteViolation(fortressData(),
+      '强杀 / 崩溃后由守护进程拉起（' + when + '），记一次违约', Date.now());
+    saveNow();
+    setTimeout(() => notifyFortress('堡垒守护：刚才被强行关掉了',
+      '守护进程已经把你拉回来，档案里记了一笔。'), 3000);
+  } catch (_) {}
+}
+
+/* ------------------------------------------------------------------ */
+/* 堡垒系统锁定项（可选）                                                */
+/* 备份路径 userData/lockdown-backup.json；每项先读原值再写锁定值。       */
+/* 恢复永远优先：堡垒解除 / 熔断 / 开机发现堡垒已关时，都按备份还原。      */
+/* ------------------------------------------------------------------ */
+function lockdownBackupFile() {
+  return path.join(app.getPath('userData'), 'lockdown-backup.json');
+}
+function runPsSync(script) {
+  try {
+    const cp = require('node:child_process');
+    const r = cp.spawnSync('powershell.exe',
+      ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', script],
+      { windowsHide: true, timeout: 20000, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+    return { ok: !!r && r.status === 0, out: (r && r.stdout) || '', err: (r && r.stderr) || '' };
+  } catch (e) { return { ok: false, out: '', err: e.message }; }
+}
+function lockdownApply(opts) {
+  const n = lockdown.normalize(opts);
+  if (!lockdown.hasAny(n)) return { ok: true, applied: [] };
+  /* 先读后写：备份里是「改动前」的真相，恢复才有据可依 */
+  const read = runPsSync(lockdown.readScript());
+  let backup = {};
+  if (read.ok) {
+    try { backup = JSON.parse(read.out.trim()) || {}; } catch (_) {}
+  }
+  try { fs.writeFileSync(lockdownBackupFile(), JSON.stringify(backup)); } catch (_) {}
+  const blocker = path.join(ROOT, process.platform === 'win32' ? 'PlanQuest.exe' : 'PlanQuest');
+  const r = runPsSync(lockdown.applyScript(n, blocker));
+  const applied = Object.keys(n).filter((k) => n[k]);
+  bootLog('堡垒锁定项应用 [' + applied.join(',') + '] ' + (r.ok ? '完成' : '部分失败'));
+  return { ok: r.ok, applied: applied };
+}
+function lockdownRestore() {
+  const f = lockdownBackupFile();
+  if (!fs.existsSync(f)) return { ok: true, restored: false };
+  let backup = {};
+  try { backup = JSON.parse(fs.readFileSync(f, 'utf8')) || {}; } catch (_) {}
+  const r = runPsSync(lockdown.restoreScript(backup));
+  try { fs.unlinkSync(f); } catch (_) {}
+  bootLog('堡垒锁定项恢复 ' + (r.ok ? '完成' : '部分失败'));
+  return { ok: r.ok, restored: true };
+}
+/* 开机自愈：堡垒已关但备份还在（上次异常退出没恢复）→ 立刻还原 */
+function lockdownSelfHeal() {
+  if (fortressEngaged()) return;
+  try { if (fs.existsSync(lockdownBackupFile())) lockdownRestore(); } catch (_) {}
+}
+/* IFEO 提示器：taskkill 被拦时弹「请在软件内解除堡垒」而不是杀进程。
+   此时 Electron 还没 ready，Notification 用不了 → 用 PowerShell 消息框，最稳。 */
+function handleLockBlockedArg() {
+  if (!process.argv.includes('--lock-blocked')) return false;
+  try {
+    const cp = require('node:child_process');
+    const ps = "Add-Type -AssemblyName System.Windows.Forms; "
+      + "[System.Windows.Forms.MessageBox]::Show("
+      + "'堡垒守护中：系统杀进程命令已被拦截。请在 PlanQuest 内用守护密码正规解除。',"
+      + "'堡垒守护', 'OK', 'Information') | Out-Null";
+    cp.spawnSync('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 15000 });
+  } catch (_) {}
+  process.exit(0);
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* 安装目录保护（可选组件）                                              */
+/* ------------------------------------------------------------------ */
+let dirGuardOn = false;
+let dirGuardBase = null;
+let dirGuardLastReport = 0;
+function dirGuardInit() {
+  try {
+    if (process.platform !== 'win32') return;
+    dirGuardOn = dirGuard.enabled(ROOT, fs);
+    if (!dirGuardOn) return;
+    dirGuardBase = dirGuard.loadBaseline(ROOT, fs);
+    if (!dirGuardBase) dirGuardBase = dirGuard.makeBaseline(ROOT, fs, path);
+    bootLog('安装目录保护已启用（基线 ' + Object.keys(dirGuardBase).length + ' 个关键文件）');
+  } catch (e) { bootLog('目录保护初始化失败: ' + e.message); }
+}
+function dirGuardTick() {
+  if (!dirGuardOn || !dirGuardBase) return;
+  try {
+    const now = dirGuard.scan(ROOT, fs, path);
+    const d = dirGuard.diff(dirGuardBase, now);
+    if (!d.missing.length && !d.changed.length) return;
+    /* 新文件先并入基线：正常更新会新增文件，不报警；只有「少/改」才算异常 */
+    dirGuardBase = now;
+    try { fs.writeFileSync(dirGuard.baselinePath(ROOT), JSON.stringify(now)); } catch (_) {}
+    if (Date.now() - dirGuardLastReport < 60 * 1000) return; // 告警限流
+    dirGuardLastReport = Date.now();
+    const line = dirGuard.reportLine(d);
+    notifyFortress('安装目录被改动', line + '。若非你本人更新，请检查安装目录。');
+    if (fortressEngaged()) {
+      try { fortress.noteViolation(fortressData(), '安装目录文件被改/删：' + line, Date.now()); saveNow(); } catch (_) {}
+    }
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed()) continue;
+      try { win.webContents.send('app:toast', { msg: '⚠️ 安装目录被改动', sub: line }); } catch (_) {}
     }
   } catch (_) {}
 }
@@ -2282,7 +2563,10 @@ function identityQuitCheck() {
   /* 关窗口不是毁约：契约项目还在，明天照旧。所以这里只提醒「今天这几件没做完」，
      不写任何「契约破裂」的账 —— 破裂只能由用户自己明说放弃。 */
   markDayLeft();
-  return { owe, left, pardon: st.pardon, canPardon: !!st.pardon, warn: left > 0 };
+  /* 堡垒模式：弹窗不给「关掉」这条路，只能回去做完（或走守护密码救援）。
+     前端据此隐藏按钮；后端 quitResolve 再拦一道，防止绕过 UI 直接调 API。 */
+  return { owe, left, pardon: st.pardon, canPardon: !!st.pardon, warn: left > 0,
+    fortress: fortressEngaged(), closeToTray: !!(data.settings && data.settings.closeToTray) };
 }
 
 function identityQuitResolve(decision) {
@@ -3417,11 +3701,13 @@ function createMainWindow() {
   /* Windows 关机 / 注销前会给一个询问；从这里开始到进程结束，一律不拦截关闭 */
   mainWindow.on('query-session-end', () => {
     sessionEnding = true;
+    try { watchdogStop(); } catch (_) {}
     try { markDayLeft(); } catch (_) {}
     try { saveNow(); } catch (_) {}
   });
   mainWindow.on('session-end', () => {
     sessionEnding = true;
+    try { watchdogStop(); } catch (_) {}
     try { markDayLeft(); } catch (_) {}
     try { saveNow(); } catch (_) {}
   });
@@ -3828,9 +4114,7 @@ function registerIpc() {
     const plan = payload?.plan || payload;
     const password = payload?.password;
     const isEdit = !!(plan && plan.id && data.plans.some((p) => p.id === plan.id));
-    if (guardian.hasPassword() && !guardian.verify(password)) {
-      return { ok: false, needPassword: true };
-    }
+    if (guardian.hasPassword()) { const v = guardian.verifyGuarded(password); if (!v.ok) return pwDeny(v); }
     if (!plan) return { ok: false };
     // 契约任务创建后不可修改：以账本里的原计划为准，抹掉 contract 字段也绕不过去
     const existing = isEdit ? data.plans.find((p) => p.id === plan.id) : null;
@@ -3896,9 +4180,7 @@ function registerIpc() {
   ipcMain.handle('plan:delete', (_e, payload) => {
     const id = payload?.id || payload;
     const password = payload?.password;
-    if (guardian.hasPassword() && !guardian.verify(password)) {
-      return { ok: false, needPassword: true };
-    }
+    if (guardian.hasPassword()) { const v = guardian.verifyGuarded(password); if (!v.ok) return pwDeny(v); }
     const existed = data.plans.some((p) => p.id === id);
     const isTemp = data.plans.some((p) => p.id === id && p.temp);
     // 契约任务到期前不可删除（与「创建后不可修改」配套：改不了、删不掉，到期后才能清）
@@ -3965,7 +4247,11 @@ function registerIpc() {
     return tr;
   }
 
-  function stagePasswordOk(pw) { return !guardian.hasPassword() || guardian.verify(pw); }
+  function stagePasswordOk(pw) {
+    if (!guardian.hasPassword()) return { ok: true };
+    const v = guardian.verifyGuarded(pw);
+    return v.ok ? { ok: true } : v;
+  }
   /* 阶段任务的命中名单 = 所有计划里的「计划内需要的软件」（allowProcs）汇总去重。
      与守护白名单无关；普通计划新增这类软件也是扣 10 里程，口径一致。 */
   function stageAllowProcs() {
@@ -4006,7 +4292,7 @@ function registerIpc() {
     const old = data.stageTasks.find((t) => t.id === id);
     if (!old) return { ok: false, reason: '任务不存在' };
     // 编辑任何已存在任务都要过守护密码，哪怕一个字没改
-    if (!stagePasswordOk(payload?.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+    const pv = stagePasswordOk(payload?.password); if (!pv.ok) return { ...pwDeny(pv), reason: pv.locked ? '密码错误次数过多，请等待 5 分钟' : '守护密码不正确，请重试' };
     const r = stageTasks.editTask(old, payload, stageAllowProcs());
     if (!r.ok) return r;
     const idx = data.stageTasks.findIndex((t) => t.id === id);
@@ -4018,7 +4304,7 @@ function registerIpc() {
 
   ipcMain.handle('stage:batch-edit', (_e, payload) => {
     if (!payload || !Array.isArray(payload.ids) || !payload.ids.length) return { ok: false, reason: '没有选中的任务' };
-    if (!stagePasswordOk(payload.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+    const pv = stagePasswordOk(payload.password); if (!pv.ok) return { ...pwDeny(pv), reason: pv.locked ? '密码错误次数过多，请等待 5 分钟' : '守护密码不正确，请重试' };
     const idset = new Set(payload.ids);
     const targets = data.stageTasks.filter((t) => idset.has(t.id));
     const r = stageTasks.batchEdit(targets, payload.patch || {}, stageAllowProcs());
@@ -4136,10 +4422,16 @@ function registerIpc() {
     }
     const r = fortress.setup(fortressData(), o);
     if (!r.ok) return r;
+    /* 锁定项：记录用户勾选 + 备份原值后应用（失败不阻断堡垒落成） */
+    const lockOpts = lockdown.normalize(o.lockdown || o.lock || {});
+    fortressData().lockdown = lockOpts;
+    let lockResult = null;
+    try { if (lockdown.hasAny(lockOpts) && process.platform === 'win32' && app.isPackaged) lockResult = lockdownApply(lockOpts); } catch (_) {}
     saveData();
     saveNow();
     fortressApplyWindow();
-    return { ...r, createdGuardian: false, recoveryCode: null, unified: true };
+    return { ...r, createdGuardian: false, recoveryCode: null, unified: true,
+      lockdown: lockResult ? lockResult.applied : [] };
   });
   /* 老账户一键合并：验过全局守护密码后，清掉堡垒自己的旧密码与旧恢复码 */
   ipcMain.handle('fortress:merge', (_e, pw) => {
@@ -4152,19 +4444,19 @@ function registerIpc() {
   });
   ipcMain.handle('fortress:coolingCancel', () => {
     const r = fortress.coolingCancel(fortressData());
-    if (r.ok) { saveData(); fortressApplyWindow(); }
+    if (r.ok) { try { lockdownRestore(); } catch (_) {} saveData(); fortressApplyWindow(); }
     return r;
   });
   ipcMain.handle('fortress:release', (_e, pw) => {
     const v = fortress.verify(fortressData(), pw);
     if (!v.ok) { saveData(); return { ok: false, ...v }; }
     const r = fortress.release(fortressData());
-    if (r.ok) { saveData(); fortressApplyWindow(); }
+    if (r.ok) { try { lockdownRestore(); } catch (_) {} saveData(); fortressApplyWindow(); }
     return r;
   });
   ipcMain.handle('fortress:recover', (_e, code) => {
     const r = fortress.recover(fortressData(), code);
-    if (r.ok) { saveData(); fortressApplyWindow(); }
+    if (r.ok) { try { lockdownRestore(); } catch (_) {} saveData(); fortressApplyWindow(); }
     return r;
   });
   ipcMain.handle('fortress:meltdownStart', (_e, answer) => {
@@ -5781,6 +6073,8 @@ function registerIpc() {
     saveNow();
   };
 
+  ipcMain.handle('guard:attemptStatus', () => guardian.attemptStatus());
+  ipcMain.handle('guard:attemptStatus', () => guardian.attemptStatus());
   ipcMain.handle('guard:info', async () => ({
     ...guardian.publicInfo(),
     strikes: data.reminderStrikes,
@@ -6175,18 +6469,14 @@ function registerIpc() {
   if (guardMeltTimer.unref) guardMeltTimer.unref();
 
   ipcMain.handle('guard:setLists', (_e, { lists, password }) => {
-    if (guardian.hasPassword() && !guardian.verify(password)) {
-      return { ok: false, needPassword: true };
-    }
+    if (guardian.hasPassword()) { const v = guardian.verifyGuarded(password); if (!v.ok) return pwDeny(v); }
     guardian.setLists(lists || {});
     saveGuardian();
     return { ok: true, lists: guardian.publicInfo() };
   });
 
   ipcMain.handle('guard:toggle', async (_e, { enabled, password }) => {
-    if (guardian.hasPassword() && !guardian.verify(password)) {
-      return { ok: false, needPassword: true };
-    }
+    if (guardian.hasPassword()) { const v = guardian.verifyGuarded(password); if (!v.ok) return pwDeny(v); }
     guardian.setEnabled(!!enabled, hasActivePlan);
     saveGuardian();
     // 开启强制模式但当前不是管理员 → 立即提权重启（杀管理员软件需要）
@@ -6320,7 +6610,8 @@ function registerIpc() {
   // 设置奖励（增/删）需要守护密码；娱乐券（放行灰名单）至少 50 积分，普通奖励至少 10 积分
   function shopPasswordOk(password) {
     if (!guardian.hasPassword()) return true;
-    return guardian.verify(password) ? true : { needPassword: true };
+    const v = guardian.verifyGuarded(password);
+    return v.ok ? true : { needPassword: true, locked: v.locked, remainMs: v.remainMs, attemptsLeft: v.attemptsLeft };
   }
 
   ipcMain.handle('shop:addItem', (_e, item) => {
@@ -6435,10 +6726,23 @@ function registerIpc() {
   ipcMain.handle('identity:vowSkip', () => identityVowSkip());
   ipcMain.handle('identity:quitCheck', () => identityQuitCheck());
   ipcMain.handle('identity:quitResolve', (_e, decision) => {
+    /* 堡垒守护中：stay 之外一律拒绝（含 pay / pardon），双保险防绕过。 */
+    if (fortressEngaged() && !fortressAllowCloseOnce && decision !== 'stay') {
+      return { ok: false, message: '堡垒守护中——先回去做完，或走守护密码救援。' };
+    }
     const r = identityQuitResolve(decision);
     if (r.ok && r.quit) {
-      identityQuitAllow = true;
-      setTimeout(() => { quitting = true; app.quit(); }, 120);
+      /* 关掉不一定是彻底退出：设置里开着「关到托盘」就只藏窗口，账照结。 */
+      if (data.settings && data.settings.closeToTray && mainWindow && !mainWindow.isDestroyed()) {
+        identityQuitAllow = false; // 下次真关窗口时仍要提醒，不留放行残留
+        mainWindow.hide();
+        try { mainWindow.webContents.send('app:toast', {
+          msg: '已收进托盘', sub: '今天的契约账已结算，随时可以从托盘回来。',
+        }); } catch (_) {}
+      } else {
+        identityQuitAllow = true;
+        setTimeout(() => { quitting = true; app.quit(); }, 120);
+      }
     }
     return r;
   });
@@ -7225,9 +7529,7 @@ function registerIpc() {
   }
 
   ipcMain.handle('eyecare:toggle', (_e, { enabled, password }) => {
-    if (guardian.hasPassword() && !guardian.verify(password)) {
-      return { ok: false, needPassword: true };
-    }
+    if (guardian.hasPassword()) { const v = guardian.verifyGuarded(password); if (!v.ok) return pwDeny(v); }
     data.settings.eyeCare = !!enabled;
     data.settings.eyeCareNextAt = 0; // 开关一次就重新起算，避免旧时间点立刻弹窗
     saveNow();
@@ -7268,9 +7570,7 @@ function registerIpc() {
       eyeCareClose(false);
       return { ok: true, preview: true };
     }
-    if (guardian.hasPassword() && !guardian.verify(password)) {
-      return { ok: false, message: '密码不对' };
-    }
+    if (guardian.hasPassword()) { const v = guardian.verifyGuarded(password); if (!v.ok) return { ...pwDeny(v), message: v.locked ? pwDeny(v).reason : '密码不对' }; }
     eyeCareAdvance(false);
     return { ok: true };
   });
@@ -7288,9 +7588,7 @@ function registerIpc() {
 
   /* 改护眼节奏：与开关同一套密码门槛，防止自己偷偷把休息时间调短 */
   ipcMain.handle('eyecare:plan', (_e, { plan, password } = {}) => {
-    if (guardian.hasPassword() && !guardian.verify(password)) {
-      return { ok: false, needPassword: true };
-    }
+    if (guardian.hasPassword()) { const v = guardian.verifyGuarded(password); if (!v.ok) return pwDeny(v); }
     const m = Number(plan);
     if (!EYE_PLANS[m]) return { ok: false, message: '不支持的护眼节奏' };
     data.settings.eyeCarePlan = m;
@@ -8178,7 +8476,8 @@ function runCmd(cmd, args) {
 /* 是否启用了守护（与是否设置密码无关：只要开了强制模式或灰名单就要提权） */
 function isGuardActive() {
   const g = data.guardian || {};
-  return !!g.enabled || (Array.isArray(g.graylist) && g.graylist.length > 0);
+  /* 堡垒也要提权：第 3 层计划服务需最高权限注册；堡垒在即视为守护激活。 */
+  return !!g.enabled || (Array.isArray(g.graylist) && g.graylist.length > 0) || fortressEngaged();
 }
 
 /* 本实例的启动参数（提权重启时复用；不带 --hidden，让用户能看到窗口）
@@ -8473,6 +8772,12 @@ function startWakeServer() {
     const startupLink = deepLinkFrom(process.argv);
     if (startupLink) pendingDeepLink = startupLink;
     loadData();
+    /* 安装目录保护：装了可选组件才启用（检测改名/删文件） */
+    try { dirGuardInit(); } catch (_) {}
+    /* 系统锁定项自愈：上次异常退出没恢复的注册表项，这里按备份还原 */
+    try { lockdownSelfHeal(); } catch (_) {}
+    /* 堡垒进程守护：上次若被强杀，守护进程拉起时留了违约标记，这里读出来记档 */
+    try { watchdogConsumeBreach(); } catch (_) {}
     /* 加密库自动解锁：同一台设备用 OS Keychain 包裹的 KEK 无感解锁；
      * 解不开就保持锁定态，由渲染层弹解锁面板（主密码 / 恢复码）。 */
     if (vaultEnabled()) {
@@ -8712,6 +9017,9 @@ function startWakeServer() {
     }
   });
 
+  /* 安装目录巡检：每分钟对比基线，检测改名/删文件 */
+  setInterval(() => { try { dirGuardTick(); } catch (_) {} }, 60 * 1000);
+
   /* 堡垒巡检：熔断每日提醒 / 到点自动解除 */
   setInterval(() => {
     try {
@@ -8720,6 +9028,7 @@ function startWakeServer() {
       const before = d.status;
       const t = fortress.meltdownTick(d);
       if (t.released) {
+        try { lockdownRestore(); } catch (_) {}
         saveData();
         fortressApplyWindow();
         notifyFortress('堡垒模式已熔断解除', t.releaseLine || fortress.RELEASE_LINE);
@@ -8794,6 +9103,12 @@ function startWakeServer() {
       } catch (_) {}
     }
     saveNow();
+  });
+
+  /* 真正退出时才撤守护：will-quit 只在退出确实发生时触发，
+     before-quit 会被堡垒拦截，不能用它判断「这次是真走」。 */
+  app.on('will-quit', () => {
+    try { watchdogStop(); } catch (_) {}
   });
 
   app.on('window-all-closed', (e) => {

@@ -505,23 +505,25 @@ function showQuitWarn(p) {
   mask.className = 'modal-mask idn-mask';
   const left = Number(p && p.left) || 0;
   const owe = Number(p && p.owe) || 0;
+  const fortressOn = !!(p && p.fortress);
   const lines =
     p && p.lines && p.lines.length
       ? p.lines
       : [
           `今天还有 ${left} 件契约任务没做完。`,
-          '关掉不等于契约破裂：项目还在，明天照样接着来。但今天这几件就算没做——该计的契约金照计，连续天数也会断在今天。',
+          '关了可以，但要记得回来。项目还在，明天照旧接着来；今天这几件就算没做，该计的契约金照计，连续天数也会断在今天。',
         ];
   mask.innerHTML = `
     <div class="modal idn-modal">
       <div class="idn-aci danger">${aciMarkSvg(26)}</div>
       <h2 class="idn-title">${esc(left > 0 ? `今天的契约任务还剩 ${left} 件` : '现在关掉？')}</h2>
       ${lines.map((l) => `<p class="idn-quit-line">${esc(l)}</p>`).join('')}
-      ${owe > 0 ? `<div class="idn-quit-owe">现在关掉，今天计契约金 <b>¥${esc(owe)}</b></div>` : ''}
+      ${fortressOn ? '<p class="idn-quit-line">堡垒守护中：这里没有「关掉」，先回去做完。</p>' : ''}
+      ${owe > 0 && !fortressOn ? `<div class="idn-quit-owe">现在${p && p.closeToTray ? '收进托盘' : '关掉'}，今天计契约金 <b>¥${esc(owe)}</b></div>` : ''}
       <div class="form-foot" style="flex-wrap:wrap;gap:8px">
         <button class="btn" data-q="stay">回去做完</button>
-        ${p && p.canPardon ? '<button class="btn ghost" data-q="pardon">用赦免券</button>' : ''}
-        <button class="btn ghost" data-q="pay">关掉</button>
+        ${p && p.canPardon && !fortressOn ? '<button class="btn ghost" data-q="pardon">用赦免券</button>' : ''}
+        ${fortressOn ? '' : `<button class="btn ghost" data-q="pay">${p && p.closeToTray ? '关掉（收进托盘）' : '关掉'}</button>`}
       </div>
     </div>`;
   mask.addEventListener('click', async (e) => {
@@ -5329,33 +5331,71 @@ function showForceIntro() {
 let guardInfo = null;
 
 async function askPassword(title = '需要验证守护密码') {
+  /* 先查反暴力锁定态：锁定期间按钮置灰 + 倒计时，不给暴力试错的机会 */
+  let st = null;
+  try { st = await (api.guardAttemptStatus ? api.guardAttemptStatus() : null); } catch (_) {}
   return new Promise((resolve) => {
     const mask = document.createElement('div');
     mask.className = 'modal-mask';
     mask.innerHTML = `
-      <div class="modal" style="width:360px">
+      <div class="modal" style="width:380px">
         <h2>${esc(title)}</h2>
         <input class="input" type="password" id="pw-input" placeholder="输入守护密码"/>
+        <p class="ft-err" id="pw-err" style="min-height:18px"></p>
         <div class="form-foot">
           <button class="btn ghost" data-r="0">取消</button>
-          <button class="btn" data-r="1">验证</button>
+          <button class="btn" data-r="1" id="pw-ok">验证</button>
         </div>
       </div>`;
     const done = (v) => {
+      clearInterval(timer);
       mask.remove();
       resolve(v);
     };
-    mask.addEventListener('click', (e) => {
+    let timer = null;
+    const errEl = $('#pw-err', mask);
+    const okBtn = $('#pw-ok', mask);
+    const pwInput = $('#pw-input', mask);
+    function lockUI(remainMs) {
+      pwInput.disabled = true;
+      okBtn.disabled = true;
+      let left = Math.max(1, Math.ceil((remainMs || 0) / 1000));
+      errEl.textContent = `密码错误次数过多，请等待 5 分钟（${left}s）`;
+      clearInterval(timer);
+      timer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          clearInterval(timer);
+          okBtn.disabled = false; pwInput.disabled = false;
+          errEl.textContent = '';
+          pwInput.focus();
+        } else {
+          errEl.textContent = `密码错误次数过多，请等待 5 分钟（${left}s）`;
+        }
+      }, 1000);
+    }
+    mask.addEventListener('click', async (e) => {
       const r = e.target.closest('[data-r]')?.dataset.r;
-      if (r === '1') done($('#pw-input', mask).value);
-      else if (r === '0' || e.target === mask) done(null);
+      if (r === '0' || e.target === mask) { done(null); return; }
+      if (r !== '1') return;
+      const val = pwInput.value;
+      if (!val) { errEl.textContent = '请输入守护密码'; return; }
+      /* 走统一门禁：失败会累计次数，锁定信息在此弹出 */
+      let v = null;
+      try { v = await (api.guardCheckPassword ? api.guardCheckPassword(val) : { ok: true }); }
+      catch (_) { v = { ok: true }; }
+      if (v && v.ok) { done(val); return; }
+      if (v && v.locked) { lockUI(v.remainMs); return; }
+      errEl.textContent = `密码错误${v && v.attemptsLeft != null ? `，还可尝试 ${v.attemptsLeft} 次` : ''}`;
+      pwInput.value = ''; pwInput.focus();
     });
     mask.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') done($('#pw-input', mask).value);
-      if (e.key === 'Escape') done(null);
+      if (e.key === 'Escape') { done(null); return; }
+      if (e.key === 'Enter' && !okBtn.disabled) okBtn.click();
     });
     $('#modal-root').appendChild(mask);
-    $('#pw-input', mask).focus();
+    if (st && st.locked) lockUI(st.remainMs);
+    else pwInput.focus();
   });
 }
 
@@ -6556,7 +6596,10 @@ function renderSettings() {
   const bootForce = (state.plans || []).some((p) => p && p.when === 'boot' && p.enabled !== false);
   /* 护眼节奏：三档预设（工作 → 休息），旧数据回落 45/15 */
   const EYE_PLAN_MAP = { 30: 10, 45: 15, 60: 20 };
-  const ecPlan = EYE_PLAN_MAP[Number((state.eyeCare && state.eyeCare.plan) || s.eyeCarePlan)] || 45;
+  /* ecPlan = 工作分钟(30/45/60)；ecRest = 休息分钟(10/15/20)。
+     以前把 ecPlan 也过了一遍映射，30 变 10 → option 全不匹配、显示 undefined。 */
+  const ecPlanRaw = Number((state.eyeCare && state.eyeCare.plan) || s.eyeCarePlan);
+  const ecPlan = EYE_PLAN_MAP[ecPlanRaw] ? ecPlanRaw : 45;
   const ecRest = EYE_PLAN_MAP[ecPlan];
   const ecNextAt = Number(state.eyeCare && state.eyeCare.nextAt) || 0;
   const ecNextTxt = ecNextAt
@@ -11922,7 +11965,9 @@ function fortressPanelHTML() {
           <div class="sd">自愿开启。开启后用<b>你现有的守护密码</b>——和强制模式同一把，不用多记一个；
           堡垒不再另设密码，没设过守护密码请先到「守护」页创建。
           开启后窗口置顶、无法直接关闭或退出。忘记密码走同一套救援：设置 →「忘记守护密码」，
-          密码提示 → 一次性恢复码 → 邮箱熔断，一张码开所有的锁。开启后有 24 小时冷静期，可无条件取消（仅一次）。</div>
+          密码提示 → 一次性恢复码 → 邮箱熔断，一张码开所有的锁。开启后有 24 小时冷静期，可无条件取消（仅一次）。
+          <b>进程守护</b>是 Windows 桌面版专属能力（主进程 / 守护进程 / 计划服务三层），
+          本端没有系统级进程权限，无法阻止进程被结束。</div>
         </div>
         <button class="btn small" id="ft-open">开启</button>
       </div>
@@ -12008,6 +12053,8 @@ async function openFortressSetup() {
       <p class="modal-sub">堡垒和强制模式共用同一把守护密码——不用再背一个新的。输对现在那把就行。</p>
       <input class="input" id="ft-pw" type="password" placeholder="现在的守护密码">
       <input class="input" id="ft-guest" type="text" maxlength="30" placeholder="访客码（可选）：借电脑给别人时用">
+      <p class="modal-sub" style="margin-top:8px">「系统锁定项」（禁任务管理器 / CMD / regedit / 杀进程命令）是 Windows 桌面版专属，
+      需要写系统注册表；本端没有系统权限，不提供这些选项。</p>
       <p class="ft-err" id="ft-err"></p>
       <div class="modal-btns">
         <button class="btn ghost" id="ft-cancel">取消</button>
@@ -12084,7 +12131,7 @@ function openFortressRelease(isRecall) {
       <h3>${isRecall ? '想起密码了？' : '解除堡垒模式'}</h3>
       <p class="modal-sub">${isRecall
         ? '等待期内自己输对密码解除，不算违约。'
-        : '你已坚守一段时间了，确定要放弃吗？密码连错 5 次会锁 30 分钟。'}</p>
+        : '你已坚守一段时间了，确定要放弃吗？密码连错 3 次会锁 5 分钟。'}</p>
       <input class="input" id="ft-r-pw" type="password" placeholder="守护密码">
       <p class="ft-err" id="ft-r-err"></p>
       <div class="modal-btns">
@@ -12098,7 +12145,7 @@ function openFortressRelease(isRecall) {
     const r = await api.fortressRelease($('#ft-r-pw', mask).value);
     if (!r.ok) {
       $('#ft-r-err', mask).textContent = r.locked
-        ? `${r.line}（剩 ${fortressFmtLeft(r.lockRemain)}）`
+        ? `密码错误次数过多，请等待 5 分钟（剩 ${fortressFmtLeft(r.lockRemain)}）`
         : `${r.line}${r.attemptsLeft != null ? `（还剩 ${r.attemptsLeft} 次机会）` : ''}`;
       return;
     }
@@ -12161,7 +12208,7 @@ async function openFortressForgot() {
   const tryBtn = $('#ft-f-try', mask);
   if (tryBtn) tryBtn.onclick = async () => {
     const r = await api.fortressRelease($('#ft-f-pw', mask).value);
-    if (!(await done(r))) $('#ft-f-err1', mask).textContent = r.locked ? `${r.line}（剩 ${fortressFmtLeft(r.lockRemain)}）` : r.line;
+    if (!(await done(r))) $('#ft-f-err1', mask).textContent = r.locked ? `密码错误次数过多，请等待 5 分钟（剩 ${fortressFmtLeft(r.lockRemain)}）` : r.line;
   };
   const recBtn = $('#ft-f-rec', mask);
   if (recBtn) recBtn.onclick = async () => {
@@ -12230,7 +12277,7 @@ function openFortressUnlock() {
       const r = await api.fortressRelease($('#ftl-pw', mask).value);
       if (!r.ok) {
         $('#ftl-err', mask).textContent = r.locked
-          ? `${r.line}（剩 ${fortressFmtLeft(r.lockRemain)}）`
+          ? `密码错误次数过多，请等待 5 分钟（剩 ${fortressFmtLeft(r.lockRemain)}）`
           : `${r.line}${r.attemptsLeft != null ? `（还剩 ${r.attemptsLeft} 次机会）` : ''}`;
         return;
       }

@@ -24,3 +24,8 @@ web/vendor/**/*.zip
 src/renderer/vendor/
 **/assets/*.mp4
 tools/Output/
+
+# Tauri：frontend 由 tools/sync-frontend.js 从 web/ 生成，Rust 构建产物不进仓库
+tauri-app/frontend/
+tauri-app/src-tauri/target/
+tauri-app/node_modules/

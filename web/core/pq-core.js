@@ -201,6 +201,30 @@ function syncHash(salt, pw) {
 const guardian = {
   hasPassword: () => !!(data.guardian.hash && data.guardian.salt),
   verify: (pw) => guardian.hasPassword() && syncHash(data.guardian.salt, pw) === data.guardian.hash,
+  /* 反暴力：连续输错 3 次锁定 5 分钟，状态落 localStorage（进程被杀不清零） */
+  _att: { failed: 0, until: 0 },
+  attemptStatus: function () {
+    var now = Date.now(), a = guardian._att;
+    if (a.until > now) return { locked: true, remainMs: a.until - now, attemptsLeft: 0 };
+    if (a.until && a.until <= now) { a.failed = 0; a.until = 0; }
+    try { var st = JSON.parse(localStorage.getItem('pq-guard-attempt') || 'null'); if (st && typeof st.failed === 'number') { a.failed = st.failed; a.until = st.until || 0; } } catch (e) {}
+    if (a.until > now) return { locked: true, remainMs: a.until - now, attemptsLeft: 0 };
+    return { locked: false, remainMs: 0, attemptsLeft: Math.max(0, 3 - a.failed) };
+  },
+  _persistAtt: function () { try { localStorage.setItem('pq-guard-attempt', JSON.stringify(guardian._att)); } catch (e) {} },
+  verifyGuarded: function (pw) {
+    var st = guardian.attemptStatus();
+    if (st.locked) return { ok: false, locked: true, remainMs: st.remainMs, attemptsLeft: 0 };
+    if (guardian.verify(pw)) { guardian._att.failed = 0; guardian._att.until = 0; guardian._persistAtt(); return { ok: true }; }
+    if (pw == null || String(pw) === '') return { ok: false, locked: false, attemptsLeft: Math.max(0, 3 - guardian._att.failed) };
+    guardian._att.failed += 1;
+    if (guardian._att.failed >= 3) {
+      guardian._att.until = Date.now() + 5 * 60 * 1000; guardian._att.failed = 3; guardian._persistAtt();
+      return { ok: false, locked: true, remainMs: 5 * 60 * 1000, attemptsLeft: 0 };
+    }
+    guardian._persistAtt();
+    return { ok: false, locked: false, attemptsLeft: 3 - guardian._att.failed };
+  },
   isEscalated: () => !!data.guardian.enabled && (data.profile.points || 0) < 0,
   setPoints: (n) => { data.guardian.points = n; },
   publicInfo() {
@@ -585,7 +609,7 @@ function savePlan(plan) {
   const lock = fineLock(existing, data.contractProjects);
   if (lock.locked) return { ok: false, message: lock.reason, contractLocked: true };
   const time = /^\d{1,2}:\d{2}$/.test(String(plan?.time || '')) ? plan.time : '08:00';
-  if (guardian.hasPassword() && !guardian.verify(plan?.password)) return { ok: false, needPassword: true };
+  if (guardian.hasPassword()) { var pv = guardian.verifyGuarded(plan?.password); if (!pv.ok) return { ok: false, needPassword: true, locked: pv.locked, remainMs: pv.remainMs, attemptsLeft: pv.attemptsLeft }; }
   const days = Array.isArray(plan?.days) ? plan.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
   if (!days.length) return { ok: false, message: '至少选择一个星期' };
   const allowProcs = Array.isArray(plan?.allowProcs) ? plan.allowProcs.map((s) => String(s).trim().toLowerCase().replace(/\.exe$/, '')).filter(Boolean).slice(0, 12) : [];
@@ -771,7 +795,7 @@ async function guardSetup({ user, password, hint, backupEmail }) {
   return { ok: true, recoveryCode: rec.code || '', line: rec.line || '' };
 }
 function guardSetLists({ lists, password }) {
-  if (guardian.hasPassword() && !guardian.verify(password)) return { ok: false, needPassword: true };
+  if (guardian.hasPassword()) { var v = guardian.verifyGuarded(password); if (!v.ok) return { ok: false, needPassword: true, locked: v.locked, remainMs: v.remainMs, attemptsLeft: v.attemptsLeft }; }
   const L = lists || {};
   const clean = (a) => Array.isArray(a) ? a.map((x) => normProc(x)).filter(Boolean).slice(0, 200) : [];
   data.guardian.whitelist = clean(L.whitelist);
@@ -782,7 +806,7 @@ function guardSetLists({ lists, password }) {
   return { ok: true, lists: guardian.publicInfo() };
 }
 async function guardToggle({ enabled, password }) {
-  if (guardian.hasPassword() && !guardian.verify(password)) return { ok: false, needPassword: true };
+  if (guardian.hasPassword()) { var v = guardian.verifyGuarded(password); if (!v.ok) return { ok: false, needPassword: true, locked: v.locked, remainMs: v.remainMs, attemptsLeft: v.attemptsLeft }; }
   data.guardian.enabled = !!enabled;
   saveNow();
   let native = { ok: true };
@@ -2057,7 +2081,7 @@ window.PQCoreStage = (function () {
     emitState();
     return tr;
   }
-  function pwOk(pw) { return !guardian.hasPassword() || guardian.verify(pw); }
+  function pwOk(pw) { if (!guardian.hasPassword()) return { ok: true }; return guardian.verifyGuarded(pw); }
   /* 命中名单 = 所有计划里的「计划内需要的软件」（allowProcs）汇总去重 */
   function stageAllowProcs() {
     const out = [], seen = new Set();
@@ -2088,7 +2112,7 @@ window.PQCoreStage = (function () {
       const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
       const old = data.stageTasks.find((t) => t.id === p?.id);
       if (!old) return { ok: false, reason: '任务不存在' };
-      if (!pwOk(p?.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+      var pk = pwOk(p?.password); if (!pk.ok) return { ok: false, needPassword: true, locked: pk.locked, remainMs: pk.remainMs, attemptsLeft: pk.attemptsLeft, reason: pk.locked ? '密码错误次数过多，请等待 5 分钟' : '守护密码不正确，请重试' };
       const r = st.editTask(old, p, stageAllowProcs());
       if (!r.ok) return r;
       const i = data.stageTasks.findIndex((t) => t.id === p.id);
@@ -2099,7 +2123,7 @@ window.PQCoreStage = (function () {
     batch: function (p) {
       const st = ST(); if (!st) return { ok: false, reason: '阶段任务模块没加载' };
       if (!p || !Array.isArray(p.ids) || !p.ids.length) return { ok: false, reason: '没有选中的任务' };
-      if (!pwOk(p.password)) return { ok: false, needPassword: true, reason: '守护密码不正确，请重试' };
+      var pk = pwOk(p.password); if (!pk.ok) return { ok: false, needPassword: true, locked: pk.locked, remainMs: pk.remainMs, attemptsLeft: pk.attemptsLeft, reason: pk.locked ? '密码错误次数过多，请等待 5 分钟' : '守护密码不正确，请重试' };
       const idset = new Set(p.ids);
       const targets = data.stageTasks.filter((t) => idset.has(t.id));
       const r = st.batchEdit(targets, p.patch || {}, stageAllowProcs());

@@ -143,6 +143,56 @@ function verify(password) {
   }
 }
 
+/* ---------------- 反暴力试错：连续输错 3 次锁定 5 分钟 ----------------
+ * 所有「需要守护密码」的高危操作统一走 verifyGuarded，而不是裸 verify：
+ *  - 退出堡垒 / 关闭强制模式 / 改白名单 / 编辑已有任务 ...
+ *  - 锁定期间直接拒绝，哪怕密码正确也不放行（不给暴力试错的机会）
+ *  - 成功一次立刻清零，正常用户不受影响 */
+const ATTEMPT_LIMIT = 3;
+const LOCK_MS = 5 * 60 * 1000;
+const attempts = { failed: 0, until: 0 };
+
+function attemptStatus(now) {
+  now = Number(now) || Date.now();
+  if (attempts.until > now) {
+    return { locked: true, remainMs: attempts.until - now, attemptsLeft: 0 };
+  }
+  if (attempts.until && attempts.until <= now) {
+    // 锁定自然到期，重置计数
+    attempts.failed = 0;
+    attempts.until = 0;
+  }
+  return { locked: false, remainMs: 0, attemptsLeft: Math.max(0, ATTEMPT_LIMIT - attempts.failed) };
+}
+
+function verifyGuarded(password, now) {
+  const st = attemptStatus(now);
+  if (st.locked) return { ok: false, locked: true, remainMs: st.remainMs, attemptsLeft: 0 };
+  if (verify(password)) {
+    attempts.failed = 0;
+    attempts.until = 0;
+    return { ok: true };
+  }
+  // 空密码 = 用户还没输入，不算"输错"，不累计（避免没输就锁死）
+  if (password == null || String(password) === '') {
+    return { ok: false, locked: false, attemptsLeft: Math.max(0, ATTEMPT_LIMIT - attempts.failed) };
+  }
+  // 未设置密码时 verify 恒真，不会走到这里；只有真设了密码且输错才计失败
+  attempts.failed += 1;
+  if (attempts.failed >= ATTEMPT_LIMIT) {
+    const t = Number(now) || Date.now();
+    attempts.until = t + LOCK_MS;
+    attempts.failed = ATTEMPT_LIMIT;
+    return { ok: false, locked: true, remainMs: LOCK_MS, attemptsLeft: 0 };
+  }
+  return { ok: false, locked: false, attemptsLeft: ATTEMPT_LIMIT - attempts.failed };
+}
+
+function clearAttempts() {
+  attempts.failed = 0;
+  attempts.until = 0;
+}
+
 /* ---------------- 名单 ---------------- */
 
 const normName = (s) =>
@@ -447,6 +497,9 @@ module.exports = {
   state,
   setPassword,
   verify,
+  verifyGuarded,
+  attemptStatus,
+  clearAttempts,
   hasPassword,
   setLists,
   publicInfo,
