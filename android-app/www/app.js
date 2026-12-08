@@ -4082,14 +4082,13 @@ function aciCompanionPanelHTML() {
       <div class="set-row" style="align-items:flex-start">
         <div class="set-info">
           <div class="st">外派与访客</div>
-          <div class="sd">限时出差到期带战报回来；一直外派等于永久移交，本命进纪念馆。接收外派来的战友后，两只可以斗嘴。</div>
+          <div class="sd">限时出差到期带战报回来；一直外派等于永久移交，本命进纪念馆。接收外派来的战友后，两只偶尔会自己斗嘴——这是彩蛋，不用你点，也点不了。</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;max-width:360px">
           <input class="input" id="aci-deploy-to" placeholder="派给谁" style="max-width:110px" />
           <input class="input" id="aci-deploy-days" type="number" min="1" max="30" value="7" style="max-width:64px" />
           <button class="btn small" id="aci-deploy-timed">限时外派</button>
           <button class="btn small ghost" id="aci-deploy-perm">一直外派</button>
-          <button class="btn small ghost" id="aci-banter">让两只斗嘴</button>
           <button class="btn small ghost" id="aci-visit-leave">访客到期返回</button>
         </div>
       </div>
@@ -4148,6 +4147,30 @@ function bindAciCompanionPanel() {
     if (typeof a.companionOp === 'function') return a.companionOp(op, payload || {});
     if (window.PQCoreCompanion && typeof window.PQCoreCompanion.op === 'function') return window.PQCoreCompanion.op(op, payload || {});
     return { ok: false, message: '当前端没开战友调度' };
+  }
+  /* 自动彩蛋：有两只阿刺时，进面板且过了冷却 + 掷骰子命中，才让它们自己吵一轮。
+     不给手动按钮——这是彩蛋，不是可点的功能。台词进聊天记录，跟阿刺平时说话同一条路。
+     冷却写本地，重开软件也算；引擎侧还有疲劳/防重复，不会天天刷同一句。 */
+  async function maybeAutoBanter(say) {
+    try {
+      const KEY = 'pq.banter.auto.at';
+      const COOL = 20 * 60 * 1000; // 20 分钟冷却
+      const now = Date.now();
+      const last = Number(localStorage.getItem(KEY) || 0) || 0;
+      if (now - last < COOL) return;
+      if (Math.random() > 0.5) return; // 一半概率，留点意外感
+      const r = await companionOp('banter');
+      if (!r || !r.ok || !r.lines || !r.lines.length) return; // 没有访客/疲劳时引擎自己挡掉
+      localStorage.setItem(KEY, String(now));
+      r.lines.forEach((l, i) => {
+        const name = l.name || '阿刺';
+        const text = i === 0 ? `${name}：${l.text}` : l.text;
+        if (window.PQBuddy && typeof window.PQBuddy.push === 'function') {
+          try { window.PQBuddy.push('bud', text, { raw: true }); } catch (_) {}
+        }
+      });
+      if (typeof say === 'function') say('它俩自己吵起来了。这是彩蛋，不归你点。');
+    } catch (_) {}
   }
   function careInfo(s) {
     const M = window.PQSkin || window.PQAciSkin;
@@ -4249,12 +4272,9 @@ function bindAciCompanionPanel() {
   }
   click('aci-deploy-timed', () => deploy('timed'));
   click('aci-deploy-perm', () => deploy('permanent'));
-  click('aci-banter', async () => {
-    const r = await companionOp('banter');
-    say(r && r.ok && r.lines && r.lines.length
-      ? r.lines.map((l) => (l.name || '阿刺') + '：' + l.text).join('\n')
-      : ((r && r.message) || '本机没有两只阿刺，吵不起来。'));
-  });
+  /* 两只阿刺斗嘴是自动彩蛋，不给手动按钮：有访客时进这个面板，过冷却 + 掷骰子才吵一轮。
+     台词走 PQBuddy.push（进聊天记录 + 面板关着时弹消息泡泡），不在这里刷文字。 */
+  maybeAutoBanter(say);
   click('aci-visit-leave', async () => {
     const r = await companionOp('finishVisit', { report: { rate: '访客帮着盯了几天，战报已封存' } });
     say(r && r.ok ? r.message : ((r && r.message) || '没有到期的访客。'));
@@ -11050,23 +11070,11 @@ function stageAciSay(scene, payload) {
       const line = window.PQStageBanter.say(scene, payload || {}, state);
       if (line) {
         const text = line.body || String(line);
-        /* 阿刺说的话三处同步：① 直接进阿刺聊天面板（和手动聊天同一条渲染路径）
-           ② 右上角消息弹窗（和好友 / 军团 / 自习房消息一样）③ 右下角浮层卡片（即时反馈）。 */
-        if (window.PQBuddy && typeof window.PQBuddy.push === 'function') {
-          try { window.PQBuddy.push('bud', text); } catch (_) {}
-        }
-        if (msgCenter && typeof msgCenter.push === 'function') {
-          try {
-            msgCenter.push({
-              kind: 'aci', convId: 'aci', name: '阿刺', avatar: '刺',
-              from: '阿刺', text, id: 'aci-stage-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-            });
-            paintNavDots();
-          } catch (_) {}
-        }
+        /* 阿刺说的话统一走 PQAlly.card：内部同时进阿刺聊天面板 + 右上角消息泡泡，
+           不再弹右下角浮层。聊天记录里能找到他说的每一句。 */
         if (window.PQAlly && typeof window.PQAlly.card === 'function') {
           window.PQAlly.card(line.kind || 'chat', {
-            title: line.title || '阿刺', body: text, mood: line.mood || 'calm',
+            title: '阿刺', body: text, mood: line.mood || 'calm',
           });
         }
       }

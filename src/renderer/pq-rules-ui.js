@@ -44,7 +44,7 @@
 
   function html() {
     return `<div class="panel rules-panel" id="rules-panel">
-      <h3>🧩 规则集市 <span class="ru-sub">配一条规则，让阿刺按你的节奏反应</span></h3>
+      <h3>规则集市 <span class="ru-sub">配一条规则，让阿刺按你的节奏反应</span></h3>
       <div class="ru-tabs">
         <button class="ru-tab ${view === 'my' ? 'sel' : ''}" data-ruview="my">我的规则</button>
         <button class="ru-tab ${view === 'templates' ? 'sel' : ''}" data-ruview="templates">模板库（50）</button>

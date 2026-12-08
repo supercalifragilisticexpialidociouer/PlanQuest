@@ -22,7 +22,7 @@ const MAIL = 'zirc0656@agent.qq.com';
 /* 网页版单独部署在 planquest-pwa（含本地模型，体积大不适合与官网同包）；本地预览走 ../web/ */
 const WEB_APP_URL = location.protocol === 'file:'
   ? '../web/index.html'
-  : 'https://planquest-pwa.app.workbuddy.host/?sharecode=VC5RTBJIBN';
+  : 'https://planquest-pwa-v2.app.workbuddy.host/?sharecode=HSCOLDEJ5A';
 
 const state = {
   version: '3.0.0',

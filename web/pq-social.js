@@ -724,7 +724,6 @@
       '<button type="button" id="pq-soc-deploy-perm">一直外派</button>' +
       '</div>' +
       '<div class="pq-soc-actions" id="pq-soc-visitor-box">' +
-      '<button type="button" id="pq-soc-banter">让两只斗嘴</button>' +
       '<button type="button" id="pq-soc-visit-leave">访客到期返回</button>' +
       '<span id="pq-soc-companion-hint" style="font-size:11px;color:#8f86a3"></span></div>' +
       '<div class="pq-soc-actions"><input type="file" id="pq-soc-file" accept=".json,.txt,.pqplan">' +
@@ -848,14 +847,30 @@
     if (depPerm) depPerm.addEventListener('click', function () {
       if (!root.confirm || root.confirm('一直外派＝永久移交，本机本命会进纪念馆。确定？')) deployTo('permanent');
     });
-    var banterBtn = panel.querySelector('#pq-soc-banter');
-    if (banterBtn) banterBtn.addEventListener('click', function () {
-      companionOp('banter').then(function (r) {
-        if (r && r.ok && r.lines && r.lines.length) {
-          say(r.lines.map(function (l) { return (l.name || '阿刺') + '：' + l.text; }).join('\n'));
-        } else say((r && r.message) || '本机没有两只阿刺，吵不起来。先接收一只外派战友。');
-      });
-    });
+    /* 两只阿刺斗嘴是自动彩蛋，不给手动按钮。面板打开 + 有访客 + 过冷却 + 掷骰子命中才吵。
+       台词进阿刺聊天记录（和手动聊天同一条路），面板关着时顺带弹消息泡泡。 */
+    function maybeAutoBanter() {
+      try {
+        var KEY = 'pq.banter.auto.at';
+        var COOL = 20 * 60 * 1000;
+        var now = Date.now();
+        var last = Number(root.localStorage && root.localStorage.getItem(KEY)) || 0;
+        if (now - last < COOL) return;
+        if (Math.random() > 0.5) return;
+        companionOp('banter').then(function (r) {
+          if (!r || !r.ok || !r.lines || !r.lines.length) return;
+          try { if (root.localStorage) root.localStorage.setItem(KEY, String(now)); } catch (e) {}
+          r.lines.forEach(function (l, i) {
+            var name = l.name || '阿刺';
+            var text = i === 0 ? name + '：' + l.text : l.text;
+            var B = root.PQBuddy;
+            if (B && typeof B.push === 'function') { try { B.push('bud', text, { raw: true }); } catch (e) {} }
+          });
+          say('它俩自己吵起来了。这是彩蛋，不归你点。');
+        }).catch(function () {});
+      } catch (e) {}
+    }
+    maybeAutoBanter();
     var leaveBtn = panel.querySelector('#pq-soc-visit-leave');
     if (leaveBtn) leaveBtn.addEventListener('click', function () {
       companionOp('finishVisit', { report: { rate: '访客帮着盯了几天，战报已封存' } }).then(function (r) {

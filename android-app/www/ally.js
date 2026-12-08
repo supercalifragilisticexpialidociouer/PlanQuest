@@ -136,9 +136,11 @@
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
   }
 
-  /* 浮层卡片；duration=0 表示不自动关闭 */
+  /* 阿刺说话统一收口：不再弹右下角浮层，改成两处同步，跟人设一致——
+     ① 进阿刺聊天面板（和手动聊天同一条渲染路径，聊天记录里能找到他说过的每句话）
+     ② 右上角消息中心泡泡（和好友 / 军团 / 自习房消息同款：可静音、同会话合并）
+     title 只作补充；标题就是「阿刺」或已含在正文里时不重复显示。 */
   function card(kind, opts) {
-    injectStyle();
     opts = opts || {};
     var line = { t: opts.title, b: opts.body };
     if (!line.t || !line.b) {
@@ -146,33 +148,27 @@
       line.t = line.t || picked.t;
       line.b = line.b || picked.b;
     }
-    var mood = opts.mood || (kind === 'fail' || kind === 'miss' ? 'worried'
-      : kind === 'chat' ? 'fired' : kind === 'warn' ? 'worried' : 'happy');
-    close();
-    var el = document.createElement('div');
-    el.id = 'pq-ally-card';
-    el.innerHTML = ''
-      + '<div class="pqa-av">' + avatar(mood, 52) + '</div>'
-      + '<div style="flex:1;min-width:0;padding-right:14px">'
-      + '<div class="pqa-t"><span class="pqa-name">阿刺</span>' + escapeHtml(line.t) + '</div>'
-      + '<div class="pqa-b">' + escapeHtml(line.b) + '</div>'
-      + '<div class="pqa-act"></div>'
-      + '</div>'
-      + '<button class="pqa-x" aria-label="关闭">×</button>';
-    document.body.appendChild(el);
-    current = el;
-    el.querySelector('.pqa-x').onclick = close;
-    if (opts.action) {
-      var btn = document.createElement('button');
-      btn.textContent = opts.action.label;
-      btn.onclick = function () { close(); try { opts.action.run(); } catch (e) {} };
-      el.querySelector('.pqa-act').appendChild(btn);
-    }
-    if (opts.duration !== 0) {
-      clearTimeout(timer);
-      timer = setTimeout(close, opts.duration || 6400);
-    }
-    return el;
+    var body = String(line.b || '');
+    var title = String(line.t || '');
+    var text = (title && title !== '阿刺' && body.indexOf(title) !== 0) ? (title + '：' + body) : body;
+    if (!text) return null;
+    try {
+      if (typeof window !== 'undefined') {
+        var B = window.PQBuddy;
+        if (B && typeof B.push === 'function') {
+          /* pushMsg 内部已经做两件事：进阿刺聊天面板 + 面板关着时投消息中心泡泡。
+             走这一条路就不会重复弹泡。 */
+          B.push('bud', text);
+        } else {
+          /* 兜底：聊天面板还没加载时，直接投消息中心，别把这句丢掉 */
+          var C = window.PQMsg;
+          if (C && typeof C.push === 'function') {
+            C.push({ kind: 'aci', convId: 'aci', name: '阿刺', avatar: '刺', text: text });
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
   }
 
   /* 打卡成功：把「+20 分」变成有温度的反馈，但分值仍然明确给出 */
