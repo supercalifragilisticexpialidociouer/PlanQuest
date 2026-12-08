@@ -1,0 +1,66 @@
+[
+  {
+    "file": "PlanQuest-3.0.0-android.apk",
+    "size": 154146262,
+    "sha256": "5dd25313f9ae689b1a58580bc2765084607964b60c535798e719c307745af199",
+    "parts": [
+      {
+        "name": "PlanQuest-3.0.0-android.apk.part01",
+        "size": 99614720
+      },
+      {
+        "name": "PlanQuest-3.0.0-android.apk.part02",
+        "size": 54531542
+      }
+    ]
+  },
+  {
+    "file": "PlanQuest-3.0.0-setup.exe",
+    "size": 235791639,
+    "sha256": "5dae8694e1f32e7a0d85bcf88ab63fe0ac2925693c761a9dcea4ae14eb414f21",
+    "parts": [
+      {
+        "name": "PlanQuest-3.0.0-setup.exe.part01",
+        "size": 99614720
+      },
+      {
+        "name": "PlanQuest-3.0.0-setup.exe.part02",
+        "size": 99614720
+      },
+      {
+        "name": "PlanQuest-3.0.0-setup.exe.part03",
+        "size": 36562199
+      }
+    ]
+  },
+  {
+    "file": "PlanQuest-win64-portable.zip",
+    "size": 272111583,
+    "sha256": "0055f0db103ccbc69488cdce6bd7eb0d292490a912b128b4e9adc34e91391867",
+    "parts": [
+      {
+        "name": "PlanQuest-win64-portable.zip.part01",
+        "size": 99614720
+      },
+      {
+        "name": "PlanQuest-win64-portable.zip.part02",
+        "size": 99614720
+      },
+      {
+        "name": "PlanQuest-win64-portable.zip.part03",
+        "size": 72882143
+      }
+    ]
+  },
+  {
+    "file": "PlanQuest-安装助手.exe",
+    "size": 2126255,
+    "sha256": "5812fe920461bfc3fe100ebba5ed613666cccde26a0f798d729ab5d907e1fdd4",
+    "parts": [
+      {
+        "name": "PlanQuest-安装助手.exe.part01",
+        "size": 2126255
+      }
+    ]
+  }
+]

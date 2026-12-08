@@ -368,7 +368,7 @@ window.api = (() => {
     } catch (e) {}
   }
 
-  return {
+  const api = {
     /* 状态 */
     getState: async () => {
       const s = await snapshot();
@@ -1437,6 +1437,88 @@ window.api = (() => {
     hideWindow: () => {},
     closeWindow: () => {},
   };
+
+  /* 桌面 preload 有、网页桥暂时没跟上的接口：全部给安全兜底。
+   * 之前 app.js 调 api.identityGreet() 直接 TypeError，boot 后半段（按钮绑定、
+   * 阿刺入场）全部不执行，页面就停在启动屏/空壳上。 */
+  const dayKey = () => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+  let greetedDay = '';
+  const noopEvent = () => () => {};
+  const fallbacks = {
+    identityGreet: async () => {
+      const day = dayKey();
+      const already = greetedDay === day;
+      greetedDay = day;
+      const h = new Date().getHours();
+      const greeting = h < 6 ? '这么晚还不睡？明天照样算账。'
+        : h < 11 ? '早。今天别又拖到最后。'
+        : h < 14 ? '中午了，先吃饭。'
+        : h < 18 ? '下午了，别装忙。'
+        : h < 22 ? '晚上了，今天的账清了吗？'
+        : '太晚了，收工。';
+      return { ok: !already, already: already, greeting: greeting, carry: '' };
+    },
+    identityVow: stub('誓约要写在电脑版'),
+    identityVowSet: stub('誓约要写在电脑版'),
+    identityVowSkip: stub('誓约要写在电脑版'),
+    identityNovice: stub('新手契约请在电脑版签署'),
+    identityQuitResolve: stub('退出结算在电脑版进行'),
+    identityRedeem: stub('凭证兑换在电脑版进行'),
+    identityReview: stub('见证权在电脑版维护'),
+    cognitionAdjust: stub('认知档案在电脑端生成'),
+    cognitionReset: stub('认知档案在电脑端生成'),
+    cognitionSilence: stub('让阿刺闭嘴要在电脑版设置'),
+    cognitionRemindAck: stub('节律提醒在电脑版记录'),
+    cognitionReview: stub('认知档案在电脑端生成'),
+    netOpenWindow: stub('局域网窗口由电脑版打开'),
+    roomOpenWindow: stub('房间窗口由电脑版打开'),
+    guardForgotEnroll: stub('守护密码找回要用电脑版'),
+    onOverwriteSay: noopEvent,
+    legionPkStatus: stub('军团 PK 状态由团长电脑统计'),
+    legionPkJoin: stub('军团 PK 要在电脑版加入'),
+    legionLamp: stub('军团灯台由团长电脑控制'),
+    legionMute: stub('军团禁言由团长电脑执行'),
+    legionClaimLamp: stub('军团灯台由团长电脑控制'),
+    legionBadge: stub('军团徽章由团长电脑颁发'),
+    roomInviteInfo: stub('房间邀请要在电脑版查看'),
+    planfileForward: stub('计划转发要在电脑版打包'),
+    legionChatSend: stub('军团私聊要走团长电脑'),
+    govAnnounceLeave: stub('军团公告由团长电脑发布'),
+    govElectionApply: stub('军团选举由团长电脑发起'),
+    govCampaign: stub('军团竞选由团长电脑发起'),
+    govBallot: stub('军团投票由团长电脑计票'),
+    govAnnounceElection: stub('军团选举由团长电脑发布'),
+    govCollectiveSet: stub('集体任务由团长电脑设置'),
+    govFold: stub('军团编排由团长电脑执行'),
+    govModerateStart: stub('军团 moderation 由团长电脑执行'),
+    govEvictStart: stub('军团驱逐由团长电脑执行'),
+    govAppeal: stub('军团申诉由团长电脑处理'),
+    friendBond: stub('好友绑定要在电脑版进行'),
+    friendGateNew: stub('好友验证要在电脑版发起'),
+    friendGateAnswer: stub('好友验证要在电脑版答复'),
+    friendSettle: stub('好友结算要在电脑版进行'),
+    friendPeerRate: stub('好友互评要在电脑版进行'),
+    friendSeen: stub('好友动态要在电脑版查看'),
+    friendInbox: async () => ({ ok: false, msgs: [] }),
+    onQuitWarn: noopEvent,
+    onPlanDataChanged: noopEvent,
+    onDeepLink: noopEvent,
+    longcat: stub('联网问答需要电脑版的中继配置'),
+    alaAsk: stub('阿刺问答需要电脑版模型'),
+    alaProbe: stub('阿刺模型探测需要电脑版'),
+    alaWeb: stub('联网搜索需要电脑版'),
+    alaTtsProbe: stub('语音合成探测需要电脑版'),
+    alaTts: stub('语音合成需要电脑版'),
+    aiStore: stub('本地模型训练要读写电脑版文件'),
+    github: stub('GitHub 同步要在电脑版进行'),
+  };
+  Object.keys(fallbacks).forEach((k) => {
+    if (typeof api[k] !== 'function') api[k] = fallbacks[k];
+  });
+  return api;
 })();
 
 /* 一把钥匙：把全局守护密码接给堡垒模块（网页/安卓与桌面同一套口径）。

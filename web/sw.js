@@ -2,7 +2,7 @@
    策略：导航请求走「网络优先」（保证更新能拿到），静态资源走「缓存优先」。 */
 'use strict';
 
-const CACHE = 'pq-web-v57';
+const CACHE = 'pq-web-v58';
 const ASSETS = [
   './',
   './index.html',
@@ -30,6 +30,8 @@ const ASSETS = [
   './vendor/three.min.js',
   './hr.js',
   './api-bridge.js',
+  './voice-lk.js',
+  './vendor/livekit-client.umd.js',
   './native-guard.js',
   './core/pq-core.js',
   './core/pq-cloud.js',
@@ -59,7 +61,7 @@ const ASSETS = [
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE).then((c) => Promise.all(ASSETS.map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting())
   );
 });
 
