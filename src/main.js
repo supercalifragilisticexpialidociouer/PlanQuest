@@ -67,13 +67,6 @@ function pwDeny(v) {
            reason: '密码错误次数过多，请等待 5 分钟' };
 }
 
-/* 守护密码校验失败统一出口：把锁定态透传给 UI（按钮置灰 + 倒计时） */
-function pwDeny(v) {
-  return { ok: false, needPassword: true, locked: !!(v && v.locked), remainMs: (v && v.remainMs) || 0,
-           attemptsLeft: v && typeof v.attemptsLeft === 'number' ? v.attemptsLeft : null,
-           reason: '密码错误次数过多，请等待 5 分钟' };
-}
-
 /* 规则集市：JSON 配置驱动的反应规则（条件命中→动作），纯查表无代码执行 */
 const rulesEngine = require('./pq-rules');
 const ruleTemplates = require('./pq-rule-templates');
@@ -6073,7 +6066,6 @@ function registerIpc() {
     saveNow();
   };
 
-  ipcMain.handle('guard:attemptStatus', () => guardian.attemptStatus());
   ipcMain.handle('guard:attemptStatus', () => guardian.attemptStatus());
   ipcMain.handle('guard:info', async () => ({
     ...guardian.publicInfo(),
