@@ -266,7 +266,6 @@ contextBridge.exposeInMainWorld('api', {
   // 守护（强制模式）
   guardInfo: () => ipcRenderer.invoke('guard:info'),
   guardAttemptStatus: () => ipcRenderer.invoke('guard:attemptStatus'),
-  guardAttemptStatus: () => ipcRenderer.invoke('guard:attemptStatus'),
   guardSetup: (info) => ipcRenderer.invoke('guard:setup', info),
   /* 忘记守护密码：三重保险 */
   guardForgotInfo: () => ipcRenderer.invoke('guard:forgotInfo'),
