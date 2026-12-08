@@ -1,7 +1,11 @@
-name: Tauri 三端构建
+name: PlanQuest 双版本云编译
 
-# 手动触发，或打 v* 标签时触发；三个平台并行出包，重命名成官网期待的名字后上传 Release。
-# 本机零 Rust / 零 MSVC：rustup、VS Build Tools、macOS SDK、Linux webkit 依赖全由 runner 提供。
+# 仿 Minecraft 双版本模式：稳定版（Electron）+ 轻量版（Tauri）都在云端闭环。
+# 本地只写代码、不编包：rustup / MSVC / WebKitGTK / Xcode 全由 runner 提供。
+#
+# - stable-guard：校验稳定版已发布资产齐全（setup / portable / apk / 助手），
+#   稳定版 SHA256 已写进官网 version.json，不重编，避免哈希漂移。
+# - build：轻量版 Tauri 三端并行编译，产物重命名成官网链接名后上传 v3.0.0 Release。
 on:
   workflow_dispatch:
   push:
@@ -12,8 +16,33 @@ permissions:
   contents: write
 
 jobs:
+  # 稳定版：只校验资产齐全，不重编（保护官网 version.json 里的 SHA256）
+  stable-guard:
+    name: 校验稳定版资产
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查 v3.0.0 Release 的 Electron 资产
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v3.0.0"
+          for name in \
+            PlanQuest-3.0.0-setup.exe \
+            PlanQuest-win64-portable.zip \
+            PlanQuest-win64-portable-backup.zip \
+            PlanQuest-3.0.0-android.apk \
+            PlanQuest-install-assistant.exe; do
+            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
+              echo "OK   $name"
+            else
+              echo "::warning::稳定版缺少资产 $name（官网下载会 404）"
+            fi
+          done
+
+  # 轻量版：三端云编译
   build:
-    name: 构建 ${{ matrix.label }}
+    name: 构建轻量版 ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -119,7 +148,7 @@ jobs:
           TAG="v${VER}"
           echo "目标 Release: $TAG"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG · Tauri 三端" --notes "Tauri 版自动化构建产物（Windows/macOS/Linux）" || true
+            gh release create "$TAG" --title "$TAG · PlanQuest 双版本" --notes "稳定版(Electron) + 轻量版(Tauri) 自动化产物" || true
           fi
           gh release upload "$TAG" "artifacts/${{ matrix.out_name }}" --clobber
           echo "已上传 artifacts/${{ matrix.out_name }} 到 $TAG"
