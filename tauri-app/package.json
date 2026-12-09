@@ -3,6 +3,7 @@
   "version": "3.0.0",
   "private": true,
   "description": "PlanQuest Tauri 三端版（Windows / macOS / Linux）",
+  "license": "Apache-2.0",
   "scripts": {
     "sync": "node ../tools/sync-frontend.js",
     "tauri": "tauri",

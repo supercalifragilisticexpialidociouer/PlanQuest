@@ -1,7 +1,11 @@
 # 开源组件与许可声明（Third-Party Notices）
 
-PlanQuest 在自己的代码之外使用了以下开源组件。所有第三方代码与模型均以其原始许可分发，
+PlanQuest 自身代码采用 Apache License 2.0（见项目根目录 LICENSE）。
+在自己的代码之外使用了以下开源组件。所有第三方代码与模型均以其原始许可分发，
 本应用的自研代码（src/、web/core/、web/api-bridge.js 及各功能模块）为原创编写，不含复制修改的第三方源码。
+Apache-2.0 组件的原始 NOTICE 内容见各端 vendor/NOTICE-Apache.txt（livekit 官方 NOTICE 原文逐字保留）。
+所有内嵌的 Apache-2.0 文件均为上游原样嵌入、未作修改，因此无需 "Modified by" 标注；
+如将来确有修改，会在被改文件顶部加 "Modified by PlanQuest (日期): 改动说明" 行（Apache-2.0 第 4(b) 条）。
 
 | 组件 | 版本/说明 | 许可证 | 用途 |
 |---|---|---|---|
@@ -9,11 +13,11 @@ PlanQuest 在自己的代码之外使用了以下开源组件。所有第三方�
 | ONNX Runtime Web | 1.31.1 | MIT | 本地 AI 推理运行时（文字编码器 / 画面分类 / 全部模型） |
 | vosk-browser | 与官方 npm 发行版一致（未改动） | Apache-2.0 | 浏览器/WebView 端本地语音识别运行时（WebAssembly） |
 | Vosk 中文小模型 vosk-model-small-cn-0.22 | Alpha Cephei 官方发行 | Apache-2.0 | 本地中文语音识别模型（约 42 MB） |
-| gte-small-zh（thenlper） | int8 量化后内嵌 | Apache-2.0 | 中文句向量编码器（闲聊雷达语义特征） |
+| gte-small-zh（thenlper） | int8 量化后内嵌 | MIT（官方 Hugging Face 标注，2026-12 复核） | 中文句向量编码器（闲聊雷达语义特征） |
 | MobileNetV3-Small（torchvision 预训练权重） | IMAGENET1K_V1 | BSD-3-Clause | 画面分类（AI 盯学）模型架构与初始权重，PlanQuest 在自建数据集上微调 |
 | @livekit/livekit-client | 内嵌 UMD 构建 | Apache-2.0 | 连麦语音（可选功能） |
 | Capacitor | 6.x（安卓版） | MIT | 安卓容器 |
-| WordPiece 词表 pq-text/vocab.txt | 来自 gte-small-zh 分词器 | Apache-2.0 | 文本分词 |
+| WordPiece 词表 pq-text/vocab.txt | 来自 gte-small-zh 分词器 | MIT（随 gte-small-zh） | 文本分词 |
 | MeloTTS | MyShell 开源项目 | MIT | 中文语音合成。**不随本应用分发**，需用户自行安装，见下节 |
 
 ## 模型来源说明
@@ -72,11 +76,15 @@ PlanQuest 在自己的代码之外使用了以下开源组件。所有第三方�
 
 ## 自查说明（发布前核对）
 
-1. 全部第三方组件均为宽松许可（MIT / BSD-3 / Apache-2.0），无 GPL/AGPL/LGPL 组件残留；
-2. 内嵌的 vosk.js、ort wasm、livekit-client.umd.js 均为官方发行文件原样嵌入，未做修改；
-3. 训练数据为自建真人照片集（已做去重），不含任何第三方数据集内容；
-4. 自研代码均为本项目原创，未复制第三方项目源码；
-5. MeloTTS 未随包分发，仅由用户本机自行安装；随包脚本为自写胶水层，协议为自定；
-6. 联网检索默认关闭，只取标题 / 摘要 / 链接，不落盘不上传；常识语料为原创。
+1. 逐项复核（2026-12-09）：全部第三方组件均为宽松许可（MIT / BSD-3 / Apache-2.0），
+   无 GPL / AGPL / LGPL 等任何具有传染性的组件残留；早期 AGPL 的 YOLOv8 已彻底移除。
+2. 内嵌的 vosk.js、ort wasm、three.min.js、livekit-client.umd.js 均为官方发行文件原样嵌入，
+   逐字节比对未做修改（五端副本一致），因此无需 "Modified by" 标注；
+3. Apache-2.0 组件的 NOTICE 保留义务：livekit-client 官方 NOTICE 原文已逐字收录于
+   vendor/NOTICE-Apache.txt；vosk-browser 官方仓库经核实无 NOTICE 文件，附来源与内嵌 MIT/BSD 组件说明；
+4. 训练数据为自建真人照片集（已做去重），不含任何第三方数据集内容；
+5. 自研代码均为本项目原创，未复制第三方项目源码；本项目自身协议为 Apache-2.0；
+6. MeloTTS 未随包分发，仅由用户本机自行安装；随包脚本为自写胶水层，协议为自定；
+7. 联网检索默认关闭，只取标题 / 摘要 / 链接，不落盘不上传；常识语料为原创。
 
-生成时间：2026-11-21（PlanQuest v2.9.4）
+复核时间：2026-12-09（PlanQuest v3.0.0）
