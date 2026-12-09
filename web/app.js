@@ -332,6 +332,23 @@ async function copyPlansLinks() {
 async function handleTextLinkPayload(payload) {
   const d = PQTextLink.describe(payload);
   if (!d) return;
+  if (d.kind === 'bond') {
+    const viaText = { room: '双人自习室', contract: '对赌契约', gate: '问答申请' }[d.via] || '匹配码';
+    const yes = await confirmDialog(
+      `${esc(d.alias)} 发来结缘匹配码`,
+      `匹配码 ${esc(d.code || '—')} · 认识途径：${viaText}
+
+对方把码点对点发给你（和发计划链接一样），不是搜索陌生人。确认后把 TA 加成搭子（F1）：可私聊，双方今日完成率 ≥50% 才能发消息。`
+    );
+    if (!yes) return;
+    if (!d.uid) return toast('匹配码缺少对方 ID', '让对方重新生成一次', true);
+    try {
+      const r = await api.friendBond({ uid: d.uid, alias: d.alias, via: d.via || 'room' });
+      if (r && r.ok) { toast('结缘成功', `已和 ${d.alias} 成为搭子`, false); if (typeof friendRefresh === 'function') await friendRefresh(); }
+      else toast('结缘失败', (r && r.message) || '', true);
+    } catch (e) { toast('结缘失败', String(e && e.message || e), true); }
+    return;
+  }
   if (d.kind === 'poster') {
     const mask = document.createElement('div');
     mask.className = 'modal-mask';
@@ -364,7 +381,7 @@ async function handleTextLinkPayload(payload) {
       if (picked && picked.ok) toast('链接内容已放入沙箱', picked.message || '预览确认后转正即可导入', false);
       else {
         const r = await api.planfileApply({ data: env.data, mode: 'merge', scope: 'normal', source: '文本链接' });
-        if (r && r.ok) { toast('计划已从链接导入', `新增 ${d.count} 个`, false); refreshState(); }
+        if (r && r.ok) { toast('计划已从链接导入', `新增 ${d.count} 个`, false); try { const ns = await api.getState(); if (ns) state = ns; renderToday(); } catch (_) {} }
         else toast('导入失败', (r && r.message) || '', true);
       }
     } catch (e) { toast('导入失败', String(e && e.message || e), true); }
@@ -6031,7 +6048,7 @@ function renderStats() {
       <h3>每周复盘 · 本周打卡率 ${weeklyRate()}%</h3>
       <div class="sd" style="margin-bottom:8px">勾选或写下下周要改进的事：</div>
       <div class="review-items">${(currentReview().items || []).map((it, i) => `
-        <div class="mit-item done"><span class="mit-check">✓</span><span class="mit-text">${esc(it)}</span><button class="icon-btn del" data-rvdel="${i}">✕</button></div>`).join('') || '<div class="mit-empty">还没有改进项</div>'}</div>
+        <div class="mit-item done"><span class="mit-check">✓</span><span class="mit-text">${esc(typeof it === 'string' ? it : (it && (it.text || it.title || it.label)) || '')}</span><button class="icon-btn del" data-rvdel="${i}">✕</button></div>`).join('') || '<div class="mit-empty">还没有改进项</div>'}</div>
       <div class="mit-addrow">
         <input class="input" id="rv-input" maxlength="40" placeholder="如：睡前 15 分钟不刷手机"/>
         <button class="btn" id="rv-add">＋ 添加</button>
@@ -6116,7 +6133,9 @@ function weeklyRate() {
 }
 
 function currentReview() {
-  return state.reviews?.[isoWeekKey(new Date())] || { rate: 0, items: [] };
+  const rv = state.reviews?.[isoWeekKey(new Date())] || { rate: 0, items: [] };
+  const items = (rv.items || []).map((it) => typeof it === 'string' ? it : (it && (it.text || it.title || it.label)) || '').filter(Boolean);
+  return { ...rv, items };
 }
 
 function isoWeekKey(dt) {
@@ -7179,6 +7198,7 @@ const PLAN_FILE_BTNS = [
   { act: 'new', ico: '＋', label: '新建', title: '新建空白计划文件（.pqplan）' },
   { act: 'import', ico: '↓', label: '导入', title: '导入计划文件（.pqplan），可选合并或覆盖' },
   { act: 'export', ico: '↑', label: '导出', title: '导出计划文件（.pqplan），备份到指定位置' },
+  { act: 'pastelink', ico: '🔗', label: '粘贴链接', title: '粘贴别人发来的「在planquest中打开…」文本链接，预览后导入' },
 ];
 
 function planFileBarHTML() {
@@ -7206,7 +7226,36 @@ function mountPlanFileBar() {
     if (act === 'new') planFileNew();
     else if (act === 'import') planFileImport();
     else if (act === 'export') planFileExport();
+    else if (act === 'pastelink') planFilePasteLink();
   });
+}
+
+/* 粘贴文本链接：显式入口——读剪贴板，读不到就用输入框让用户粘 */
+async function planFilePasteLink() {
+  let text = '';
+  try { text = (navigator.clipboard && await navigator.clipboard.readText()) || ''; } catch (_) {}
+  const hit = window.PQTextLink ? PQTextLink.findFirst(text || '') : null;
+  if (!hit) {
+    text = await new Promise((resolve) => {
+      const box = document.createElement('div');
+      box.innerHTML = '<div style="padding:16px;min-width:min(420px,90vw)"><h3 style="margin:0 0 8px">粘贴计划链接</h3>' +
+        '<div class="sd" style="margin-bottom:8px">把别人发来的「在planquest中打开…」整段文字粘进来。</div>' +
+        '<textarea id="pq-paste-link-in" class="input" rows="4" style="width:100%;resize:vertical" placeholder="在planquest中打开：…"></textarea>' +
+        '<div class="row-btns" style="margin-top:10px"><button class="btn" data-paste="ok">识别并导入</button><button class="btn ghost" data-paste="cancel">取消</button></div></div>';
+      const mask = document.createElement('div');
+      mask.className = 'modal-mask';
+      mask.appendChild(box);
+      document.body.appendChild(mask);
+      box.querySelector('[data-paste="cancel"]').onclick = () => { mask.remove(); resolve(''); };
+      box.querySelector('[data-paste="ok"]').onclick = () => { const v = box.querySelector('#pq-paste-link-in').value.trim(); mask.remove(); resolve(v); };
+      mask.addEventListener('click', (e) => { if (e.target === mask) { mask.remove(); resolve(''); } });
+      setTimeout(() => box.querySelector('#pq-paste-link-in').focus(), 30);
+    });
+    if (!text) return;
+  }
+  const found = window.PQTextLink ? PQTextLink.findFirst(text) : null;
+  if (!found) return toast('没识别到链接', '请粘贴完整的「在planquest中打开…」文字', true);
+  await handleTextLinkPayload(found.payload);
 }
 
 /* 新建：桌面版弹「另存为」写空白模板；网页/手机版直接下载空白模板 */
@@ -10809,7 +10858,10 @@ function friendPactHTML(f, myRate) {
 function friendRankHTML() {
   const R = window.PQFriend;
   if (!R || !friendCache) return '';
-  const rows = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
+  const all = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
+  /* 排行榜只列真实搭子——不把自己塞进去，避免「我（我）」看着像自己匹配自己 */
+  const rows = all.filter((r) => !r.isMe).map((r, i) => ({ ...r, rank: i + 1 }));
+  if (!rows.length) return '<div class="sd">还没有搭子，暂时没有可排的榜。去下面「结缘」认识人。</div>';
   const medal = (r) => (`${r.rank}.`);
   return rows
     .map(
@@ -10926,6 +10978,7 @@ function renderFriends() {
           <option value="gate">问答申请认识</option>
         </select>
         <button class="btn" id="fb-bond">结缘</button>
+        <button class="btn ghost" id="fb-mkcode" title="生成一段匹配码文本，发给对方；TA 粘贴即可和你结缘">生成匹配码</button>
       </div>
       <div class="lg-fields" style="margin-top:8px">
         <input class="input" id="fb-gq" maxlength="60" placeholder="问 TA 一个问题（如：你为什么想和我组队打卡？）" />
@@ -10960,6 +11013,27 @@ function bindFriendControls() {
       toast(r && r.ok ? '已结缘' : '没结成', (r && r.message) || '', !(r && r.ok));
       await friendRefresh();
     };
+
+  const mkcode = $('#fb-mkcode');
+  if (mkcode) mkcode.onclick = async () => {
+    const uid = String((friendCache && friendCache.me && friendCache.me.uid) || (state && state.room && state.room.myId) || '').slice(0, 40);
+    const alias = String((state && state.profile && state.profile.name) || (friendCache && friendCache.me && friendCache.me.alias) || '我').slice(0, 12);
+    if (!uid) return toast('还没有你的 ID', '先进一次双人自习房或建军团拿到 ID 再来', true);
+    const code = 'PQ-' + Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    const text = window.PQTextLink && PQTextLink.bondLink({ uid, alias, code, via: 'room' });
+    if (!text) return toast('生成失败', '文本链接模块没加载', true);
+    let copied = false;
+    try { await navigator.clipboard.writeText(text); copied = true; } catch (_) {}
+    if (copied) return toast('匹配码已复制', `${code} · 发给对方，TA 在软件里粘贴即可结缘`, false);
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    mask.innerHTML = '<div class="modal" style="width:460px"><h3>结缘匹配码</h3>' +
+      '<div class="sd" style="margin-bottom:8px">复制下面这段发给对方，TA 在 PlanQuest 里粘贴即可结缘。</div>' +
+      '<textarea class="input" rows="3" style="width:100%" readonly>' + esc(text) + '</textarea>' +
+      '<div class="form-foot"><button class="btn" data-mc="close">知道了</button></div></div>';
+    mask.addEventListener('click', (e) => { if (e.target.closest('[data-mc="close"]') || e.target === mask) mask.remove(); });
+    ($('#modal-root') || document.body).appendChild(mask);
+  };
 
   const gateNew = $('#fb-gate-new');
   if (gateNew)

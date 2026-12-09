@@ -107,6 +107,14 @@
     var arr = Array.isArray(plans) ? plans : [plans];
     return encodePayload({ k: 'plan', ps: arr });
   }
+  /* 结缘匹配码：把「我的 uid + 昵称 + 一次性码 + 认识途径(默认自习室)」打包成文本链接。
+     码本身是点对点发给信任的人的（和发计划链接一样），不是搜索陌生人。 */
+  function bondLink(info) {
+    info = info || {};
+    return encodePayload({ k: 'bond', u: String(info.uid || '').slice(0, 40),
+      a: String(info.alias || '搭子').slice(0, 12), c: String(info.code || '').slice(0, 16),
+      v: String(info.via || 'room').slice(0, 12) });
+  }
   function posterLink(info) {
     return encodePayload({ k: 'poster', t: String(info.title || 'PlanQuest 打卡海报').slice(0, 60),
       d: String(info.date || ''), s: String(info.summary || '').slice(0, 600) });
@@ -140,6 +148,10 @@
       var ps = Array.isArray(payload.ps) ? payload.ps : [];
       return { kind: 'plan', count: ps.length, titles: ps.map(function (p) { return String((p && p.title) || '未命名计划').slice(0, 30); }) };
     }
+    if (payload.k === 'bond') {
+      return { kind: 'bond', uid: String(payload.u || ''), alias: String(payload.a || '搭子'),
+        code: String(payload.c || ''), via: String(payload.v || 'room') };
+    }
     if (payload.k === 'poster') {
       return { kind: 'poster', title: String(payload.t || 'PlanQuest 海报').slice(0, 60), date: String(payload.d || ''), summary: String(payload.s || '') };
     }
@@ -148,7 +160,7 @@
 
   return {
     PREFIX: PREFIX, TAG: TAG, RE: RE,
-    planLink: planLink, posterLink: posterLink,
+    planLink: planLink, posterLink: posterLink, bondLink: bondLink,
     findFirst: findFirst, findAll: findAll, isLink: isLink,
     decodeToken: decodeToken, describe: describe,
     encodePayload: encodePayload,
