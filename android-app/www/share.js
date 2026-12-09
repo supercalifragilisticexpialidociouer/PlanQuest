@@ -468,7 +468,7 @@
     }
     var morePlans = o.plans && (d.plans || []).length > 5 ? d.plans.length - 5 : 0;
     var nar = narrative(d, o);
-    var alias = readAlias();
+    var alias = String(d && d.socialId || '').slice(0, 16) || readAlias();
     var inv = invite();
 
     /* ---- 先用 ctx 量文字，算出总高，再定型 ---- */
@@ -856,17 +856,24 @@
   }
 
   function copyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
-    return new Promise(function (resolve, reject) {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); resolve(); } catch (e) { reject(e); }
-      ta.remove();
-    });
+    function legacy() {
+      return new Promise(function (resolve, reject) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { var ok = document.execCommand('copy'); ta.remove(); ok ? resolve() : reject(new Error('copy denied')); }
+        catch (e) { try { ta.remove(); } catch (_) {} reject(e); }
+      });
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { return legacy(); });
+    }
+    return legacy();
   }
 
   function fileName() {

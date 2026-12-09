@@ -79,6 +79,19 @@ function planIconSvg(key) {
   return iconSvg(ICON_PATHS[k]);
 }
 
+/* UI 装饰图标：扁平线性 SVG（不用 Emoji 表情包）。和任务图标同一套口径。 */
+const UI_ICON_PATHS = {
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  edit: '<path d="M4 20l4.2-.9L19 8.3 15.7 5 4.9 15.8z"/><path d="M14.5 6.2l3.3 3.3M4 20l1.2-4.3"/>',
+  link: '<path d="M9.5 14.5l5-5"/><path d="M7.8 17.2l-1.3 1.3a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 5 0"/><path d="M16.2 6.8l1.3-1.3a3.5 3.5 0 0 1 5 5l-3 3a3.5 3.5 0 0 1-5 0"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="1.5"/><path d="M8 10.5V6.8a4 4 0 0 1 8 0v3.7"/><path d="M12 14.5v2.6"/>',
+  door: '<path d="M6 3h12v18H6z"/><path d="M14 12h1.5"/><path d="M3 21h18"/>',
+};
+function uiIcon(name, cls) {
+  const p = UI_ICON_PATHS[name] || UI_ICON_PATHS.dot || ICON_PATHS.dot;
+  return '<svg class="' + (cls || 'ui-ico') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true">' + p + '</svg>';
+}
+
 let state = null;
 let currentView = 'today';
 let unsubState = null;
@@ -333,7 +346,7 @@ async function handleTextLinkPayload(payload) {
   const d = PQTextLink.describe(payload);
   if (!d) return;
   if (d.kind === 'bond') {
-    const viaText = { room: '双人自习室', contract: '对赌契约', gate: '问答申请' }[d.via] || '匹配码';
+    const viaText = { room: '双人自习室', legion: '军团', contract: '对赌契约', gate: '问答申请' }[d.via] || '匹配码';
     const yes = await confirmDialog(
       `${esc(d.alias)} 发来结缘匹配码`,
       `匹配码 ${esc(d.code || '—')} · 认识途径：${viaText}
@@ -342,9 +355,19 @@ async function handleTextLinkPayload(payload) {
     );
     if (!yes) return;
     if (!d.uid) return toast('匹配码缺少对方 ID', '让对方重新生成一次', true);
+    const SID = window.PQSocialId;
+    const mine = (state && state.profile && state.profile.socialId) || '';
+    const check = SID ? SID.validateBond({ k: 'bond', u: d.uid, a: d.alias, c: d.code, v: d.via }, mine) : { ok: true, uid: d.uid, alias: d.alias, via: d.via };
+    if (!check.ok) return toast('匹配码无效', check.reason, true);
     try {
-      const r = await api.friendBond({ uid: d.uid, alias: d.alias, via: d.via || 'room' });
-      if (r && r.ok) { toast('结缘成功', `已和 ${d.alias} 成为搭子`, false); if (typeof friendRefresh === 'function') await friendRefresh(); }
+      let r;
+      if (typeof api.friendBondCode === 'function') {
+        r = await api.friendBondCode({ k: 'bond', u: d.uid, a: d.alias, c: d.code, v: d.via });
+        if (r && r.ok === false && /电脑版/.test(r.message || '')) r = await api.friendBond({ uid: check.uid, alias: check.alias, via: check.via });
+      } else {
+        r = await api.friendBond({ uid: check.uid, alias: check.alias, via: check.via });
+      }
+      if (r && r.ok) { toast('结缘成功', `已和 ${check.alias} 成为搭子`, false); if (typeof friendRefresh === 'function') await friendRefresh(); }
       else toast('结缘失败', (r && r.message) || '', true);
     } catch (e) { toast('结缘失败', String(e && e.message || e), true); }
     return;
@@ -541,7 +564,9 @@ function showQuitWarn(p) {
         <button class="btn" data-q="stay">回去做完</button>
         ${p && p.canPardon && !fortressOn ? '<button class="btn ghost" data-q="pardon">用赦免券</button>' : ''}
         ${fortressOn ? '' : `<button class="btn ghost" data-q="pay">${p && p.closeToTray ? '关掉（收进托盘）' : '关掉'}</button>`}
+        ${fortressOn ? '' : '<button class="btn ghost" data-q="hardquit" title="不收进托盘，真正退出程序；今天的契约账照常结算">完全关掉</button>'}
       </div>
+      ${fortressOn ? '' : '<p class="idn-quit-line" style="font-size:11.5px;margin-top:8px">「完全关掉」会真正退出程序（不留在托盘）；账已经在这里结清，明天打开还是同一个契约。</p>'}
     </div>`;
   mask.addEventListener('click', async (e) => {
     const q = e.target.closest('[data-q]')?.dataset.q;
@@ -1468,7 +1493,7 @@ function renderPlans() {
           : `<div class="switch ${p.enabled ? 'on' : ''}" data-toggle="${p.id}" title="${p.enabled ? '启用中' : '已停用'}"></div>`}
       </div>
       <div class="pc-meta">
-        <span class="pc-chip time">${p.when === 'boot' ? '开机后提醒' : `⏰ ${esc(p.time)}`}</span>${p.temp ? '<span class="pc-chip accent" title="灰名单兑换的临时计划，明天自动删除，打卡不计里程">临时放行</span>' : `<span class="pc-chip accent">+${p.points} 里程</span>`}
+        <span class="pc-chip time">${p.when === 'boot' ? '开机后提醒' : `${uiIcon('clock')} ${esc(p.time)}`}</span>${p.temp ? '<span class="pc-chip accent" title="灰名单兑换的临时计划，明天自动删除，打卡不计里程">临时放行</span>' : `<span class="pc-chip accent">+${p.points} 里程</span>`}
         ${p.contract ? `<span class="pc-chip gold" title="契约项目：${esc(proj?.title || '')}">${esc(proj?.title || '契约项目')}</span>` : ''}
         ${(p.allowProcs || []).length ? `<span class="pc-chip" title="计划时段内放行，累计不超过 1 小时">${esc(p.allowProcs.join('、'))}</span>` : ''}
         ${blocked ? '<span class="pc-chip" style="color:var(--danger);border-color:var(--danger)" title="里程为负（名单升级）期间，放行的普通进程全部禁用；转正后自动恢复">负分期间放行已禁用</span>' : ''}
@@ -1477,8 +1502,8 @@ function renderPlans() {
       </div>
       <div class="pc-foot">
         <span class="pc-chip">${p.contract ? `契约任务 · ${proj ? (proj.expired ? `已到期（${proj.endDate}）` : `${proj.endDate} 到期，此前不可删除`) : ''} · 创建不扣里程 · 创建后不可修改` : p.temp ? '时段结束后失效 · 明天自动删除' : p.when === 'boot' ? '开机后自动弹窗提醒（已强制开机自启）' : p.enabled ? '到点自动弹窗提醒' : '提醒已关闭'}</span>
-        <div class="pc-ops">${immutable ? '<span class="cp-tag" title="契约任务创建后不可修改">不可改</span>' : `<button class="icon-btn" data-edit="${p.id}" title="编辑">✏️</button>`}
-          <button class="icon-btn" data-planlink="${p.id}" title="复制链接（发微信，对方粘贴即可导入）">🔗</button>
+        <div class="pc-ops">${immutable ? '<span class="cp-tag" title="契约任务创建后不可修改">不可改</span>' : `<button class="icon-btn" data-edit="${p.id}" title="编辑">${uiIcon('edit')}</button>`}
+          <button class="icon-btn" data-planlink="${p.id}" title="复制链接（发微信，对方粘贴即可导入）">${uiIcon('link')}</button>
           ${locked ? '<span class="cp-tag" title="契约未到期，任务不可删除">不可删</span>' : `<button class="icon-btn del" data-del="${p.id}" title="删除"></button>`}
         </div>
       </div>
@@ -1494,7 +1519,8 @@ function renderPlans() {
     <div class="section-head">
       <div class="section-title">全部计划</div>
       <div style="display:flex;gap:8px">
-        <button class="btn ghost small" id="copy-plan-links" title="可复制全部 / 普通 / 契约 / 阶段，或勾选部分">🔗 复制链接</button>
+                <button class="btn ghost small" id="paste-plan-link" title="粘贴别人发来的「在planquest中打开…」文本链接，预览后导入">${uiIcon('link')} 粘贴链接</button>
+<button class="btn ghost small" id="copy-plan-links" title="可复制全部 / 普通 / 契约 / 阶段，或勾选部分">${uiIcon('link')} 复制链接</button>
         <button class="btn" id="add-plan">＋ 新建计划</button>
       </div>
     </div>${state.plans.length ? `<div class="plan-grid">${cards}</div>` : `
@@ -1504,6 +1530,7 @@ function renderPlans() {
 
   $('#add-plan') && ($('#add-plan').onclick = () => openPlanForm());
   $('#copy-plan-links') && ($('#copy-plan-links').onclick = copyPlansLinks);
+  $('#paste-plan-link') && ($('#paste-plan-link').onclick = () => planFilePasteLink());
   $('#empty-add2') && ($('#empty-add2').onclick = () => openPlanForm());
 
   $$('[data-toggle]').forEach((el) => {
@@ -1627,7 +1654,7 @@ function openPlanForm(plan, contractId) {
       <div class="form-row">
         <label class="form-label">触发时机</label>
         <div class="day-picker" id="f-when">
-          <button class="day-opt ${draft.when !== 'boot' ? 'sel' : ''}" data-v="time">⏰ 定时时间</button>
+          <button class="day-opt ${draft.when !== 'boot' ? 'sel' : ''}" data-v="time">${uiIcon('clock')} 定时时间</button>
           <button class="day-opt ${draft.when === 'boot' ? 'sel' : ''}" data-v="boot">开机后提醒</button>
         </div>
         <div class="form-hint">选「开机后提醒」：会自动开启开机自启；每次开机后弹窗提醒，不需要固定时间。</div>
@@ -2698,6 +2725,16 @@ function renderStudy() {
         <button class="btn small ghost" id="id-save">保存身份</button>
         <div class="avatar-row" id="avatar-row">${AVATARS.map((a) => `<button class="emoji-opt ${a === (p.avatar || '') ? 'sel' : ''}" data-v="${a}">${a}</button>`).join('')}
         </div>
+      </div>
+      <div class="pq-social-id">
+        <div class="pq-sid-title">我的社交身份 <span class="sd">· 军团 / 自习房 / 海报里显示这个名字，加好友也用它</span></div>
+        <div class="pq-sid-row">
+          <label>ID</label>
+          <input class="input" id="pq-sid-id" maxlength="16" value="${esc(p.socialId || '')}" placeholder="2~16 字，可自己设置" />
+          <label>简介</label>
+          <input class="input" id="pq-sid-bio" maxlength="80" value="${esc(p.bio || '')}" placeholder="一句话介绍自己（选填）" />
+        </div>
+        <div class="pq-sid-note">ID 就是你的社交名片；不填会自动生成一个。别人要和你在自习房/军团结缘后才能拿到你的匹配码。</div>
       </div>${
         roomJoined
           ? `
@@ -2920,8 +2957,18 @@ function bindStudyView(room) {
 
   // 身份
   $('#id-save') && ($('#id-save').onclick = async () => {
-    await api.profileUpdate({ name: $('#id-name').value.trim() || '我', avatar: $('#avatar-row .sel')?.dataset.v || '' });
-    toast('身份已保存', '在自习房中以此昵称出现');
+    const patch = {
+      name: $('#id-name').value.trim() || '我',
+      avatar: $('#avatar-row .sel')?.dataset.v || '',
+      bio: $('#pq-sid-bio') ? $('#pq-sid-bio').value.trim() : '',
+    };
+    const sid = $('#pq-sid-id') ? $('#pq-sid-id').value.trim() : '';
+    if (sid) patch.socialId = sid;
+    const r = await api.profileUpdate(patch);
+    if (r && r.ok === false) return toast('没存成', r.message || '', true);
+    if (r && r.socialId && state && state.profile) state.profile.socialId = r.socialId;
+    if (r && 'bio' in r && state && state.profile) state.profile.bio = r.bio;
+    toast('身份已保存', '军团 / 自习房 / 海报里现在显示这个 ID');
   });
   $$('#avatar-row .emoji-opt').forEach((b) => {
     b.onclick = () => {
@@ -5178,7 +5225,7 @@ function renderMembers() {
       <div class="member-card">
         <span class="mc-avatar">${esc(m.avatar || '')}</span>
         <div class="mc-main">
-          <div class="mc-name">${esc(m.name || '同学')}</div>
+          <div class="mc-name">${esc(m.name || '同学')}${m.id ? `<span class="mc-uid">ID ${esc(String(m.id).slice(0, 12))}</span>` : ''}</div>
           <div class="mc-meta">
             <span class="mc-dot ${cls}"></span>${label} · 专注 ${st.focus || 0} 分钟
             ${st.cam
@@ -5187,6 +5234,7 @@ function renderMembers() {
             ${st.scr ? ' · 共享屏幕' : ''}
           </div>
         </div>
+        ${m.self ? '' : `<button class="btn small ghost mc-bond" data-bond-uid="${esc(m.id || m.name || '')}" data-bond-alias="${esc(m.name || '同学')}" title="和 TA 结缘：发一段匹配码，TA 粘贴即可加你好友">结缘</button>`}
       </div>`;
     })
     .join('');
@@ -5281,7 +5329,7 @@ function bindRoomEvents() {
       scrFrames.clear();
       if (funTickTimer) clearInterval(funTickTimer);
       if (currentView === 'study') renderStudy();
-      toast('⏰ 娱乐房时间到', evt.reason || '兑换时长已用完', true);
+      toast('娱乐房时间到', evt.reason || '兑换时长已用完', true);
     } else if (evt.type === 'invite') {
       showInvite(evt);
     } else if (evt.type === 'closed') {
@@ -5294,6 +5342,14 @@ function bindRoomEvents() {
       if (currentView === 'study') renderStudy();
       toast('已退出 / 房间已关闭', '', evt.left ? false : true);
     }
+  });
+
+  /* 自习房成员「结缘」：同房即结缘关系，点击发匹配码 */
+  document.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('[data-bond-uid]') : null;
+    if (!btn) return;
+    e.preventDefault();
+    makeBondCode({ via: 'room', roomMate: true });
   });
 }
 
@@ -6111,6 +6167,7 @@ function openSharePanel() {
      海报那边也没有取它们的代码，privacy 不靠自觉，靠数据根本没到。 */
   const challengeDone = (state.contractProjects || []).filter((c) => c && c.expired && Number(c.progressPct) >= 100).length;
   window.PQShare.open({
+    socialId: (state && state.profile && state.profile.socialId) || '',
     streak: state.profile.streak || 0,
     helpWeek: (state.credit && Number(state.credit.help7)) || 0,
     challengeDone: Math.max(0, challengeDone),
@@ -7159,14 +7216,14 @@ const PLAN_FILE_BTNS = [
   { act: 'new', ico: '＋', label: '新建', title: '新建空白计划文件（.pqplan）' },
   { act: 'import', ico: '↓', label: '导入', title: '导入计划文件（.pqplan），可选合并或覆盖' },
   { act: 'export', ico: '↑', label: '导出', title: '导出计划文件（.pqplan），备份到指定位置' },
-  { act: 'pastelink', ico: '🔗', label: '粘贴链接', title: '粘贴别人发来的「在planquest中打开…」文本链接，预览后导入' },
+  { act: 'pastelink', ico: 'link', label: '粘贴链接', title: '粘贴别人发来的「在planquest中打开…」文本链接，预览后导入' },
 ];
 
 function planFileBarHTML() {
   return (
     '<div class="tb-file" id="plan-file-bar">' +
     PLAN_FILE_BTNS.map(
-      (b) =>`<button class="tb-file-btn" data-pf="${b.act}" title="${esc(b.title)}"><i>${b.ico}</i><span>${b.label}</span></button>`
+      (b) =>`<button class="tb-file-btn" data-pf="${b.act}" title="${esc(b.title)}"><i>${b.ico && UI_ICON_PATHS[b.ico] ? uiIcon(b.ico) : esc(b.ico || '')}</i><span>${b.label}</span></button>`
     ).join('') +
     '</div>'
   );
@@ -7550,7 +7607,7 @@ function renderVaultPanel() {
   if (!v.enabled) {
     return `<div class="panel">
       <div class="set-row"><div class="set-info">
-        <div class="st">🔐 数据加密（零知识）</div>
+        <div class="st">${uiIcon('lock')} 数据加密（零知识）</div>
         <div class="sd">整份数据用 AES-256-GCM 加密存放，钥匙由你的主密码经 Argon2id 派生、再交给系统凭据库包裹。
         忘了密码没有客服能帮你——只有你自己留的恢复码和验证器能救。开启前请先想清楚。</div>
       </div><button class="btn small ghost" id="vault-create">开启加密</button></div>
@@ -7559,7 +7616,7 @@ function renderVaultPanel() {
   const dot = v.unlocked ? 'ok' : 'bad';
   return `<div class="panel">
     <div class="set-row"><div class="set-info">
-      <div class="st">🔐 数据加密 <span class="cloud-dot ${dot}"></span></div>
+      <div class="st">${uiIcon('lock')} 数据加密 <span class="cloud-dot ${dot}"></span></div>
       <div class="sd">${v.unlocked ? '已解锁，数据可正常读写' : '已锁定——数据还是密文，解锁后才能用'}
       · 主验证：${v.passkeyRegistered ? '已绑定 Windows Hello / 设备生物' : (v.platformAuthenticator ? 'Windows Hello / 设备生物（可绑定）' : '本机暂无平台认证器')}
       · 剩余恢复码 ${v.recoveryLeft || 0}/10</div>
@@ -7766,7 +7823,7 @@ async function vaultBootGate() {
   mask.id = 'vault-boot-gate';
   const bound = !!v.passkeyRegistered;
   mask.innerHTML = `<div class="modal" style="width:460px">
-    <h3>🔐 数据已加密</h3>
+    <h3>${uiIcon('lock')} 数据已加密</h3>
     <p class="modal-sub">${bound
       ? '本机存的是密文。主验证是 Windows Hello（指纹/人脸/PIN），输主密码是兜底通道。'
       : '本机存的是密文。用主密码解锁；这台设备若存过凭据，点「本机解锁」即可。'}</p>
@@ -9288,16 +9345,15 @@ async function paintRoomLegion() {
   const list = (ls.members || []).filter((m) => m && !m.self);
   const items = list.length
     ? list
-        .map(
-          (m) =>`<button class="rl-item" data-rl-alias="${esc(m.alias || '')}" title="把这间自习房发给他">${esc(
-              m.alias || '成员'
-            )} ${govTierChip(m.credit)}</button>`
-        )
+        .map((m) => `<span class="rl-member">
+          <button class="rl-item" data-rl-alias="${esc(m.alias || '')}" title="把这间自习房发给他">${esc(m.alias || '成员')} ${govTierChip(m.credit)}${m.uid ? `<span class="mc-uid">ID ${esc(String(m.uid).slice(0, 12))}</span>` : ''}</button>
+          <button class="rl-bond" data-bond-legion="1" title="同团即可结缘：发匹配码，TA 粘贴就能加你好友">结缘</button>
+        </span>`)
         .join('')
     : '<span class="rl-empty">团里暂时没有别人</span>';
   bar.innerHTML = `<span class="rl-t">军团 <b>${esc(ls.code || '')}</b></span>
     <div class="rl-list">${items}</div>
-    <span class="rl-tip">点名字 = 把这间房 @ 给他</span>`;
+    <span class="rl-tip">点名字 = 把这间房 @ 给他；「结缘」= 发匹配码加好友</span>`;
   bar.hidden = false;
   bar.querySelectorAll('[data-rl-alias]').forEach((b) => {
     b.onclick = async () => {
@@ -9305,6 +9361,9 @@ async function paintRoomLegion() {
       await inviteLegionMateToRoom(b.getAttribute('data-rl-alias'));
       b.disabled = false;
     };
+  });
+  bar.querySelectorAll('[data-bond-legion]').forEach((b) => {
+    b.onclick = () => makeBondCode({ via: 'legion', legionMate: true });
   });
 }
 
@@ -10765,6 +10824,28 @@ function bindLegionPanel(L) {
 let friendCache = null;
 let friendChatUid = '';
 
+/* 生成结缘匹配码：走 api 门禁（先在自习房/军团结缘才给码），复制到剪贴板或弹窗展示。 */
+async function makeBondCode(ctx) {
+  let r;
+  try { r = await api.friendMkcode(ctx || {}); }
+  catch (_) { r = null; }
+  if (!r || r.ok === false) return toast('还不能发匹配码', (r && r.message) || '先在自习房或军团里和 TA 结缘', true);
+  const text = window.PQTextLink && PQTextLink.bondLink({ uid: r.uid, alias: r.alias, code: r.code, via: r.via });
+  if (!text) return toast('生成失败', '文本链接模块没加载', true);
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch (_) {}
+  const viaText = { room: '自习室', legion: '军团', contract: '契约', gate: '问答' }[r.via] || '结缘';
+  if (copied) return toast('匹配码已复制', `${r.code}（${viaText}）· 发给对方，TA 粘贴即可和你结缘`, false);
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = '<div class="modal" style="width:460px"><h3>结缘匹配码</h3>' +
+    '<div class="sd" style="margin-bottom:8px">复制下面这段发给对方，TA 在 PlanQuest 里粘贴即可结缘。</div>' +
+    '<textarea class="input" rows="3" style="width:100%" readonly>' + esc(text) + '</textarea>' +
+    '<div class="form-foot"><button class="btn" data-mc="close">知道了</button></div></div>';
+  mask.addEventListener('click', (e) => { if (e.target.closest('[data-mc="close"]') || e.target === mask) mask.remove(); });
+  ($('#modal-root') || document.body).appendChild(mask);
+}
+
 async function friendRefresh() {
   try {
     friendCache = await api.friendState();
@@ -10816,15 +10897,33 @@ function friendPactHTML(f, myRate) {
   </div>`;
 }
 
+function socialShareSwitchHTML() {
+  const SID = window.PQSocialId;
+  if (!SID) return '';
+  const share = (state && state.profile && state.profile.share) || SID.defaultShare();
+  const chips = SID.SHARE_FIELDS.map((f) => {
+    const on = f.always || !!share[f.key];
+    return `<button class="pq-share-chip ${on ? 'on' : ''}" data-share="${esc(f.key)}" ${f.always ? 'data-locked="1" title="排行榜基础指标，恒显示"' : ''}>${esc(f.label)}${f.always ? ' · 固定' : (on ? ' ✓' : '')}</button>`;
+  }).join('');
+  return `<div class="pq-share-box">
+    <div class="pq-sid-title">我要晒的数据 <span class="sd">· 高颗粒度：逐项自己选，出操率固定显示</span></div>
+    <div class="pq-share-chips">${chips}</div>
+    <div class="sd" style="margin-top:6px">只影响你对外展示的名片（好友榜 / 匹配码 / 军团 / 海报）；没勾的数据根本不会写进去。</div>
+  </div>`;
+}
+
 function friendRankHTML() {
   const R = window.PQFriend;
   if (!R || !friendCache) return '';
   const all = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
-  /* 排行榜只列真实搭子——不把自己塞进去，避免「我（我）」看着像自己匹配自己 */
   const rows = all.filter((r) => !r.isMe).map((r, i) => ({ ...r, rank: i + 1 }));
-  if (!rows.length) return '<div class="sd">还没有搭子，暂时没有可排的榜。去下面「结缘」认识人。</div>';
+  const head = socialShareSwitchHTML();
+  if (!rows.length) return head + '<div class="sd">还没有搭子，暂时没有可排的榜。去下面「结缘」认识人。</div>';
+  const SID = window.PQSocialId;
+  const share = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
+  const extraKeys = SID ? SID.SHARE_FIELDS.filter((f) => !f.always && share[f.key]) : [];
   const medal = (r) => (`${r.rank}.`);
-  return rows
+  return head + rows
     .map(
       (r) => `<div class="fb-rank-row${r.isMe ? ' me' : ''}">
         <span class="fb-rank-medal">${medal(r)}</span>
@@ -10833,10 +10932,10 @@ function friendRankHTML() {
         <span class="fb-rank-rate">${r.rate}%</span>
       </div>`
     )
-    .join('');
+    .join('') + (extraKeys.length ? `<div class="fb-rank-extra-note">已公开字段（${esc(extraKeys.map((f) => f.label).join(' / '))}）：仅在对方也分享时显示，本地不编造。</div>` : '');
 }
 
-function renderFriends() {
+ {
   const el = $('#view');
   if (!el) return;
   const st = friendCache || { friends: {}, gates: {}, rates: { my: 0 } };
@@ -10928,8 +11027,8 @@ function renderFriends() {
   el.innerHTML = `
     <h2>好友区</h2>
     <div class="panel">
-      <h3>结缘规则 <span class="sd">· 我今日完成率 ${my}%</span></h3>
-      <div class="sd">不能搜陌生人私信——防约炮防微商。结缘只走三条正路：<b>双人自习室</b>（同房打卡过）、<b>对赌契约</b>（互为监督人）、<b>问答申请</b>（答对方出的问题）。私聊双方今日完成率 ≥${L.RATE_GATE || 50}% 才能发，两边都摆烂输入框直接灰掉。</div>
+      <h3>结缘规则 <span class="sd">· 我的 ID ${esc((friendCache && friendCache.me && friendCache.me.socialId) || (state && state.profile && state.profile.socialId) || '未设置')} · 今日完成率 ${my}%</span></h3>
+      <div class="sd">不能搜陌生人私信——防约炮防微商。结缘只走三条正路：<b>双人自习室</b>（同房打卡过）、<b>军团</b>（同团成员）、<b>问答申请</b>（答对方出的问题）。<b>匹配码只有在自习房/军团结缘后才能拿到</b>，好友就用自己的 ID 加。私聊双方今日完成率 ≥${L.RATE_GATE || 50}% 才能发，两边都摆烂输入框直接灰掉。</div>
       <div class="lg-fields" style="margin-top:8px">
         <input class="input" id="fb-new-uid" maxlength="40" placeholder="对方 ID（同房/契约名单里能看到）" />
         <input class="input" id="fb-new-alias" maxlength="16" placeholder="对方昵称" />
@@ -10939,7 +11038,7 @@ function renderFriends() {
           <option value="gate">问答申请认识</option>
         </select>
         <button class="btn" id="fb-bond">结缘</button>
-        <button class="btn ghost" id="fb-mkcode" title="生成一段匹配码文本，发给对方；TA 粘贴即可和你结缘">生成匹配码</button>
+        <button class="btn ghost" id="fb-mkcode" title="先在自习房/军团结缘，才能拿到匹配码；发给对方，TA 粘贴即可和你结缘">获取我的匹配码</button>
       </div>
       <div class="lg-fields" style="margin-top:8px">
         <input class="input" id="fb-gq" maxlength="60" placeholder="问 TA 一个问题（如：你为什么想和我组队打卡？）" />
@@ -10977,6 +11076,17 @@ function bindFriendControls() {
 
   const mkcode = $('#fb-mkcode');
   if (mkcode) mkcode.onclick = async () => {
+    /* 匹配码必须建立在真实结缘关系上 */
+    const ctx = { via: '', roomMate: false, legionMate: false };
+    try {
+      const room = state && state.room;
+      if (room && room.code && (room.members || []).some((m) => !m.self)) { ctx.via = 'room'; ctx.roomMate = true; }
+      else if (window.PQLegion && PQLegion.info && PQLegion.info().inLegion) { ctx.via = 'legion'; ctx.legionMate = true; }
+    } catch (_) {}
+    await makeBondCode(ctx);
+    return;
+  };
+  const _mkcodeOld = async () => {
     const uid = String((friendCache && friendCache.me && friendCache.me.uid) || (state && state.room && state.room.myId) || '').slice(0, 40);
     const alias = String((state && state.profile && state.profile.name) || (friendCache && friendCache.me && friendCache.me.alias) || '我').slice(0, 12);
     if (!uid) return toast('还没有你的 ID', '先进一次双人自习房或建军团拿到 ID 再来', true);
@@ -11123,6 +11233,20 @@ function bindFriendControls() {
       }
       await friendRefresh();
     };
+
+  $('#view [data-share]').forEach((chip) => {
+    chip.onclick = async () => {
+      if (chip.hasAttribute('data-locked')) return;
+      const key = chip.getAttribute('data-share');
+      const SID = window.PQSocialId;
+      const cur = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
+      const next = { ...cur, [key]: !cur[key] };
+      const r = await api.profileUpdate({ share: next });
+      if (r && r.ok === false) return toast('没存成', r.message || '', true);
+      if (state && state.profile) state.profile.share = SID ? SID.normalizeShare(next) : next;
+      renderFriends();
+    };
+  });
 }
 
 /* ---------------- 阿刺的动手能力：桥接 ----------------

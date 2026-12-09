@@ -497,9 +497,31 @@ window.api = (() => {
     },
     profileUpdate: async (patch) => {
       for (const k of ['name', 'avatar']) if (patch && k in patch) data.profile[k] = String(patch[k]).slice(0, 12);
+      const SID = window.PQSocialId;
+      if (SID && 'socialId' in (patch || {})) {
+        const id = SID.normId(patch.socialId);
+        if (!id) return { ok: false, message: `ID 至少 ${SID.ID_MIN} 个字` };
+        data.profile.socialId = id;
+      }
+      if ('bio' in (patch || {})) data.profile.bio = SID ? SID.normBio(patch.bio) : String(patch.bio || '').slice(0, 80);
+      if ('share' in (patch || {})) data.profile.share = SID ? SID.normalizeShare(patch.share) : (patch.share || {});
       saveNow(); refresh();
-      return { ok: true };
+      return { ok: true, socialId: data.profile.socialId, bio: data.profile.bio, share: { ...data.profile.share } };
     },
+
+    /* 结缘匹配码：网页/安卓端同样要「先结缘才给码」；好友功能本身依赖桌面中继，
+       这里只做门禁判断 + 本地生成，粘贴结缘仍提示走中继。 */
+    friendMkcode: async (ctx) => {
+      const SID = window.PQSocialId;
+      const gate = SID ? SID.canMakeCode(ctx || {}) : { ok: false, reason: '社交身份模块未加载' };
+      if (!gate.ok) return { ok: false, message: gate.reason };
+      const uid = (SID && SID.normId(data.profile.socialId)) || '';
+      if (!uid) return { ok: false, message: '还没有你的社交 ID，去设置页设一个' };
+      const alias = String(data.profile.name || '我').slice(0, 12);
+      const code = 'PQ-' + Math.random().toString(36).slice(2, 6).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+      return { ok: true, uid, alias, code, via: gate.via };
+    },
+    friendBondCode: async () => ({ ok: false, message: '粘贴匹配码结缘要在电脑版完成' }),
 
     /* 守护 */
     guardInfo: async () => guardian.publicInfo(),
@@ -1424,7 +1446,17 @@ window.api = (() => {
       return new Uint8Array(await res.arrayBuffer());
     },
     /* 好友 / 身份 / 联机语音 / 认知：需要中继服务或桌面端背书，手机端先给明确答复不报错 */
-    friendState: async () => ({ ok: false, friends: {}, requests: [], message: '好友功能要走中继服务，手机版暂未接入' }),
+    friendState: async () => {
+      const SID = window.PQSocialId;
+      const me = {
+        uid: (SID && SID.normId(data.profile.socialId)) || '',
+        socialId: (SID && SID.normId(data.profile.socialId)) || '',
+        alias: String(data.profile.name || '我'),
+        bio: String(data.profile.bio || ''),
+        share: SID ? SID.normalizeShare(data.profile.share) : (data.profile.share || {}),
+      };
+      return { ok: false, friends: {}, requests: [], rates: { my: 0 }, limits: { RATE_GATE: 50 }, me, message: '好友列表要在电脑版查看' };
+    },
     friendSend: async () => ({ ok: false, message: '好友私聊要走中继服务，手机版暂未接入' }),
     friendMsgs: async () => ({ ok: false, msgs: [] }),
     friendPactSet: async () => ({ ok: false, message: '对赌契约要在电脑端发起' }),

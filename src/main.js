@@ -22,6 +22,7 @@ const creditShield = require('./credit-shield');
 const chatRulesLib = require('./legion-chat');
 const tierLib = require('./legion-tier');
 const friendLib = require('./friend');
+const socialIdLib = require('./pq-social-id');
 const planGuard = require('./plan-guard');
 const discipline = require('./legion-discipline');
 const gov = require('./legion-gov');
@@ -201,7 +202,7 @@ function defaultData() {
       pkRepo: { owner: '', repo: '', branch: 'main', token: '', oauthAt: 0, backup: { owner: '', repo: '', branch: 'main' } },
       pkOAuth: { clientId: '' },  // GitHub OAuth App 的 Client ID（一次性，Device Flow 用）
     },
-    profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0, birthday: '' },
+    profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0, birthday: '', socialId: '', bio: '', share: socialIdLib.defaultShare() },
     plans: [],
     /* 阶段任务面板：一次性、绑定具体日期的任务（区别于周期性 plans）
        [{ id, title, desc, date, status, tags, whitelistHits, spent, reward, createdAt, doneAt }] */
@@ -294,6 +295,9 @@ function normalize(d) {
   const out = { ...base, ...(d || {}) };
   out.settings = { ...base.settings, ...(d?.settings || {}) };
   out.profile = { ...base.profile, ...(d?.profile || {}) };
+  /* 社交 ID：老用户首次升级补一个稳定 ID；分享开关逐项补齐 */
+  if (!socialIdLib.normId(out.profile.socialId)) out.profile.socialId = socialIdLib.genId();
+  out.profile.share = socialIdLib.normalizeShare(out.profile.share);
   out.plans = Array.isArray(d?.plans) ? d.plans : [];
   out.stageTasks = Array.isArray(d?.stageTasks) ? d.stageTasks.map((t) => stageTasks.normalize(t)) : [];
   out.stageEscalation = d?.stageEscalation && typeof d.stageEscalation === 'object' ? d.stageEscalation : null;
@@ -1333,7 +1337,12 @@ function friendState() {
     /* 未处理的申请不把答案透出给渲染层 */
     gates[k] = { ...g, questions: Array.isArray(g.questions) ? g.questions.map((q) => ({ q: q.q, a: g.status === 'open' ? '' : q.a })) : [] };
   }
-  return { friends: data.friends, gates, rates: { my: friendTodayRate() }, limits: friendLib.LIMITS, tiers: friendLib.TIERS, me: govSelf() };
+  const me = govSelf();
+  /* 社交名片：ID 用可设置的 socialId（回退到军团 uid），随好友区一并下发 */
+  me.socialId = socialIdLib.normId(data.profile.socialId) || me.uid || '';
+  me.bio = String(data.profile.bio || '');
+  me.share = socialIdLib.normalizeShare(data.profile.share);
+  return { friends: data.friends, gates, rates: { my: friendTodayRate() }, limits: friendLib.LIMITS, tiers: friendLib.TIERS, me };
 }
 
 function friendGateNew(p) {
@@ -2585,7 +2594,7 @@ function identityQuitResolve(decision) {
   }
   /* pay：只是「今天就这样了」，不是放弃契约。账按当天实际完成情况计，
      项目与称号都不动 —— 第二天打开还是同一个契约，接着做。 */
-  if (decision === 'pay' && owe > 0) {
+  if ((decision === 'pay' || decision === 'hardquit') && owe > 0) {
     st.lastQuitAt = Date.now();
     st.lastQuitOwe = owe;
     data.identity = st;
@@ -5524,6 +5533,12 @@ function registerIpc() {
   ipcMain.handle('friend:gateNew', (_e, p) => friendGateNew(p));
   ipcMain.handle('friend:gateAnswer', (_e, p) => friendGateAnswer(p));
   ipcMain.handle('friend:bond', (_e, p) => friendBondDo(p));
+  /* 粘贴匹配码结缘：先校验载荷（防自匹配 / 伪造场景），再走正常结缘 */
+  ipcMain.handle('friend:bondcode', (_e, payload) => {
+    const v = socialIdLib.validateBond(payload, socialIdLib.normId(data.profile.socialId) || govSelf().uid);
+    if (!v.ok) return { ok: false, message: v.reason };
+    return friendBondDo({ uid: v.uid, alias: v.alias, via: v.via });
+  });
   ipcMain.handle('friend:peerRate', (_e, p) => friendPeerRate(p));
   ipcMain.handle('friend:send', (_e, p) => friendSendMsg(p));
   ipcMain.handle('friend:msgs', (_e, uid) => friendMsgsOf(uid));
@@ -5943,8 +5958,29 @@ function registerIpc() {
       const b = patch.birthday.trim();
       data.profile.birthday = /^\d{4}-\d{2}-\d{2}$/.test(b) ? b : '';
     }
+    /* 社交 ID + 简介：可自己设置，ID 规范化后为空则用原来的 */
+    if ('socialId' in (patch || {})) {
+      const id = socialIdLib.normId(patch.socialId);
+      if (id) data.profile.socialId = id;
+      else return { ok: false, message: `ID 至少 ${socialIdLib.ID_MIN} 个字` };
+    }
+    if ('bio' in (patch || {})) data.profile.bio = socialIdLib.normBio(patch.bio);
+    if ('share' in (patch || {})) data.profile.share = socialIdLib.normalizeShare(patch.share);
     saveNow();
-    return { ok: true, birthday: data.profile.birthday || '' };
+    broadcast();
+    return { ok: true, birthday: data.profile.birthday || '', socialId: data.profile.socialId, bio: data.profile.bio, share: { ...data.profile.share } };
+  });
+
+  /* 生成结缘匹配码：必须先结缘（同房/同军团/契约/问答）才给码。
+     ctx 由渲染层带上来：{ via, roomMate, legionMate }，门禁纯函数在 pq-social-id。 */
+  ipcMain.handle('friend:mkcode', (_e, ctx) => {
+    const gate = socialIdLib.canMakeCode(ctx || {});
+    if (!gate.ok) return { ok: false, message: gate.reason };
+    const uid = socialIdLib.normId(data.profile.socialId) || govSelf().uid || '';
+    if (!uid) return { ok: false, message: '还没有你的社交 ID，去设置页设一个' };
+    const alias = String(data.profile.name || '我').slice(0, 12);
+    const code = 'PQ-' + Math.random().toString(36).slice(2, 6).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+    return { ok: true, uid, alias, code, via: gate.via };
   });
 
   /* AI 盯学扣分：摸鱼检测触发，走惩罚通道（允许扣成负分） */
@@ -6724,6 +6760,12 @@ function registerIpc() {
     }
     const r = identityQuitResolve(decision);
     if (r.ok && r.quit) {
+      /* 「完全关掉」：无视「关到托盘」设置，账照结算后真正退出进程。 */
+      if (decision === 'hardquit') {
+        identityQuitAllow = true;
+        setTimeout(() => { quitting = true; app.quit(); }, 120);
+        return r;
+      }
       /* 关掉不一定是彻底退出：设置里开着「关到托盘」就只藏窗口，账照结。 */
       if (data.settings && data.settings.closeToTray && mainWindow && !mainWindow.isDestroyed()) {
         identityQuitAllow = false; // 下次真关窗口时仍要提醒，不留放行残留

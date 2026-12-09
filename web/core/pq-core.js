@@ -112,7 +112,7 @@ function defaultData() {
       snoozeMinutes: 10, repeatRemind: true, eyeCare: false, eyeCarePlan: 45,
       eyeExerciseMs: 4 * 60 * 1000 + 12 * 1000, eyeRestMs: 15 * 60 * 1000, eyeIntervalMs: 45 * 60 * 1000,
     },
-    profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0 },
+    profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0, socialId: '', bio: '', share: (window.PQSocialId ? window.PQSocialId.defaultShare() : {}) },
     plans: [],
     /* 阶段任务（一次性、绑定日期）+ 里程变负联动快照 */
     stageTasks: [],
@@ -155,6 +155,11 @@ function normalize(d) {
   const out = { ...base, ...(d || {}) };
   out.settings = { ...base.settings, ...(d?.settings || {}) };
   out.profile = { ...base.profile, ...(d?.profile || {}) };
+  /* 社交 ID / 简介 / 晒单开关：老数据补齐（pq-social-id.js 在本文件之前加载） */
+  if (window.PQSocialId) {
+    if (!window.PQSocialId.normId(out.profile.socialId)) out.profile.socialId = window.PQSocialId.genId();
+    out.profile.share = window.PQSocialId.normalizeShare(out.profile.share);
+  }
   out.plans = Array.isArray(d?.plans) ? d.plans : [];
   /* 阶段任务已由写入侧规范化，这里只做数组兜底（pq-stage-tasks.js 加载晚于本文件） */
   out.stageTasks = Array.isArray(d?.stageTasks) ? d.stageTasks.slice() : [];
