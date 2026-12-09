@@ -5175,18 +5175,23 @@ async function openInviteDialog() {
   document.body.appendChild(mask);
   mask.addEventListener('click', async (e) => {
     const t = e.target;
-    if (t === mask || t.dataset.close) return mask.remove();
-    if (t.dataset.companion) {
+    if (t === mask || t.closest('[data-close]')) return mask.remove();
+    /* 用 closest 取按钮：点到按钮里的文字 / 图标也能命中，避免「点不动」。 */
+    const compBtn = t.closest('[data-companion]');
+    if (compBtn) {
+      if (compBtn.disabled) return;
       const r = await api.roomCompanion(true);
-      if (r && r.ok) { toast('阿刺进房了 ', r.message); t.textContent = '已进房'; t.disabled = true; }
-      else toast((r && r.message) || '拉入失败', '', true);
+      if (r && r.ok) { toast('阿刺进房了', r.message || ''); compBtn.textContent = '已进房'; compBtn.disabled = true; }
+      else toast((r && r.message) || '拉入失败，先确认自己已进房', '', true);
       return;
     }
-    if (t.dataset.inv) {
-      const r = await api.roomInvite({ ip: t.dataset.inv, port: Number(t.dataset.port) });
+    const invBtn = t.closest('[data-inv]');
+    if (invBtn) {
+      if (invBtn.disabled) return;
+      const r = await api.roomInvite({ ip: invBtn.dataset.inv, port: Number(invBtn.dataset.port) });
       if (r.ok) {
-        t.textContent = '已邀请';
-        t.disabled = true;
+        invBtn.textContent = '已邀请';
+        invBtn.disabled = true;
       } else toast(r.message || '邀请失败', '', true);
     }
   });
@@ -10912,12 +10917,41 @@ function socialShareSwitchHTML() {
   </div>`;
 }
 
+/* 我的公开名片：按晒单开关，把自己愿意展示的各项数据真实列出来。
+   用 PQSocialId.visibleStats 投影，只显示勾选字段，绝不编造数据。 */
+function myShareCardHTML() {
+  const SID = window.PQSocialId;
+  if (!SID) return '';
+  const p = (state && state.profile) || {};
+  const share = p.share || SID.defaultShare();
+  const idnObj = (typeof idn !== 'undefined' && idn) || null;
+  const stats = {
+    rate: (friendCache && friendCache.rates && friendCache.rates.my) || 0,
+    streak: p.streak || 0,
+    bestStreak: p.bestStreak || 0,
+    totalDone: p.totalDone || 0,
+    points: p.points || 0,
+    focusMinutes: p.focusMinutes || 0,
+    pomodoros: p.pomodoros || 0,
+    perfectDays: p.perfectDays || 0,
+    title: (idnObj && idnObj.title && idnObj.title.name) || '尚未履约'
+  };
+  const vis = SID.visibleStats(stats, share);
+  const items = SID.SHARE_FIELDS.filter((f) => f.key in vis).map((f) =>
+    '<div class="pq-myshare-item"><span>' + esc(f.label) + '</span><b>' + esc(vis[f.key]) + '</b></div>'
+  ).join('');
+  if (!items) return '';
+  const sid = SID.normId(p.socialId) || SID.genId();
+  return '<div class="pq-myshare-card"><div class="pq-sid-title">我的公开名片 <span class="sd">· ' + esc(sid) + '</span></div>' +
+    '<div class="pq-myshare-grid">' + items + '</div>' +
+    '<div class="sd" style="margin-top:6px">这是别人在好友榜 / 匹配码 / 军团 / 海报里能看到的你；想隐藏某项，关掉上面的开关即可。</div></div>';
+}
 function friendRankHTML() {
   const R = window.PQFriend;
   if (!R || !friendCache) return '';
   const all = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
   const rows = all.filter((r) => !r.isMe).map((r, i) => ({ ...r, rank: i + 1 }));
-  const head = socialShareSwitchHTML();
+  const head = socialShareSwitchHTML() + myShareCardHTML();
   if (!rows.length) return head + '<div class="sd">还没有搭子，暂时没有可排的榜。去下面「结缘」认识人。</div>';
   const SID = window.PQSocialId;
   const share = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});

@@ -10977,13 +10977,42 @@ function socialShareSwitchHTML() {
   </div>`;
 }
 
+/* 我的公开名片：按晒单开关，把自己愿意展示的各项数据真实列出来。
+   用 PQSocialId.visibleStats 投影，只显示勾选字段，绝不编造数据。 */
+function myShareCardHTML() {
+  const SID = window.PQSocialId;
+  if (!SID) return '';
+  const p = (state && state.profile) || {};
+  const share = p.share || SID.defaultShare();
+  const idnObj = (typeof idn !== 'undefined' && idn) || null;
+  const stats = {
+    rate: (friendCache && friendCache.rates && friendCache.rates.my) || 0,
+    streak: p.streak || 0,
+    bestStreak: p.bestStreak || 0,
+    totalDone: p.totalDone || 0,
+    points: p.points || 0,
+    focusMinutes: p.focusMinutes || 0,
+    pomodoros: p.pomodoros || 0,
+    perfectDays: p.perfectDays || 0,
+    title: (idnObj && idnObj.title && idnObj.title.name) || '尚未履约'
+  };
+  const vis = SID.visibleStats(stats, share);
+  const items = SID.SHARE_FIELDS.filter((f) => f.key in vis).map((f) =>
+    '<div class="pq-myshare-item"><span>' + esc(f.label) + '</span><b>' + esc(vis[f.key]) + '</b></div>'
+  ).join('');
+  if (!items) return '';
+  const sid = SID.normId(p.socialId) || SID.genId();
+  return '<div class="pq-myshare-card"><div class="pq-sid-title">我的公开名片 <span class="sd">· ' + esc(sid) + '</span></div>' +
+    '<div class="pq-myshare-grid">' + items + '</div>' +
+    '<div class="sd" style="margin-top:6px">这是别人在好友榜 / 匹配码 / 军团 / 海报里能看到的你；想隐藏某项，关掉上面的开关即可。</div></div>';
+}
 function friendRankHTML() {
   const R = window.PQFriend;
   if (!R || !friendCache) return '';
   const all = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
   /* 排行榜只列真实搭子——不把自己塞进去，避免「我（我）」看着像自己匹配自己 */
   const rows = all.filter((r) => !r.isMe).map((r, i) => ({ ...r, rank: i + 1 }));
-  const head = socialShareSwitchHTML();
+  const head = socialShareSwitchHTML() + myShareCardHTML();
   if (!rows.length) return head + '<div class="sd">还没有搭子，暂时没有可排的榜。去下面「结缘」认识人。</div>';
   /* 已选择公开的额外字段：好友若有上报就显示，没有就留空（绝不编造数据） */
   const SID = window.PQSocialId;

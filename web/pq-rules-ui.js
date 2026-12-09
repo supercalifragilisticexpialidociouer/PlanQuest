@@ -18,24 +18,24 @@
 
   /* 条件类型 → 中文标签 + 参数控件生成（积木的"条件积木"） */
   const COND = {
-    afterTime: { label: '⏰ 在这个时间之后', params: (p) => `<label>时刻 <input type="time" data-c="time" value="${esc(p.time || '22:00')}"></label>` },
-    beforeTime: { label: '⏰ 在这个时间之前', params: (p) => `<label>时刻 <input type="time" data-c="time" value="${esc(p.time || '07:00')}"></label>` },
-    timeWindow: { label: '🌗 在某个时段内', params: (p) => `<label>从 <input type="time" data-c="start" value="${esc(p.start || '21:00')}"></label><label>到 <input type="time" data-c="end" value="${esc(p.end || '23:00')}"></label>` },
-    incomplete: { label: '📋 今日任务还没做完', params: (p) => `<label>在 <input type="time" data-c="by" value="${esc(p.by || '')}"> 之后检查（留空=随时）</label><label>还剩 ≥ <input type="number" min="1" max="50" data-c="threshold" value="${p.threshold || 1}"> 项</label>` },
-    allDone: { label: '🎉 今日任务全部完成', params: () => '<span class="ru-hint">一项不剩时才触发</span>' },
-    streak: { label: '🔥 连续打卡', params: (p) => `<label>≥ <input type="number" min="1" max="365" data-c="days" value="${p.days || 7}"> 天</label><label><select data-c="mode"><option value="reach" ${p.mode !== 'lost' ? 'selected' : ''}>达成天数</option><option value="lost" ${p.mode === 'lost' ? 'selected' : ''}>刚断签</option></select></label>` },
-    weekday: { label: '📅 在星期几', params: (p) => `<div class="ru-days">${['日', '一', '二', '三', '四', '五', '六'].map((d, i) => `<button type="button" class="ru-day ${(p.days || [1, 2, 3, 4, 5]).includes(i) ? 'sel' : ''}" data-day="${i}">${d}</button>`).join('')}</div>` },
-    pomodoro: { label: '🍅 今日番茄数', params: (p) => `<label>≥ <input type="number" min="0" max="99" data-c="min" value="${p.min || 0}"></label><label>≤ <input type="number" min="0" max="99" data-c="max" value="${(p.max == null ? 99 : p.max)}"></label>` },
-    pointsBelow: { label: '📉 今日积分低于', params: (p) => `<label><input type="number" min="1" max="999" data-c="points" value="${p.points || 30}"> 分</label>` },
-    pointsAbove: { label: '📈 今日积分达到', params: (p) => `<label><input type="number" min="1" max="999" data-c="points" value="${p.points || 80}"> 分</label>` },
+    afterTime: { label: '在这个时间之后', params: (p) => `<label>时刻 <input type="time" data-c="time" value="${esc(p.time || '22:00')}"></label>` },
+    beforeTime: { label: '在这个时间之前', params: (p) => `<label>时刻 <input type="time" data-c="time" value="${esc(p.time || '07:00')}"></label>` },
+    timeWindow: { label: '在某个时段内', params: (p) => `<label>从 <input type="time" data-c="start" value="${esc(p.start || '21:00')}"></label><label>到 <input type="time" data-c="end" value="${esc(p.end || '23:00')}"></label>` },
+    incomplete: { label: '今日任务还没做完', params: (p) => `<label>在 <input type="time" data-c="by" value="${esc(p.by || '')}"> 之后检查（留空=随时）</label><label>还剩 ≥ <input type="number" min="1" max="50" data-c="threshold" value="${p.threshold || 1}"> 项</label>` },
+    allDone: { label: '今日任务全部完成', params: () => '<span class="ru-hint">一项不剩时才触发</span>' },
+    streak: { label: '连续打卡', params: (p) => `<label>≥ <input type="number" min="1" max="365" data-c="days" value="${p.days || 7}"> 天</label><label><select data-c="mode"><option value="reach" ${p.mode !== 'lost' ? 'selected' : ''}>达成天数</option><option value="lost" ${p.mode === 'lost' ? 'selected' : ''}>刚断签</option></select></label>` },
+    weekday: { label: '在星期几', params: (p) => `<div class="ru-days">${['日', '一', '二', '三', '四', '五', '六'].map((d, i) => `<button type="button" class="ru-day ${(p.days || [1, 2, 3, 4, 5]).includes(i) ? 'sel' : ''}" data-day="${i}">${d}</button>`).join('')}</div>` },
+    pomodoro: { label: '今日番茄数', params: (p) => `<label>≥ <input type="number" min="0" max="99" data-c="min" value="${p.min || 0}"></label><label>≤ <input type="number" min="0" max="99" data-c="max" value="${(p.max == null ? 99 : p.max)}"></label>` },
+    pointsBelow: { label: '今日积分低于', params: (p) => `<label><input type="number" min="1" max="999" data-c="points" value="${p.points || 30}"> 分</label>` },
+    pointsAbove: { label: '今日积分达到', params: (p) => `<label><input type="number" min="1" max="999" data-c="points" value="${p.points || 80}"> 分</label>` },
   };
   /* 动作类型 → 中文标签 + 参数控件（积木的"动作积木"） */
   const ACT = {
-    nudge: { label: '💢 每隔一段时间弹窗催促', params: (p) => `<label>语气 <select data-a="tone">${['暴躁', '温柔', '损友', '教官', '傲娇'].map((t) => `<option ${p.tone === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>间隔 <input type="number" min="5" max="240" data-a="intervalMin" value="${p.intervalMin || 30}"> 分钟</label><input class="ru-msg" type="text" maxlength="160" data-a="message" placeholder="阿刺要说的话…" value="${esc(p.message || '')}">` },
-    speak: { label: '💬 让阿刺说一句话', params: (p) => `<label>语气 <select data-a="tone">${['暴躁', '温柔', '损友', '教官', '傲娇'].map((t) => `<option ${p.tone === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><input class="ru-msg" type="text" maxlength="160" data-a="message" placeholder="阿刺要说的话…" value="${esc(p.message || '')}">` },
-    praise: { label: '🌟 表扬我一句', params: (p) => `<input class="ru-msg" type="text" maxlength="160" data-a="message" placeholder="阿刺的表扬…" value="${esc(p.message || '')}">` },
-    mood: { label: '😠 切换阿刺的心情', params: (p) => `<label>心情 <select data-a="mood">${['idle', 'happy', 'disappointed', 'angry', 'sad'].map((m) => `<option value="${m}" ${p.mood === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` },
-    log: { label: '📝 只记一笔档案（不打扰）', params: (p) => `<input class="ru-msg" type="text" maxlength="120" data-a="text" placeholder="档案内容…" value="${esc(p.text || '')}">` },
+    nudge: { label: '每隔一段时间弹窗催促', params: (p) => `<label>语气 <select data-a="tone">${['暴躁', '温柔', '损友', '教官', '傲娇'].map((t) => `<option ${p.tone === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>间隔 <input type="number" min="5" max="240" data-a="intervalMin" value="${p.intervalMin || 30}"> 分钟</label><input class="ru-msg" type="text" maxlength="160" data-a="message" placeholder="阿刺要说的话…" value="${esc(p.message || '')}">` },
+    speak: { label: '让阿刺说一句话', params: (p) => `<label>语气 <select data-a="tone">${['暴躁', '温柔', '损友', '教官', '傲娇'].map((t) => `<option ${p.tone === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label><input class="ru-msg" type="text" maxlength="160" data-a="message" placeholder="阿刺要说的话…" value="${esc(p.message || '')}">` },
+    praise: { label: '表扬我一句', params: (p) => `<input class="ru-msg" type="text" maxlength="160" data-a="message" placeholder="阿刺的表扬…" value="${esc(p.message || '')}">` },
+    mood: { label: '切换阿刺的心情', params: (p) => `<label>心情 <select data-a="mood">${['idle', 'happy', 'disappointed', 'angry', 'sad'].map((m) => `<option value="${m}" ${p.mood === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` },
+    log: { label: '只记一笔档案（不打扰）', params: (p) => `<input class="ru-msg" type="text" maxlength="120" data-a="text" placeholder="档案内容…" value="${esc(p.text || '')}">` },
   };
 
   let rulesData = null;
