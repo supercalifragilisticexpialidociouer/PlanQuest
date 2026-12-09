@@ -2,7 +2,7 @@
    策略：导航请求走「网络优先」（保证更新能拿到），静态资源走「缓存优先」。 */
 'use strict';
 
-const CACHE = 'pq-web-v61';
+const CACHE = 'pq-web-v62';
 const ASSETS = [
   './',
   './index.html',
@@ -85,6 +85,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(req)
         .then((res) => {
+          // 网关 502/503/504 是错误页，不缓存也不透传；抛给 catch 回落缓存页面
+          if (res && res.status >= 500) throw new Error('gateway-' + res.status);
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
           return res;
@@ -99,12 +101,13 @@ self.addEventListener('fetch', (e) => {
     caches.match(req).then((hit) => {
       if (hit) return hit;
       return fetch(req).then((res) => {
+        if (res && res.status >= 500) throw new Error('gateway-' + res.status);
         if (res && res.status === 200) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
         }
         return res;
-      }).catch(() => hit);
+      }).catch(() => hit || new Response('', { status: 502 }));
     })
   );
 });
