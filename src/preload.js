@@ -162,6 +162,8 @@ contextBridge.exposeInMainWorld('api', {
   friendGateNew: (p) => ipcRenderer.invoke('friend:gateNew', p),
   friendGateAnswer: (p) => ipcRenderer.invoke('friend:gateAnswer', p),
   friendBond: (p) => ipcRenderer.invoke('friend:bond', p),
+  friendMkcode: (ctx) => ipcRenderer.invoke('friend:mkcode', ctx),
+  friendBondCode: (payload) => ipcRenderer.invoke('friend:bondcode', payload),
   friendPeerRate: (p) => ipcRenderer.invoke('friend:peerRate', p),
   friendSend: (p) => ipcRenderer.invoke('friend:send', p),
   friendMsgs: (uid) => ipcRenderer.invoke('friend:msgs', uid),

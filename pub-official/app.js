@@ -332,6 +332,27 @@ function downloadRootHtml() {
       <a class="mirror" href="${assetOf(info, 'PlanQuest-win64-portable-backup.zip')}">便携版备用镜像（双源冗余，SHA256 一致）</a>
     </div>
   </div>
+  <section class="card" id="electron-other-os">
+    <h2>稳定版 · macOS / Linux <span class="pill">全平台</span></h2>
+    <p class="note">Electron 稳定线已覆盖三大桌面系统，功能与 Windows 版完全一致，共用同一份 <code>data.json</code>。macOS 提供 Apple Silicon（arm64）与 Intel（x64）双架构，Linux 提供 AppImage 与 deb。</p>
+    <div class="download-cards">
+      <div class="download-option">
+        <span class="pill">macOS</span><h3>稳定版 · macOS（Apple Silicon）</h3>
+        <p>PlanQuest-${info.version}-electron-mac.dmg</p>
+        <p class="note">M1/M2/M3 直接装；Intel 版见下方 zip。首次打开若提示「无法验证」，去 系统设置 → 隐私与安全性 点「仍要打开」。</p>
+        <a class="btn btn-ghost" href="${assetOf(info, `PlanQuest-${info.version}-electron-mac.dmg`)}">下载 DMG</a>
+        <a class="mirror" href="${assetOf(info, `PlanQuest-${info.version}-electron-mac-x64.zip`)}">Intel（x64）ZIP</a>
+      </div>
+      <div class="download-option">
+        <span class="pill">Linux</span><h3>稳定版 · Linux（x64）</h3>
+        <p>PlanQuest-${info.version}-electron-linux.AppImage</p>
+        <p class="note">AppImage 下载后 <code>chmod +x</code> 即可运行；要装进系统用 deb 版。</p>
+        <a class="btn btn-ghost" href="${assetOf(info, `PlanQuest-${info.version}-electron-linux.AppImage`)}">下载 AppImage</a>
+        <a class="mirror" href="${assetOf(info, `PlanQuest-${info.version}-electron-linux-amd64.deb`)}">Debian / Ubuntu（deb）</a>
+      </div>
+    </div>
+    <p class="note warn">mac / Linux 资产由云端矩阵编译生成，需等 CI 跑完并上传；若链接暂时 404，说明该平台还在出包，可先用「网页版（PWA，能装到桌面）」或 Windows 稳定版。</p>
+  </section>
   <section class="card tauri-card" id="tauri-download">
     <h2>轻量版（Tauri Edition · Snapshot）<span class="pill">预览</span></h2>
     <p class="note">全新架构，体积更小、启动更快，正在逐步完善中。大小约 10 MB（Windows）/ 50 MB（macOS）。Windows / macOS / Linux 三端原生支持，系统守护走各平台原生端口（Windows 计划任务/注册表、macOS launchd、Linux systemd）。</p>
