@@ -733,15 +733,9 @@
     style.textContent = PANEL_CSS;
     d.head.appendChild(style);
 
+    /* 右下角紫色仙人掌 FAB 已去掉：它和「新建任务 +」重叠、挡住按钮。
+       晒阿刺功能保留在「阿刺战友」面板（aciCompanionPanel）等入口。 */
     var fab = null;
-    if (!appMode) {
-      fab = d.createElement('button');
-      fab.id = 'pq-social-fab';
-      fab.className = 'pq-social-fab';
-      fab.title = '晒今天的阿刺';
-      fab.textContent = '🌵';
-      d.body.appendChild(fab);
-    }
 
     var panel = d.createElement('div');
     panel.id = 'pq-social-panel';
