@@ -4,15 +4,80 @@
   "description": "PlanQuest - 计划打卡奖励助手（开机自启 · 定时提醒 · 打卡奖励）",
   "main": "src/main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
   },
   "author": "wya",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^33.2.0",
+    "electron-builder": "^24.13.3"
   },
   "dependencies": {
     "onnxruntime-web": "^1.31.1",
     "vosk-browser": "^0.0.8"
+  },
+  "build": {
+    "appId": "com.planquest.app",
+    "productName": "PlanQuest",
+    "copyright": "Copyright © 2024-2026 wya",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}",
+      "!**/node_modules/{.bin,.cache}"
+    ],
+    "extraResources": [
+      { "from": "assets", "to": "assets" }
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "PlanQuest-${version}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "PlanQuest-${version}-portable.${ext}"
+    },
+    "mac": {
+      "target": [
+        { "target": "dmg", "arch": ["x64", "arm64"] },
+        { "target": "zip", "arch": ["x64", "arm64"] }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity"
+    },
+    "dmg": {
+      "artifactName": "PlanQuest-${version}-mac-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        { "target": "AppImage", "arch": ["x64"] },
+        { "target": "deb", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.png",
+      "category": "Utility"
+    },
+    "appImage": {
+      "artifactName": "PlanQuest-${version}-linux-${arch}.${ext}"
+    },
+    "deb": {
+      "artifactName": "PlanQuest-${version}-linux-${arch}.${ext}"
+    }
   }
 }
