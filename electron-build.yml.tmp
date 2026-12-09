@@ -1,0 +1,104 @@
+name: PlanQuest 稳定版（Electron）三端云编译
+
+# Electron = Java Edition 稳定线（3.0.0）。
+# 本地零打包环境：Windows nsis + portable、macOS dmg/zip（x64 + arm64）、
+# Linux AppImage + deb 全由 runner 出，产物附加到 v3.0.0 Release 供官网下载。
+# 注意：现有 Windows 资产的 SHA256 已写进官网 version.json，本 workflow 只 ADD 新平台资产，
+# 不覆盖 setup.exe / portable.zip，避免哈希漂移。
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: 稳定版 ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+            flags: --win
+            out: PlanQuest-3.0.0-electron-win64.exe
+          - os: macos-latest
+            label: macOS
+            flags: --mac
+            out: PlanQuest-3.0.0-electron-mac.dmg
+          - os: ubuntu-22.04
+            label: Linux
+            flags: --linux
+            out: PlanQuest-3.0.0-electron-linux.AppImage
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 版本号门禁（Electron 稳定线）
+        run: node tools/check-version.js --ci --electron
+
+      - name: 生成 512x512 构建图标（electron-builder 最小要求）
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          npm install --no-save sharp >/dev/null 2>&1
+          node -e "
+            const sharp = require('sharp');
+            sharp('assets/icon.png').resize(512, 512, { fit: 'contain', background: { r:0,g:0,b:0,alpha:0 } })
+              .png().toFile('build/icon.png').then(() => console.log('icon 512 ready')).catch(e => { console.error(e); process.exit(1); });
+          "
+
+      - name: 安装依赖
+        run: npm install
+
+      - name: 构建 ${{ matrix.label }} 安装包
+        run: npx electron-builder ${{ matrix.flags }} --publish never
+
+      - name: 收集产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          echo "dist-electron 内容："
+          find dist-electron -maxdepth 1 -type f 2>/dev/null | head -40
+          case '${{ matrix.os }}' in
+            windows-latest) PAT='*.exe' ;;
+            macos-latest)   PAT='*.dmg' ;;
+            ubuntu-22.04)   PAT='*.AppImage' ;;
+          esac
+          SRC=$(find dist-electron -maxdepth 1 -type f -name "$PAT" | head -1)
+          if [ -z "$SRC" ]; then echo "::error::未找到 $PAT 产物"; exit 1; fi
+          cp "$SRC" "artifacts/${{ matrix.out }}"
+          echo "产物：$SRC -> artifacts/${{ matrix.out }}"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-${{ matrix.label }}
+          path: artifacts/${{ matrix.out }}
+          if-no-files-found: error
+
+      - name: 附加到 v3.0.0 Release（新增平台资产，不覆盖 Windows 原资产）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v3.0.0"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG · PlanQuest Java Edition" \
+              --notes "稳定版（Electron / Java Edition）三端产物" || true
+          fi
+          gh release upload "$TAG" "artifacts/${{ matrix.out }}" --clobber
+          echo "已上传 artifacts/${{ matrix.out }} 到 $TAG"
