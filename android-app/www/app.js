@@ -1252,7 +1252,22 @@ function renderToday() {
     <div class="view-head">
       <div class="view-title">${greeting()} </div>
       <div class="view-sub">${dateStr}${total ? ` · 今天还有 ${total - done} 项待完成` : ' · 今天没有安排，去「计划」里添加一个吧'}</div>
-    </div>${missedCount ? `<div class="nudge-banner">昨天那 ${missedCount} 件你没做完，我没忘。现在去补，还来得及。</div>` : ''}
+    </div>
+    ${(() => {
+      try {
+        if (IS_DESKTOP || IS_NATIVE) return '';
+        const P = window.PQPWAInstall;
+        if (!P || P.isInstalled()) return '';
+        if (localStorage.getItem('pq.pwaGuideDismiss') === '1') return '';
+        return '<div class="pq-pwa-guide" id="pq-pwa-guide">' +
+          '<span class="pg-ico"></span>' +
+          '<span class="pg-txt">把 PlanQuest 装成桌面 App，开机就能盯你。<small>离线也能用，数据还是存本机。</small></span>' +
+          '<button class="btn small primary" id="pq-pwa-do">安装到桌面</button>' +
+          '<button class="pg-x" id="pq-pwa-x" title="不再提示">×</button>' +
+          '</div>';
+      } catch (_) { return ''; }
+    })()}
+    ${missedCount ? `<div class="nudge-banner">昨天那 ${missedCount} 件你没做完，我没忘。现在去补，还来得及。</div>` : ''}
     ${cogHaloHTML()}
     ${yBanner}
     ${microHtml}
@@ -1340,6 +1355,7 @@ function renderToday() {
   bindCogReview();
   bindCognitionPanel();
   renderMits();
+  bindPwaGuide();
 }
 
 
@@ -1439,6 +1455,21 @@ function actionHtml(p, compact) {
   }
   /* ToDo 风：待完成项由左侧圆形复选框完成，不再摆一个「打卡」按钮 */
   return compact ? '' : `<button class="btn" data-checkin="${p.id}">打卡</button>`;
+}
+
+function bindPwaGuide() {
+  const box = document.getElementById('pq-pwa-guide');
+  if (!box) return;
+  const doBtn = box.querySelector('#pq-pwa-do');
+  const closeBtn = box.querySelector('#pq-pwa-x');
+  if (closeBtn) closeBtn.onclick = () => { try { localStorage.setItem('pq.pwaGuideDismiss', '1'); } catch (_) {} box.remove(); };
+  if (doBtn) doBtn.onclick = async () => {
+    const P = window.PQPWAInstall;
+    if (!P) return toast('当前环境不支持', '', true);
+    const r = await P.prompt();
+    if (r && r.ok) { try { localStorage.setItem('pq.pwaGuideDismiss', '1'); } catch (_) {} box.remove(); toast('已发起安装', '按浏览器提示完成即可'); }
+    else toast(r && r.message ? r.message : '按浏览器菜单里的「安装应用」即可', '', true);
+  };
 }
 
 function bindTodayActions() {
