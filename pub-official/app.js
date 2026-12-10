@@ -180,36 +180,34 @@ function navHtml(active) {
 function homeView() {
   return `
   <section class="hero">
-    <span class="eyebrow">免费 · 开源 · 不用注册</span>
-    <h1>把计划写下来，<br>让阿刺盯着你做完。</h1>
-    <p class="lead">PlanQuest 是一个带守护的自律工具：写下今天要做的事，没做完会按规则扣里程；里程变负，守护名单自动升级。它嘴毒，但账算得清楚。</p>
+    <span class="eyebrow">免费 · 开源 · 本地</span>
+    <h1>把计划写下来，<br>让阿刺盯着你做完。<span class="aci-jab">别光看，写下来。</span></h1>
+    <p class="lead">写下今天要做的事，没做完按规则扣里程；里程变负，守护名单自动升级。它嘴毒，但账算得清楚。</p>
     <div class="hero-actions btn-row">
-      <a class="btn btn-primary" href="#/download">下载 v3.0.0 <small class="btn-sub">Win / macOS / Linux · 安卓 / 网页版</small></a>
-      <a class="btn btn-ghost" href="#/guide">先看阿刺使用指南</a>
+      <a class="btn btn-primary" href="#/download">下载 v3.0.0</a>
+      <a class="hero-link" href="#/guide">先看阿刺使用指南 →</a>
     </div>
-    <div class="dl-trust">
-      <span class="chip"><b>Tauri Beta</b> · Win / macOS / Linux</span>
-      <span class="chip"><b>Electron 稳定版</b> · Win / macOS / Linux</span>
+    <div class="dl-line">
+      <span>支持 Win / macOS / Linux（Tauri Beta）· 安卓 / 网页版</span>
       <span class="privacy-note"><span class="dot"></span>仅存本地，不上传，阿刺不卖数据</span>
     </div>
   </section>
 
   <section class="card section" id="what-it-does">
     <h2>它能干嘛</h2>
-    <p class="note">下面每一项都是现在就能用的功能，不是路线图。</p>
+    <p class="note">每一项都是现在就能用的功能，不是路线图。阿刺会盯着，也会嘴你。</p>
     <div class="feature-grid">
+      <div class="feature big fortress"><span class="feature-tag">最狠</span><b>堡垒模式</b><span>自愿开启后界面转铁红，没有「关掉」按钮——先去把今天的活干完。</span></div>
+      <div class="feature big mileage"><span class="feature-tag">最疼</span><b>里程引擎</b><span>做完计划加里程，乱改计划扣里程；里程为负时灰名单升黑名单、放行项全禁用。</span></div>
       <div class="feature"><b>阶段任务</b><span>把一次性的活钉在日历上，颜色越深任务越多；删任务要扣里程，所以别乱删。</span></div>
-      <div class="feature"><b>堡垒模式</b><span>自愿开启后界面转铁红，没有「关掉」按钮——先去把今天的活干完。</span></div>
-      <div class="feature"><b>白名单信用制</b><span>白名单软件任何模式都放行；只有「计划里新放行非白名单软件」才扣 10 里程。</span></div>
-      <div class="feature"><b>里程引擎</b><span>做完计划加里程，乱改计划扣里程；里程为负时灰名单升黑名单、放行项全禁用。</span></div>
-      <div class="feature"><b>守护名单</b><span>黑 / 灰 / 白三级名单 + 守护密码，计划时段内该挡的挡、该提醒的提醒。</span></div>
+      <div class="feature"><b>守护名单</b><span>黑 / 灰 / 白三级名单 + 守护密码；白名单任何模式都放行，计划时段内该挡的挡。</span></div>
       <div class="feature"><b>多人场景</b><span>双人自习房、军团频道、好友私聊、结缘契约——有人一起盯，比一个人硬扛好使。</span></div>
     </div>
   </section>
 
   <section class="card section" id="screenshot">
-    <h2>长什么样</h2>
-    <p class="note">这是 v3.0.0 的真实主界面：左侧是导航，中间是今日任务与里程，右上角是阿刺。</p>
+    <h2>实际界面</h2>
+    <p class="note">这是 v3.0.0 的真实主界面：左侧导航，中间今日任务与里程，右上角是阿刺在盯着你。</p>
     <img class="product-shot" src="product-shot.png" alt="PlanQuest 3.0 主界面：今日任务、里程与导航" />
   </section>
 
