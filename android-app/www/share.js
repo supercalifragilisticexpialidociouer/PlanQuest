@@ -742,7 +742,8 @@
       : '<button class="pqs-btn ghost" data-act="copy">复制邀请链接</button>'
         + '<button class="pqs-btn ghost" data-act="copylink">复制内容链接</button>'
         + '<button class="pqs-btn ghost" data-act="save">保存海报</button>'
-        + '<button class="pqs-btn primary" data-act="share">分享</button>';
+        + '<button class="pqs-btn primary" data-act="share">分享</button>'
+        + '<button class="pqs-btn ghost" data-act="pastelink">粘贴链接</button>';
 
     var mask = document.createElement('div');
     mask.className = 'pqs-mask';
@@ -837,6 +838,13 @@
         .catch(function () {
           try { window.prompt('手动复制这段文本：', link); } catch (_) {}
         });
+    });
+
+    mask.querySelector('[data-act="pastelink"]').addEventListener('click', function () {
+      mask.remove();
+      try { if (typeof window.planFilePasteLink === 'function') window.planFilePasteLink();
+        else if (window.api && typeof window.api.planFilePasteLink === 'function') window.api.planFilePasteLink();
+        else toast('请在计划页用「粘贴链接」导入', '', true); } catch (e) {}
     });
 
     mask.querySelector('[data-act="save"]').addEventListener('click', function () {

@@ -629,7 +629,7 @@ function showQuitWarn(p) {
       ? p.lines
       : [
           `今天还有 ${left} 件契约任务没做完。`,
-          '关了可以，但要记得回来。项目还在，明天照旧接着来；今天这几件就算没做，该计的契约金照计，连续天数也会断在今天。',
+          '关了可以，但记得回来——任务还在，阿刺在这儿盯着。明天照旧接着来；今天这几件就算没做，该计的契约金照计，连续天数也会断在今天。',
         ];
   mask.innerHTML = `
     <div class="modal idn-modal">
@@ -642,9 +642,9 @@ function showQuitWarn(p) {
         <button class="btn" data-q="stay">回去做完</button>
         ${p && p.canPardon && !fortressOn ? '<button class="btn ghost" data-q="pardon">用赦免券</button>' : ''}
         ${fortressOn ? '' : `<button class="btn ghost" data-q="pay">${p && p.closeToTray ? '关掉（收进托盘）' : '关掉'}</button>`}
-        ${fortressOn ? '' : '<button class="btn ghost" data-q="hardquit" title="不收进托盘，真正退出程序；今天的契约账照常结算">完全关掉</button>'}
+        <button class="btn ghost pq-hardquit${fortressOn ? ' pq-hardquit-disabled' : ''}" data-q="hardquit" ${fortressOn ? 'disabled title="堡垒守护中不可用：先回去做完，或走守护密码救援"' : 'title="不收进托盘，真正退出程序；今天的契约账照常结算"'}>完全关掉</button>
       </div>
-      ${fortressOn ? '' : '<p class="idn-quit-line" style="font-size:11.5px;margin-top:8px">「完全关掉」会真正退出程序（不留在托盘）；账已经在这里结清，明天打开还是同一个契约。</p>'}
+      <p class="idn-quit-line" style="font-size:11.5px;margin-top:8px">${fortressOn ? '堡垒守护中：「完全关掉」已锁定，先回去做完；忘记密码可在设置里走救援。' : '「完全关掉」会真正退出程序（不留在托盘）；账已经在这里结清，明天打开还是同一个契约。'}</p>
     </div>`;
   mask.addEventListener('click', async (e) => {
     const q = e.target.closest('[data-q]')?.dataset.q;
@@ -1217,7 +1217,7 @@ function renderToday() {
   const micro = state.micro || {};
   const isWeekend = [0, 6].includes(new Date().getDay());
   const weekendHtml = isWeekend
-    ? '<div class="nudge-banner weekend-banner">限时挑战 · 周末双倍：今天打卡的里程（含连续加成）翻倍</div>'
+    ? '<div class="nudge-banner weekend-banner">周末双倍：今天拼一点，里程翻倍——别又说下周再说。</div>'
     : '';
   const microHtml = micro.active
     ? `
@@ -1246,7 +1246,7 @@ function renderToday() {
     <div class="view-head">
       <div class="view-title">${greeting()} </div>
       <div class="view-sub">${dateStr}${total ? ` · 今天还有 ${total - done} 项待完成` : ' · 今天没有安排，去「计划」里添加一个吧'}</div>
-    </div>${missedCount ? `<div class="nudge-banner">别让昨天的努力白费 今天有 ${missedCount} 项已错过，去补卡吧</div>` : ''}
+    </div>${missedCount ? `<div class="nudge-banner">昨天那 ${missedCount} 件你没做完，我没忘。现在去补，还来得及。</div>` : ''}
     ${cogHaloHTML()}
     ${yBanner}
     ${microHtml}
@@ -1287,17 +1287,17 @@ function renderToday() {
           </div>
         </div>
         <div class="hero-core">
-          <div class="hero-line">今日 <b>${done}/${total}</b>，${total - done > 0 ? `还差 <b>${total - done}</b> 件` : '全部完成'}</div>
           ${idn && idn.vow && idn.vow.line ? `<div class="hero-vow">「${esc(idn.vow.line)}」</div>` : ''}
-          <div class="hero-sub">连续 <b>${state.profile.streak}</b> 天 · 今日里程 +<b>${state.todayPoints}</b> · 累计 <b>${state.profile.points}</b></div>
+          <div class="hero-sub">还差 <b>${total - done}</b> 件 · 累计 <b>${state.profile.points}</b></div>
           <button class="hero-more" data-goto="stats">查看成就</button>
         </div>${state.todayBonus ? '<div class="hero-bonus">今日全勤 +30 已达成</div>' : ''}
       </div>
       ${cogTodayCard()}
-      <div class="section-head"><div class="section-title">今日三件事</div></div>
+      <div class="section-head"><div class="section-title">今日三件事 <span class="section-sub"> · 今天的核心，先干掉它们</span></div></div>
       <div class="panel mit-panel" id="mit-panel"></div>
+      <div class="pq-task-pool" id="task-pool"></div>
 
-      <div class="section-head"><div class="section-title">普通任务</div></div>${normalHtml}
+      <div class="section-head"><div class="section-title">其他任务</div></div>${normalHtml}
 
       <div class="section-head"><div class="section-title">阶段任务<span class="section-sub"> · 跨日任务，完成一次即可</span></div></div>${stageHtml}
 
@@ -1329,12 +1329,60 @@ function renderToday() {
   if (addBtn) addBtn.onclick = () => openPlanForm();
   const fabAdd = $('#fab-add');
   if (fabAdd) fabAdd.onclick = () => openPlanForm();
+  renderTaskPool();
   bindTodayActions();
   bindCogReview();
   bindCognitionPanel();
   renderMits();
 }
 
+
+/* 任务池：一天做不完的先存着；阿刺建议每天最多取 7 件，别贪多。纯本地，不上传。 */
+function renderTaskPool() {
+  const box = document.getElementById('task-pool');
+  if (!box) return;
+  const KEY = 'pq.taskpool.v1';
+  const todayKey = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+  let items = [];
+  try { items = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (_) {}
+  let takenToday = (() => { try { return Number(localStorage.getItem(KEY + '.taken.' + todayKey) || 0); } catch (_) { return 0; } })();
+  const render = () => {
+    box.innerHTML = '<div class="tph"><b>任务池</b><span>阿刺建议：每天最多取 7 件 · 今天已取 ' + takenToday + '/7</span></div>' +
+      '<div class="tp-add"><input class="input" id="tp-input" maxlength="40" placeholder="今天做不完的，先扔这儿" />' +
+      '<button class="btn small" id="tp-add">＋ 存入</button></div>' +
+      (items.length ? '<ul class="tp-list">' + items.map((it, i) => '<li><span class="tp-txt">' + esc(it.text) + '</span>' +
+        '<button class="tp-take" data-take="' + i + '" ' + (takenToday >= 7 ? 'disabled title="今天取够 7 件了，明天再说"' : '') + '>取出</button>' +
+        '<button class="tp-del" data-tpdel="' + i + '" title="丢弃">×</button></li>').join('') + '</ul>' :
+        '<div class="tp-empty">空的。别把任务池当垃圾桶——存进来的，迟早要做。</div>');
+    const inp = box.querySelector('#tp-input');
+    box.querySelector('#tp-add').onclick = () => {
+      const v = (inp.value || '').trim(); if (!v) return;
+      items.push({ text: v, at: Date.now() });
+      try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (_) {}
+      render();
+    };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') box.querySelector('#tp-add').click(); };
+    box.querySelectorAll('[data-take]').forEach((b) => {
+      b.onclick = async () => {
+        const i = Number(b.dataset.take); const it = items[i]; if (!it) return;
+        if (takenToday >= 7) return toast('今天取够 7 件了', '阿刺：贪多嚼不烂，明天再取', true);
+        if (typeof openPlanForm === 'function') {
+          items.splice(i, 1);
+          takenToday += 1;
+          try { localStorage.setItem(KEY, JSON.stringify(items)); localStorage.setItem(KEY + '.taken.' + todayKey, String(takenToday)); } catch (_) {}
+          openPlanForm();
+          setTimeout(() => { const t = document.querySelector('#f-title'); if (t) t.value = it.text; }, 30);
+          render();
+        }
+      };
+    });
+    box.querySelectorAll('[data-tpdel]').forEach((b) => {
+      b.onclick = () => { items.splice(Number(b.dataset.tpdel), 1);
+        try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (_) {} render(); };
+    });
+  };
+  render();
+}
 function renderMits() {
   const panel = $('#mit-panel');
   if (!panel) return;
@@ -1769,6 +1817,9 @@ function openPlanForm(plan, contractId) {
         <div class="form-hint">计划时段内放行这些软件，累计使用不超过 <b>1 小时</b>；用满后按普通软件处理。<br/>不能与黑名单 / 灰名单重叠，重叠的会被自动剔除。<br/>只有这里<b>新增非白名单普通软件</b>时才扣 10 里程；改标题、时间、星期不扣分。
         </div>
       </div>
+      ${contract || plan ? '' : '<div class="form-row"><label class="form-label">或者 · 从链接创建</label>' +
+        '<button type="button" class="btn ghost small" id="f-pastelink" style="display:inline-flex">' + uiIcon('link') + ' 粘贴链接导入</button>' +
+        '<div class="form-hint">别人发来的「在planquest中打开…」整段文字，粘进来预览后导入；也支持契约 / 阶段任务链接。</div></div>'}
       <div class="form-foot">
         <button class="btn ghost" id="f-cancel">取消</button>
         <button class="btn" id="f-save">${contract ? '创建契约任务' : '保存'}</button>
@@ -1776,6 +1827,8 @@ function openPlanForm(plan, contractId) {
     </div>`;
 
   $('#modal-root').appendChild(mask);
+  const fp = mask.querySelector('#f-pastelink');
+  if (fp) fp.onclick = () => { mask.remove(); planFilePasteLink(); };
 
   const pick = (sel, attr) => {
     $$(sel + ' [data-v]', mask).forEach((b) => {

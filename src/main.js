@@ -2603,6 +2603,7 @@ function identityQuitResolve(decision) {
     saveNow();
     markDayLeft();
     broadcast();
+    return { ok: true, quit: true, message: '今天就这样，账已结清——记得回来，阿刺在这儿盯着。' };
   }
   return { ok: true, quit: true };
 }

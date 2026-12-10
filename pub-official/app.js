@@ -200,7 +200,7 @@ function homeView() {
       <div class="feature big fortress"><span class="feature-tag">最狠</span><b>堡垒模式</b><span>自愿开启后界面转铁红，没有「关掉」按钮——先去把今天的活干完。</span></div>
       <div class="feature big mileage"><span class="feature-tag">最疼</span><b>里程引擎</b><span>做完计划加里程，乱改计划扣里程；里程为负时灰名单升黑名单、放行项全禁用。</span></div>
       <div class="feature"><b>阶段任务</b><span>把一次性的活钉在日历上，颜色越深任务越多；删任务要扣里程，所以别乱删。</span></div>
-      <div class="feature"><b>守护名单</b><span>黑 / 灰 / 白三级名单 + 守护密码；白名单任何模式都放行，计划时段内该挡的挡。</span></div>
+      <div class="feature"><b>三名单信用制</b><span>白 / 灰 / 黑三级名单 + 守护密码；白名单任何模式都放行，里程扣成负则灰升黑、放行全禁用。</span></div>
       <div class="feature"><b>多人场景</b><span>双人自习房、军团频道、好友私聊、结缘契约——有人一起盯，比一个人硬扛好使。</span></div>
     </div>
   </section>
