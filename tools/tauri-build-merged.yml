@@ -1,0 +1,289 @@
+name: PlanQuest 双版本云编译
+
+# 仿 Minecraft 双版本模式：稳定版（Electron）+ 轻量版（Tauri）都在云端闭环。
+# 本地只写代码、不编包：rustup / MSVC / WebKitGTK / Xcode 全由 runner 提供。
+#
+# - stable-guard：校验稳定版已发布资产齐全（setup / portable / apk / 助手），
+#   稳定版 SHA256 已写进官网 version.json，不重编，避免哈希漂移。
+# - build：轻量版 Tauri 三端并行编译，产物重命名成官网链接名后上传 v3.0.0 Release。
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  # 稳定版：只校验资产齐全，不重编（保护官网 version.json 里的 SHA256）
+  stable-guard:
+    name: 校验稳定版资产
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查 v3.0.0 Release 的 Electron 资产
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v3.0.0"
+          for name in \
+            PlanQuest-3.0.0-setup.exe \
+            PlanQuest-win64-portable.zip \
+            PlanQuest-win64-portable-backup.zip \
+            PlanQuest-3.0.0-android.apk \
+            PlanQuest-install-assistant.exe; do
+            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
+              echo "OK   $name"
+            else
+              echo "::warning::稳定版缺少资产 $name（官网下载会 404）"
+            fi
+          done
+
+  # 轻量版：三端云编译
+  build:
+    name: 构建轻量版 ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+            rust_target: x86_64-pc-windows-msvc
+            bundle: nsis
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_x64-setup.exe
+            out_name: PlanQuest-tauri-3.1.0-snapshot.1-setup.exe
+          - os: macos-latest
+            label: macOS-ARM
+            rust_target: aarch64-apple-darwin
+            bundle: dmg
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_aarch64.dmg
+            out_name: PlanQuest-tauri-3.1.0-snapshot.1-aarch64.dmg
+          - os: ubuntu-22.04
+            label: Linux
+            rust_target: x86_64-unknown-linux-gnu
+            bundle: appimage
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_amd64.AppImage
+            out_name: PlanQuest-tauri-3.1.0-snapshot.1-amd64.AppImage
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 版本号唯一真源校验（打 tag 前门禁）
+        run: node tools/check-version.js --ci
+
+      - name: 安装 Rust（runner 自带 rustup，零本机依赖）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust 构建缓存
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri-app/src-tauri
+
+      # Linux runner 需装 WebKitGTK / AppIndicator 等原生开发库
+      - name: 安装 Linux 原生依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev \
+            build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
+      # Windows 的 MSVC、macOS 的 Xcode CLT 都由 runner 镜像预装，无需额外步骤
+
+      - name: 安装 Tauri CLI
+        working-directory: tauri-app
+        run: npm install
+
+      - name: 同步前端（web/ -> tauri-app/frontend/）
+        working-directory: tauri-app
+        run: node ../tools/sync-frontend.js
+
+      - name: 构建 ${{ matrix.bundle }} 包
+        working-directory: tauri-app
+        run: npx tauri build --target ${{ matrix.rust_target }} --bundles ${{ matrix.bundle }}
+
+      - name: 重命名产物为官网链接名
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="tauri-app/src-tauri/target/${{ matrix.rust_target }}/release/bundle"
+          echo "bundle 目录内容："
+          find "$BUNDLE_DIR" -maxdepth 2 -type f 2>/dev/null | head -40
+          SRC=$(find "$BUNDLE_DIR" -type f -name '${{ matrix.src_name }}' | head -1)
+          if [ -z "$SRC" ]; then
+            echo "::error::未找到产物 ${{ matrix.src_name }}，尝试按扩展名兜底"
+            case '${{ matrix.bundle }}' in
+              nsis)     SRC=$(find "$BUNDLE_DIR/nsis" -type f -name '*-setup.exe' | head -1) ;;
+              dmg)      SRC=$(find "$BUNDLE_DIR/dmg" -type f -name '*.dmg' | head -1) ;;
+              appimage) SRC=$(find "$BUNDLE_DIR/appimage" -type f -name '*.AppImage' | head -1) ;;
+            esac
+          fi
+          if [ -z "$SRC" ]; then echo "::error::兜底也没找到产物"; exit 1; fi
+          mkdir -p artifacts
+          cp "$SRC" "artifacts/${{ matrix.out_name }}"
+          echo "产物：$SRC -> artifacts/${{ matrix.out_name }}"
+
+      - name: 上传构建产物（供核对）
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.label }}
+          path: artifacts/${{ matrix.out_name }}
+          if-no-files-found: error
+
+      - name: 附加到 v3.0.0 Release（官网下载源）
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VER=$(node -p "require('./tauri-app/src-tauri/tauri.conf.json').version")
+          TAG="v${VER}"
+          echo "目标 Release: $TAG"
+          # 定稿第七条：prerelease（snapshot/pre/rc）标 prerelease + 不进 latest；光板才进稳定通道
+          CHANNEL=$(node tools/check-version.js --channel)
+          if [ "$CHANNEL" != "stable" ]; then
+            PRE_FLAG="--prerelease"
+            LATEST_FLAG="--make-latest=false"
+            echo "预览通道（$CHANNEL）→ prerelease:true, make_latest:false"
+          else
+            PRE_FLAG=""
+            LATEST_FLAG=""
+            echo "稳定通道 → 可进 latest"
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG · PlanQuest Tauri Edition" \
+              --notes "轻量版（Tauri / Bedrock Edition 位）自动化产物" \
+              $PRE_FLAG $LATEST_FLAG || true
+          else
+            gh release edit "$TAG" $PRE_FLAG $LATEST_FLAG || true
+          fi
+          gh release upload "$TAG" "artifacts/${{ matrix.out_name }}" --clobber
+          echo "已上传 artifacts/${{ matrix.out_name }} 到 $TAG（通道 $CHANNEL）"
+
+  # ===== 稳定版 Electron 三端（Windows / macOS / Linux）=====
+  electron-build:
+    name: 稳定版 Electron ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+            flags: --win
+            pats: 'setup.exe|portable.zip'
+          - os: macos-latest
+            label: macOS
+            flags: --mac
+            pats: 'mac-arm64.dmg|mac-x64.zip'
+          - os: ubuntu-22.04
+            label: Linux
+            flags: --linux
+            pats: 'linux-x64.AppImage|linux-amd64.deb'
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 版本号门禁（Electron 稳定线）
+        run: node tools/check-version.js --ci --electron
+
+      - name: 生成 512x512 构建图标（electron-builder 最小要求）
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          npm install --no-save sharp >/dev/null 2>&1
+          node -e "
+            const sharp = require('sharp');
+            sharp('assets/icon.png').resize(512, 512, { fit: 'contain', background: { r:0,g:0,b:0,alpha:0 } })
+              .png().toFile('build/icon.png').then(() => console.log('icon 512 ready')).catch(e => { console.error(e); process.exit(1); });
+          "
+
+      - name: 安装依赖
+        run: npm install
+
+      - name: 构建 ${{ matrix.label }} 安装包
+        run: npx electron-builder ${{ matrix.flags }} --publish never
+
+      - name: 收集产物（重命名为官网链接名）
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          echo "dist-electron 内容："
+          find dist-electron -maxdepth 1 -type f 2>/dev/null | head -40
+
+          # 每个 | 分隔一段：源文件名关键词 -> 官网链接用的目标文件名
+          # 官网下载页取这些名字：
+          #   PlanQuest-3.0.0-setup.exe / -portable.zip（Windows 已有，不覆盖）
+          #   PlanQuest-3.0.0-electron-mac.dmg / -electron-mac-x64.zip
+          #   PlanQuest-3.0.0-electron-linux.AppImage / -electron-linux-amd64.deb
+          case '${{ matrix.os }}' in
+            windows-latest)
+              RULES="PlanQuest-3.0.0-setup.exe>PlanQuest-3.0.0-setup.exe
+          PlanQuest-3.0.0-portable.zip>PlanQuest-win64-portable.zip"
+              ;;
+            macos-latest)
+              RULES="PlanQuest-3.0.0-mac-arm64.dmg>PlanQuest-3.0.0-electron-mac.dmg
+          PlanQuest-3.0.0-mac-x64.zip>PlanQuest-3.0.0-electron-mac-x64.zip"
+              ;;
+            ubuntu-22.04)
+              RULES="PlanQuest-3.0.0-linux-x64.AppImage>PlanQuest-3.0.0-electron-linux.AppImage
+          PlanQuest-3.0.0-linux-amd64.deb>PlanQuest-3.0.0-electron-linux-amd64.deb"
+              ;;
+          esac
+
+          FOUND=0
+          while IFS='>' read -r src dst; do
+            [ -z "$src" ] && continue
+            F=$(find dist-electron -maxdepth 1 -type f -name "$src" | head -1)
+            if [ -n "$F" ]; then
+              cp "$F" "artifacts/$dst"
+              echo "产物：$F -> artifacts/$dst"
+              FOUND=1
+            else
+              echo "::warning::未找到 $src"
+            fi
+          done <<< "$RULES"
+          if [ "$FOUND" -eq 0 ]; then echo "::error::没有任何产物可上传"; exit 1; fi
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-${{ matrix.label }}
+          path: artifacts/*
+          if-no-files-found: error
+
+      - name: 附加到 v3.0.0 Release（新增平台资产，不覆盖 Windows 原资产）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v3.0.0"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG · PlanQuest Java Edition" \
+              --notes "稳定版（Electron / Java Edition）三端产物" || true
+          fi
+          for F in artifacts/*; do
+            [ -f "$F" ] || continue
+            gh release upload "$TAG" "$F" --clobber
+            echo "已上传 $F 到 $TAG"
+          done

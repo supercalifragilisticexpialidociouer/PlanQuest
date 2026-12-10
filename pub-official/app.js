@@ -422,9 +422,9 @@ function downloadRootHtml() {
       <thead><tr><th>特性</th><th>安装助手</th><th>安装包</th><th>便携版</th></tr></thead>
       <tbody>
         <tr><td>适合人群</td><td>新手 / 怕麻烦</td><td>批量部署 / 离线</td><td>U 盘携带 / 绿色党</td></tr>
-        <tr><td>是否需要管理员</td><td>❌ 不需要</td><td>❌ 不需要</td><td>❌ 不需要</td></tr>
+        <tr><td>是否需要管理员</td><td>不需要</td><td>不需要</td><td>不需要</td></tr>
         <tr><td>下载大小</td><td>${fmtSize((info.assistant || {}).size)}</td><td>${fmtSize((info.installer || {}).size)}</td><td>${fmtSize((info.portable || {}).size)}</td></tr>
-        <tr><td>是否写注册表</td><td>❌</td><td>❌</td><td>❌</td></tr>
+        <tr><td>是否写注册表</td><td>否</td><td>否</td><td>否</td></tr>
         <tr><td>数据目录</td><td>%APPDATA%</td><td>%APPDATA%</td><td>%APPDATA%（换目录沿用）</td></tr>
         <tr><td>自动更新</td><td>通过安装助手</td><td>手动</td><td>手动</td></tr>
       </tbody>
@@ -521,8 +521,8 @@ function guideView() {
         <p>连续打卡积累连击，阿刺态度慢慢变好（豪猪除外，它很难搞）。</p>
       </div>
     </div>
-    <div class="pitfall"><strong>⚠️ 坑一：新建空白文件会覆盖原计划</strong><br>如果你在已有计划位置新建空 .pqplan，原计划被清空且无法恢复。这不是 Bug，是对“随手乱建文件”的惩罚。（阿刺可能扣你积分，别试。）</div>
-    <div class="pitfall"><strong>⚠️ 坑二：顶罪不是你能求来的</strong><br>阿刺偶尔替你扛一次扣分，但：不能主动请求、不能规定时间、无法预测。它有自己判断和次数限制。所以，别指望它，靠自己。</div>
+    <div class="pitfall"><strong>坑一：新建空白文件会覆盖原计划</strong><br>如果你在已有计划位置新建空 .pqplan，原计划被清空且无法恢复。这不是 Bug，是对“随手乱建文件”的惩罚。（阿刺可能扣你积分，别试。）</div>
+    <div class="pitfall"><strong>坑二：顶罪不是你能求来的</strong><br>阿刺偶尔替你扛一次扣分，但：不能主动请求、不能规定时间、无法预测。它有自己判断和次数限制。所以，别指望它，靠自己。</div>
   </section>
   <section class="card section" id="stage-tasks">
     <h2 id="stage">阶段任务：一次性的活，绑死具体日期</h2>
@@ -558,7 +558,7 @@ function guideView() {
         <tr><td>完成任务</td><td>按任务奖励里程入账（默认 +10）</td></tr>
       </tbody>
     </table>
-    <div class="pitfall"><strong>⚠️ 里程扣成负数，灰名单自动升黑名单</strong><br>任一操作把里程扣成负数（比如删任务删到负债），守护模式的灰名单自动升级为黑名单，强制模式始终关闭。把里程挣回正数后，黑名单自动降回灰名单。白名单在「守护」页统一管理，改完即时生效，任务检测和进程监控一起变。</div>
+    <div class="pitfall"><strong>里程扣成负数，灰名单自动升黑名单</strong><br>任一操作把里程扣成负数（比如删任务删到负债），守护模式的灰名单自动升级为黑名单，强制模式始终关闭。把里程挣回正数后，黑名单自动降回灰名单。白名单在「守护」页统一管理，改完即时生效，任务检测和进程监控一起变。</div>
   </section>
   <section class="card section faq" id="faq">
     <h2>常见问题（阿刺版）</h2>
