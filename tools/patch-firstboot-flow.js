@@ -120,7 +120,7 @@ const FLOW_FNS = [
   '    const r = SET.getAciReaction(\'region\', { province: prov && prov.value, city: citySel.value }, values()); say(r.text, r.duration);',
   '  };',
   '  paintPreview();',
-  '  say(\'先在左边填点什么，我看着呢。\', 2400);',
+  '  say(\'填完点保存，阿刺有话跟你说。\', 2400);',
   '}',
   '',
 ].join('\n');

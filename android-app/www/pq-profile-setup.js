@@ -338,7 +338,7 @@
       '<p class="pq-setup-privacy">仅存本地，不上传，阿刺不卖数据</p>' +
       '</div>' +
       '<aside class="pq-setup-preview">' +
-      '<div class="pq-ac-bubble" id="pq-ac-bubble">先在左边填点什么，我看着呢。</div>' +
+      '<div class="pq-ac-bubble" id="pq-ac-bubble">填完点保存，阿刺有话跟你说。</div>' +
       '<div class="pq-ac-card" id="pq-ac-preview">' +
       '<div class="pq-ac-avatar" id="pq-ac-avatar">' + preview.avatarSvg + '</div>' +
       '<div class="pq-ac-welcome" id="pq-ac-welcome">' + esc(preview.welcome) + '</div>' +

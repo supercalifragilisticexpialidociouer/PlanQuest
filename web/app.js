@@ -546,21 +546,6 @@ function showProfileStep(SET, done) {
   maskHost.insertAdjacentHTML('beforeend', SET.html(state && state.profile));
   const mask = maskHost.querySelector('.pq-setup-mask');
   if (!mask) { done(); return; }
-  const bubble = mask.querySelector('#pq-ac-bubble');
-  let queue = [], busy = false;
-  function say(text, dur) {
-    queue.push({ text: text, dur: dur || 2600 });
-    if (!busy) pump();
-  }
-  function pump() {
-    if (!queue.length) { busy = false; return; }
-    busy = true;
-    const it = queue.shift();
-    if (!bubble) { setTimeout(pump, it.dur); return; }
-    bubble.textContent = it.text;
-    bubble.classList.add('show');
-    setTimeout(() => { bubble.classList.remove('show'); setTimeout(pump, 200); }, it.dur);
-  }
   function values() {
     return {
       nickname: (mask.querySelector('#pq-setup-nick') || {}).value || '',
@@ -570,6 +555,7 @@ function showProfileStep(SET, done) {
       city: (mask.querySelector('#pq-setup-city') || {}).value || '',
     };
   }
+  /* 预览卡实时算（头像/欢迎语/标签），但阿刺不边填边说话——填完再发消息 */
   function paintPreview() {
     const pv = SET.getAciPreview(values());
     const av = mask.querySelector('#pq-ac-avatar'); if (av) av.innerHTML = pv.avatarSvg;
@@ -578,8 +564,9 @@ function showProfileStep(SET, done) {
     if (tg) tg.innerHTML = pv.tags.map((t) => '<span class="pq-ac-tag">' + esc(t) + '</span>').join('');
   }
   const finish = async (save) => {
+    const v = values();
     if (save) {
-      const patch = SET.toProfilePatch(values());
+      const patch = SET.toProfilePatch(v);
       try {
         const r = await api.profileUpdate(patch);
         if (r && r.ok === false) toast('没存成', r.message || '', true);
@@ -587,25 +574,22 @@ function showProfileStep(SET, done) {
       } catch (_) {}
     }
     localStorage.setItem('pq.profileSetupDone', '1');
+    const pv = SET.getAciPreview(v);
     mask.remove();
+    /* 填完后阿刺才发消息（不是边填边说），用欢迎语；跳过则给一句轻的 */
+    try { showGreetCard({ tag: '阿刺', text: save ? pv.welcome : '行，先记着。想改随时去好友区找我。' }); } catch (_) {}
     done();
   };
   mask.querySelector('#pq-setup-save').onclick = () => finish(true);
   mask.querySelector('#pq-setup-later').onclick = () => finish(false);
   mask.addEventListener('click', (e) => { if (e.target === mask) finish(false); });
   const nick = mask.querySelector('#pq-setup-nick');
-  let nickTimer = 0;
-  if (nick) nick.addEventListener('input', () => {
-    paintPreview();
-    clearTimeout(nickTimer);
-    nickTimer = setTimeout(() => { const r = SET.getAciReaction('nickname', nick.value, values()); say(r.text, r.duration); }, 500);
-  });
+  if (nick) nick.addEventListener('input', paintPreview);
   mask.querySelectorAll('.pq-setup-gender').forEach((b) => {
     b.onclick = () => {
       mask.querySelectorAll('.pq-setup-gender').forEach((x) => x.classList.remove('sel'));
       b.classList.add('sel');
       paintPreview();
-      const r = SET.getAciReaction('gender', b.dataset.g, values()); say(r.text, r.duration);
     };
   });
   const birth = mask.querySelector('#pq-setup-birth');
@@ -613,7 +597,6 @@ function showProfileStep(SET, done) {
     const z = mask.querySelector('#pq-setup-zodiac');
     if (z) z.textContent = birth.value ? SET.zodiac(birth.value) : '用来算年龄和星座，纯本地';
     paintPreview();
-    const r = SET.getAciReaction('birthday', birth.value, values()); say(r.text, r.duration);
   };
   const prov = mask.querySelector('#pq-setup-prov');
   const citySel = mask.querySelector('#pq-setup-city');
@@ -621,15 +604,11 @@ function showProfileStep(SET, done) {
     const cities = (SET.REGIONS[prov.value] || []).slice();
     citySel.innerHTML = ['<option value="">城市（选填）</option>'].concat(cities.map((c) => '<option value="' + c + '">' + c + '</option>')).join('');
     paintPreview();
-    const r = SET.getAciReaction('region', { province: prov.value, city: citySel.value }, values()); say(r.text, r.duration);
   };
-  if (citySel) citySel.onchange = () => {
-    paintPreview();
-    const r = SET.getAciReaction('region', { province: prov && prov.value, city: citySel.value }, values()); say(r.text, r.duration);
-  };
+  if (citySel) citySel.onchange = paintPreview;
   paintPreview();
-  say('先在左边填点什么，我看着呢。', 2400);
 }
+
 function maybeStartGuide(delay = 700) {
   if (!window.PQOnboarding || !window.PQOnboarding.shouldShow(state.settings)) return;
   setTimeout(() => { if (window.Guide && !Guide.isActive()) Guide.start(); }, delay);
