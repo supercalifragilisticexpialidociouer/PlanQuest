@@ -445,7 +445,7 @@ function aciMarkSvg(size = 22) {
 }
 
 /* 首启：契约誓言。不能跳过，但可以只写一个词 */
-async function showVowModal() {
+async function showVowModal(onDone) {
   let info = { ask: '', confirm: '', skipWarn: '', presets: [] };
   try { info = await api.identityVow(); } catch (_) {}
   const mask = document.createElement('div');
@@ -495,7 +495,7 @@ async function showVowModal() {
       await refreshIdentity();
       render();
       toast('坐标已记下', r.line || '', false);
-      maybeStartGuide(900); // 锚点落定，再讲怎么用
+      if (onDone) onDone(); else maybeStartGuide(900); // 锚点落定，再讲怎么用
       return;
     }
     if (act === 'skip') {
@@ -515,7 +515,7 @@ async function showVowModal() {
       await refreshIdentity();
       render();
       toast('已跳过', '我会把你当普通打卡机器对待——这是你说的', true);
-      maybeStartGuide(900);
+      if (onDone) onDone(); else maybeStartGuide(900);
     }
   });
   $('#modal-root').appendChild(mask);
@@ -523,6 +523,111 @@ async function showVowModal() {
 
 /* 使用介绍要排在「设置锚点」之后：先让用户写下要成为谁，再教他怎么用。
  * 所以引导不自己抢跑，由誓言流程结束时调用一次。 */
+/* ===== 首启三步编排：定锚点 → 填名片 → 新手说明（串行，跳过不卡顿） ===== */
+function runFirstBootFlow(idn) {
+  return new Promise((resolve) => {
+    const afterVow = () => {
+      const SET = window.PQProfileSetup;
+      const doneKey = 'pq.profileSetupDone';
+      const next = () => { maybeStartGuide(500); setTimeout(resolve, 0); };
+      if (!SET || localStorage.getItem(doneKey)) { next(); return; }
+      showProfileStep(SET, next);
+    };
+    if (idn && idn.needVow) setTimeout(() => showVowModal(afterVow), 250);
+    else afterVow();
+  });
+}
+
+/* 首启第二步：名片 + 右侧 30% 实时预览；气泡排队、不重叠；纯前端不发请求。 */
+function showProfileStep(SET, done) {
+  const maskHost = $('#modal-root') || document.body;
+  maskHost.insertAdjacentHTML('beforeend', SET.html(state && state.profile));
+  const mask = maskHost.querySelector('.pq-setup-mask');
+  if (!mask) { done(); return; }
+  const bubble = mask.querySelector('#pq-ac-bubble');
+  let queue = [], busy = false;
+  function say(text, dur) {
+    queue.push({ text: text, dur: dur || 2600 });
+    if (!busy) pump();
+  }
+  function pump() {
+    if (!queue.length) { busy = false; return; }
+    busy = true;
+    const it = queue.shift();
+    if (!bubble) { setTimeout(pump, it.dur); return; }
+    bubble.textContent = it.text;
+    bubble.classList.add('show');
+    setTimeout(() => { bubble.classList.remove('show'); setTimeout(pump, 200); }, it.dur);
+  }
+  function values() {
+    return {
+      nickname: (mask.querySelector('#pq-setup-nick') || {}).value || '',
+      gender: (mask.querySelector('.pq-setup-gender.sel') || { dataset: {} }).dataset.g || '保密',
+      birthday: (mask.querySelector('#pq-setup-birth') || {}).value || '',
+      province: (mask.querySelector('#pq-setup-prov') || {}).value || '',
+      city: (mask.querySelector('#pq-setup-city') || {}).value || '',
+    };
+  }
+  function paintPreview() {
+    const pv = SET.getAciPreview(values());
+    const av = mask.querySelector('#pq-ac-avatar'); if (av) av.innerHTML = pv.avatarSvg;
+    const we = mask.querySelector('#pq-ac-welcome'); if (we) we.textContent = pv.welcome;
+    const tg = mask.querySelector('#pq-ac-tags');
+    if (tg) tg.innerHTML = pv.tags.map((t) => '<span class="pq-ac-tag">' + esc(t) + '</span>').join('');
+  }
+  const finish = async (save) => {
+    if (save) {
+      const patch = SET.toProfilePatch(values());
+      try {
+        const r = await api.profileUpdate(patch);
+        if (r && r.ok === false) toast('没存成', r.message || '', true);
+        else SET.applyToState(state, patch);
+      } catch (_) {}
+    }
+    localStorage.setItem('pq.profileSetupDone', '1');
+    mask.remove();
+    done();
+  };
+  mask.querySelector('#pq-setup-save').onclick = () => finish(true);
+  mask.querySelector('#pq-setup-later').onclick = () => finish(false);
+  mask.addEventListener('click', (e) => { if (e.target === mask) finish(false); });
+  const nick = mask.querySelector('#pq-setup-nick');
+  let nickTimer = 0;
+  if (nick) nick.addEventListener('input', () => {
+    paintPreview();
+    clearTimeout(nickTimer);
+    nickTimer = setTimeout(() => { const r = SET.getAciReaction('nickname', nick.value, values()); say(r.text, r.duration); }, 500);
+  });
+  mask.querySelectorAll('.pq-setup-gender').forEach((b) => {
+    b.onclick = () => {
+      mask.querySelectorAll('.pq-setup-gender').forEach((x) => x.classList.remove('sel'));
+      b.classList.add('sel');
+      paintPreview();
+      const r = SET.getAciReaction('gender', b.dataset.g, values()); say(r.text, r.duration);
+    };
+  });
+  const birth = mask.querySelector('#pq-setup-birth');
+  if (birth) birth.onchange = () => {
+    const z = mask.querySelector('#pq-setup-zodiac');
+    if (z) z.textContent = birth.value ? SET.zodiac(birth.value) : '用来算年龄和星座，纯本地';
+    paintPreview();
+    const r = SET.getAciReaction('birthday', birth.value, values()); say(r.text, r.duration);
+  };
+  const prov = mask.querySelector('#pq-setup-prov');
+  const citySel = mask.querySelector('#pq-setup-city');
+  if (prov) prov.onchange = () => {
+    const cities = (SET.REGIONS[prov.value] || []).slice();
+    citySel.innerHTML = ['<option value="">城市（选填）</option>'].concat(cities.map((c) => '<option value="' + c + '">' + c + '</option>')).join('');
+    paintPreview();
+    const r = SET.getAciReaction('region', { province: prov.value, city: citySel.value }, values()); say(r.text, r.duration);
+  };
+  if (citySel) citySel.onchange = () => {
+    paintPreview();
+    const r = SET.getAciReaction('region', { province: prov && prov.value, city: citySel.value }, values()); say(r.text, r.duration);
+  };
+  paintPreview();
+  say('先在左边填点什么，我看着呢。', 2400);
+}
 function maybeStartGuide(delay = 700) {
   if (!window.PQOnboarding || !window.PQOnboarding.shouldShow(state.settings)) return;
   setTimeout(() => { if (window.Guide && !Guide.isActive()) Guide.start(); }, delay);
@@ -11883,7 +11988,7 @@ async function boot() {
   /* 身份系统的两个入场时机：
    *   没写过誓言 → 强制抛锚（可写一个字，跳过要付心理成本）
    *   写过但今天还没见过 → 让阿刺先开口，而不是让用户盯着一屏空任务 */
-  if (idn && idn.needVow) setTimeout(() => showVowModal(), 900);
+  if (idn && idn.needVow) { /* 锚点交给首启编排统一触发，避免与名片并发 */ }
   else if (idn && !idn.greetedToday) {
     api.identityGreet().then((g) => {
       if (g && g.greeting) setTimeout(() => showGreetCard(g.greeting, g.carry), 900);
@@ -11984,52 +12089,8 @@ async function boot() {
    * 免得把默认数据当本机数据推上云。 */
   try { await vaultBootGate(); } catch (_) {}
 
-  /* 首次身份资料卡：昵称 / 性别 / 生日 / 地区，都选填；稍后设置直接进主页。
-   * 标记写本机 localStorage，和账号无关；之后可在设置页重新打开。 */
-  try {
-    const SET = window.PQProfileSetup;
-    const doneKey = 'pq.profileSetupDone';
-    if (SET && !localStorage.getItem(doneKey)) {
-      await new Promise((resolve) => {
-        const maskHost = $('#modal-root') || document.body;
-        maskHost.insertAdjacentHTML('beforeend', SET.html(state && state.profile));
-        const mask = maskHost.querySelector('.pq-setup-mask');
-        const finish = async (save) => {
-          if (save) {
-            const patch = SET.toProfilePatch({
-              nickname: $('#pq-setup-nick') && $('#pq-setup-nick').value,
-              gender: (mask.querySelector('.pq-setup-gender.sel') || { dataset: {} }).dataset.g || '保密',
-              birthday: $('#pq-setup-birth') && $('#pq-setup-birth').value,
-              province: $('#pq-setup-prov') && $('#pq-setup-prov').value,
-              city: $('#pq-setup-city') && $('#pq-setup-city').value,
-            });
-            try { const r = await api.profileUpdate(patch); if (r && r.ok === false) toast('没存成', r.message || '', true); else SET.applyToState(state, patch); } catch (_) {}
-          }
-          localStorage.setItem(doneKey, '1');
-          mask.remove();
-          resolve();
-        };
-        mask.querySelector('#pq-setup-save').onclick = () => finish(true);
-        mask.querySelector('#pq-setup-later').onclick = () => finish(false);
-        mask.addEventListener('click', (e) => { if (e.target === mask) finish(false); });
-        const birth = mask.querySelector('#pq-setup-birth');
-        if (birth) birth.onchange = () => {
-          const z = mask.querySelector('#pq-setup-zodiac');
-          if (z) z.textContent = birth.value ? SET.zodiac(birth.value) : '用来算年龄和星座，纯本地';
-        };
-        mask.querySelectorAll('.pq-setup-gender').forEach((b) => {
-          b.onclick = () => { mask.querySelectorAll('.pq-setup-gender').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); };
-        });
-        const prov = mask.querySelector('#pq-setup-prov');
-        if (prov) prov.onchange = () => {
-          const citySel = mask.querySelector('#pq-setup-city');
-          const cities = (SET.REGIONS[prov.value] || []).slice();
-          citySel.innerHTML = ['<option value="">城市（选填）</option>'].concat(cities.map((c) => '<option value="' + c + '">' + c + '</option>')).join('');
-        };
-      });
-    }
-  } catch (_) {}
-
+  /* 首启串行编排：定锚点 → 填名片（实时预览）→ 新手说明 */
+  await runFirstBootFlow(idn);
 
   // 云同步：恢复登录态 → 首次合并 / 增量推送（未登录时完全不影响本机使用）
   if (window.PQCloud && typeof PQCloud.start === 'function') {
@@ -12055,7 +12116,7 @@ async function boot() {
    * 顺序硬性规定 —— 先「设置锚点」（契约誓言），再「使用介绍」。
    * 需要抛锚时这里不启动，等誓言写完/跳过，由 showVowModal 收尾时调 maybeStartGuide()；
    * 否则 700ms 后直接介绍。两条路都不会同时出现两个弹窗。 */
-  if (!(idn && idn.needVow)) maybeStartGuide(700);
+  /* 新手说明交给首启编排统一触发 */
 
   // 每分钟刷新一次「今日」视图，让错过/待打卡状态自动流转
   setInterval(() => {

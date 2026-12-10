@@ -24,6 +24,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"
 once_cell = "1"
+# 身份名片结构化持久化：bundled 自带 SQLite 源码，三端无需系统库即可编译。
+# 仅存本地 profile 字段，供首次名片与后续 AQF 参数采集使用。
+rusqlite = { version = "0.31", features = ["bundled"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"

@@ -22,6 +22,10 @@
     getState: function () { return I('state_get'); },
     saveState: function (data) { return I('state_save', { data: data }); },
 
+    // 身份名片（SQLite 结构化存储）
+    profileGet: function () { return I('profile_get'); },
+    profileSave: function (p) { return I('profile_save', { profile: p }); },
+
     // 守护密码反暴力
     guardAttemptStatus: function () { return I('guard_attempt_status'); },
     guardCheckPassword: function (pw) { return I('guard_check_password', { password: pw }); },

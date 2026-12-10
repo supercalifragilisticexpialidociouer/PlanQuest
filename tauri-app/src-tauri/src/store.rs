@@ -2,6 +2,7 @@
 //! 数据与 Electron/web 版同结构（data.json），密码哈希与 pq-core 双 FNV 算法一致，
 //! 保证同一份用户数据在三端（Electron/网页/Tauri）之间可互通。
 
+use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,14 +37,36 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
+/// 纯字符串校验 YYYY-MM-DD，避免为正则再引依赖
+fn regex_free_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' { return false; }
+    if !b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) { return false; }
+    let m: u32 = s[5..7].parse().unwrap_or(0);
+    let d: u32 = s[8..10].parse().unwrap_or(0);
+    m >= 1 && m <= 12 && d >= 1 && d <= 31
+}
+
 impl DataStore {
     pub fn load() -> Result<Self, String> {
         let path = super::data_dir().join("data.json");
         let mut s = Self::default();
         s.path = path.clone();
+        // 身份名片表：建表失败不影响主流程（磁盘满/只读目录时 data.json 仍可用）
+        let _ = s.ensure_profile_table();
+        // 老用户升级：data.json 里已有 profile 字段则回填一次到 SQLite
         if path.exists() {
             let txt = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
             s.data = serde_json::from_str(&txt).unwrap_or(s.data);
+        }
+        // 回填：SQLite 里还没有名片行、但 data.json 已有身份字段时写一条
+        if let Some(prof) = s.data.get("profile").cloned() {
+            let has_any = prof.get("name").and_then(|v| v.as_str()).unwrap_or("") != ""
+                || prof.get("gender").and_then(|v| v.as_str()).unwrap_or("") != ""
+                || prof.get("birthday").and_then(|v| v.as_str()).unwrap_or("") != "";
+            if has_any && s.profile_read().map(|v| v.is_null()).unwrap_or(true) {
+                let _ = s.profile_save(&prof);
+            }
         }
         // 尝试状态机文件（落盘，进程重启不清零）
         let attempt_path = super::data_dir().join("guard-attempt.json");
@@ -59,6 +82,10 @@ impl DataStore {
     }
 
     pub fn flush(&self) -> Result<(), String> {
+        // 名片落 SQLite：把 data.profile 同步进结构化表（失败不影响 data.json）
+        if let Some(prof) = self.data.get("profile").cloned() {
+            let _ = self.profile_save(&prof);
+        }
         if let Some(p) = self.path.parent() { std::fs::create_dir_all(p).map_err(|e| e.to_string())?; }
         std::fs::write(&self.path, serde_json::to_string_pretty(&self.data).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
@@ -70,6 +97,92 @@ impl DataStore {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p).map_err(|e| e.to_string())?; }
         std::fs::write(path, json!({ "failed": self.pw_failed, "until": self.pw_lock_until }).to_string())
             .map_err(|e| e.to_string())
+    }
+
+    // ---------------- 身份名片：结构化 SQLite 持久化 ----------------
+    // 表与 web/renderer 的 profile 字段一一对应；只存本地，不联网。
+    // 首次弹名片保存、设置里改名片都会经 flush() 到这里；前端也可用 profile_get 读取渲染。
+
+    fn profile_db_path() -> PathBuf { super::data_dir().join("profile.sqlite3") }
+
+    fn ensure_profile_table(&self) -> Result<(), String> {
+        if let Some(p) = Self::profile_db_path().parent() { std::fs::create_dir_all(p).map_err(|e| e.to_string())?; }
+        let conn = Connection::open(Self::profile_db_path()).map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS profile (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                nickname TEXT NOT NULL DEFAULT '',
+                gender   TEXT NOT NULL DEFAULT '保密',
+                birthday TEXT NOT NULL DEFAULT '',
+                province TEXT NOT NULL DEFAULT '',
+                city     TEXT NOT NULL DEFAULT '',
+                avatar   TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );"
+        ).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
+
+    /// upsert 一行（固定 id=1，单人本地资料）
+    pub fn profile_save(&self, prof: &Value) -> Result<(), String> {
+        self.ensure_profile_table()?;
+        let conn = Connection::open(Self::profile_db_path()).map_err(|e| e.to_string())?;
+        let nick = Self::s(prof, "name");
+        let gender = Self::s(prof, "gender");
+        if gender.is_empty() { return Ok(()); }
+        let gender = if ["保密", "男", "女"].contains(&gender.as_str()) { gender } else { "保密".to_string() };
+        let birthday = Self::s(prof, "birthday");
+        let birthday = if regex_free_date(&birthday) { birthday } else { String::new() };
+        let province = Self::s(prof, "province").chars().take(20).collect::<String>();
+        let city = Self::s(prof, "city").chars().take(20).collect::<String>();
+        let avatar = Self::s(prof, "avatar").chars().take(12).collect::<String>();
+        conn.execute(
+            "INSERT INTO profile (id, nickname, gender, birthday, province, city, avatar, updated_at)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(id) DO UPDATE SET
+               nickname=excluded.nickname, gender=excluded.gender, birthday=excluded.birthday,
+               province=excluded.province, city=excluded.city, avatar=excluded.avatar,
+               updated_at=excluded.updated_at",
+            params![nick, gender, birthday, province, city, avatar, now_ms() as i64],
+        ).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// 更新内存中的 profile 字段并落 SQLite + data.json（命令层调用，避免暴露私有 data）
+    pub fn update_profile(&mut self, patch: &Value) -> Result<Value, String> {
+        if !self.data.is_object() { self.data = json!({}); }
+        if !self.data.get("profile").is_some() { self.data["profile"] = json!({}); }
+        for k in ["name", "avatar", "gender", "birthday", "province", "city"] {
+            if let Some(v) = patch.get(k) {
+                self.data["profile"][k] = v.clone();
+            }
+        }
+        self.profile_save(&self.data["profile"].clone())?;
+        let _ = self.flush();
+        self.profile_read()
+    }
+
+    /// 读取名片；无行返回 null
+    pub fn profile_read(&self) -> Result<Value, String> {
+        self.ensure_profile_table()?;
+        let conn = Connection::open(Self::profile_db_path()).map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare(
+            "SELECT nickname, gender, birthday, province, city, avatar, updated_at FROM profile WHERE id = 1"
+        ).map_err(|e| e.to_string())?;
+        let rows: Vec<Value> = stmt.query_map([], |row| {
+            Ok(json!({
+                "nickname": row.get::<_, String>(0)?,
+                "gender": row.get::<_, String>(1)?,
+                "birthday": row.get::<_, String>(2)?,
+                "province": row.get::<_, String>(3)?,
+                "city": row.get::<_, String>(4)?,
+                "avatar": row.get::<_, String>(5)?,
+                "updatedAt": row.get::<_, i64>(6)?,
+            }))
+        }).map_err(|e| e.to_string())?.filter_map(|r| r.ok()).collect();
+        Ok(rows.into_iter().next().unwrap_or(Value::Null))
     }
 
     fn hash(salt: &str, pw: &str) -> String {

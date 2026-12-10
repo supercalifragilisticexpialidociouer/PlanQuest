@@ -187,6 +187,11 @@ function homeView() {
       <a class="btn btn-primary" href="#/download">下载 v3.0.0 <small class="btn-sub">Win / macOS / Linux · 安卓 / 网页版</small></a>
       <a class="btn btn-ghost" href="#/guide">先看阿刺使用指南</a>
     </div>
+    <div class="dl-trust">
+      <span class="chip"><b>Tauri Beta</b> · Win / macOS / Linux</span>
+      <span class="chip"><b>Electron 稳定版</b> · Win / macOS / Linux</span>
+      <span class="privacy-note"><span class="dot"></span>仅存本地，不上传，阿刺不卖数据</span>
+    </div>
   </section>
 
   <section class="card section" id="what-it-does">

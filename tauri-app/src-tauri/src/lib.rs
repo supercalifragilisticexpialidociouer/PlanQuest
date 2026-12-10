@@ -33,6 +33,21 @@ fn state_save(data: Value) -> Result<(), String> {
     s.flush()
 }
 
+// ---------------- 身份名片（SQLite 结构化存储） ----------------
+
+#[tauri::command]
+fn profile_get() -> Result<Value, String> {
+    let s = STORE.lock().unwrap();
+    s.profile_read()
+}
+
+#[tauri::command]
+fn profile_save(profile: Value) -> Result<Value, String> {
+    let mut s = STORE.lock().unwrap();
+    let p = s.update_profile(&profile)?;
+    Ok(json!({ "ok": true, "profile": p }))
+}
+
 // ---------------- 守护密码反暴力（3 错锁 5 分钟） ----------------
 
 #[tauri::command]
@@ -161,7 +176,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
-            state_get, state_save,
+            state_get, state_save, profile_get, profile_save,
             guard_attempt_status, guard_check_password, guard_info, guard_setup,
             guard_set_lists, guard_toggle,
             plan_save, stage_edit,
