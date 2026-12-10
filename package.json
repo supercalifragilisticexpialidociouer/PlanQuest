@@ -65,6 +65,9 @@
     "dmg": {
       "artifactName": "PlanQuest-${version}-mac-${arch}.${ext}"
     },
+    "zip": {
+      "artifactName": "PlanQuest-${version}-mac-${arch}.${ext}"
+    },
     "linux": {
       "target": [
         { "target": "AppImage", "arch": ["x64"] },

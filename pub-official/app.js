@@ -170,7 +170,7 @@ function releaseInfo() {
 function navHtml(active) {
   return `
   <nav class="main-nav" aria-label="主导航">
-    ${[['home', '首页'], ['download', '下载'], ['guide', '驯刺手册']]
+    ${[['home', '首页'], ['download', '下载'], ['guide', '阿刺使用指南']]
       .map(([id, label]) => `<a href="#/${id}" class="${active === id ? 'active' : ''}">${label}</a>`)
       .join('')}
     <a href="community.html" title="刺窝：进来挨扎，出去变强。阿刺不陪你玩虚的。">刺窝</a>
@@ -178,45 +178,59 @@ function navHtml(active) {
 }
 
 function homeView() {
-  const skins = [
-    ['仙人掌', '嘴硬心软，骂你最凶但也最靠得住'],
-    ['玫瑰', '优雅刻薄，记仇也记好，你对它好它就对你笑'],
-    ['刺猬', '熟了才黏人，前期冷后期热，像只慢慢翻过来的小动物'],
-    ['板栗', '不爱绕弯子，帮你可以，但会记账，说到做到'],
-    ['豪猪', '生人勿近，不哄不惯不服就干，想赢得它的尊重？先证明你自己'],
-  ];
   return `
   <section class="hero">
-    <span class="eyebrow">带刺、记仇、偶尔背锅</span>
-    <h1>别找鼓励机器了，<br>这儿只有阿刺。</h1>
-    <p class="lead">PlanQuest 不是又一个待办清单。它是一个会跟你较劲、会骂你、偶尔还会替你背锅的自律搭子。</p>
+    <span class="eyebrow">免费 · 开源 · 不用注册</span>
+    <h1>把计划写下来，<br>让阿刺盯着你做完。</h1>
+    <p class="lead">PlanQuest 是一个带守护的自律工具：写下今天要做的事，没做完会按规则扣里程；里程变负，守护名单自动升级。它嘴毒，但账算得清楚。</p>
     <div class="hero-actions btn-row">
-      <a class="btn btn-primary" href="#/download">下载，领你的战友 →</a>
-      <a class="btn btn-ghost" href="#/guide">先看驯刺手册</a>
+      <a class="btn btn-primary" href="#/download">下载 v3.0.0 <small class="btn-sub">Win / macOS / Linux · 安卓 / 网页版</small></a>
+      <a class="btn btn-ghost" href="#/guide">先看阿刺使用指南</a>
     </div>
   </section>
-  <section class="intro-block">
-    <h2>还没决定要不要下？先听阿刺说两句</h2>
-    <p>PlanQuest 不是又一个待办清单。</p>
-    <p>它是一个会跟你较劲、会骂你、偶尔还会替你背锅的自律搭子。你打开它，不是为了看到一个温顺的鼓励机器——你看到的是一只带刺的小东西，叫阿刺。它不会哄你说“加油你可以的”，它会盯着你今天到底干了什么。你偷懒，它记着；你摆烂，它冷嘲热讽；你真扛不住了，它有时候会一声不吭帮你顶一次——但你求它没用，它什么时候心软，它自己说了算。</p>
-    <h3 style="margin-top:26px">开局你可以从五种带刺的家伙里挑一个当搭档</h3>
-    <div class="skin-list">${skins.map(([n, d]) => `<div class="skin">${n}<small>${d}</small></div>`).join('')}</div>
-    <p>它们的脾气完全不同。选定之后不能换——所以挑的时候，想清楚你想要个什么样的搭子。</p>
-    <h3 style="margin-top:26px">它怎么管你？很简单。</h3>
-    <p>你写下计划，它盯着你执行。你完成，它心情好一点；你糊弄，它记你一笔。连续打卡会积累连击，阿刺对你的态度会慢慢变好。计划写崩了、文件被误删了？它可能替你扛一次扣分——也可能冷眼看着你自食其果。这套东西不讲道理，但它会让你真的动起来。</p>
-    <p><strong>免费、开源、不用注册。</strong>全平台打通（网页 / Win / 安卓），.pqplan 文件在哪，阿刺跟到哪。下载，认领你的战友，然后开始服役（别指望它哄你）。</p>
-  </section>
-  <section class="card section" id="stage-entry">
-    <h2>新：阶段任务，把一次性的活钉在日历上</h2>
-    <p>计划是循环的，阶段任务是一次性的。给它一个日期、一个状态，日历上就多一块颜色——任务越多颜色越深。删任务要扣里程，删到负债会连累守护模式，所以想清楚再手贱。</p>
-    <div class="btn-row">
-      <a class="btn btn-primary" href="#/guide#stage">看五模块怎么用</a>
-      <a class="btn btn-ghost" href="#/download">直接下载试</a>
+
+  <section class="card section" id="what-it-does">
+    <h2>它能干嘛</h2>
+    <p class="note">下面每一项都是现在就能用的功能，不是路线图。</p>
+    <div class="feature-grid">
+      <div class="feature"><b>阶段任务</b><span>把一次性的活钉在日历上，颜色越深任务越多；删任务要扣里程，所以别乱删。</span></div>
+      <div class="feature"><b>堡垒模式</b><span>自愿开启后界面转铁红，没有「关掉」按钮——先去把今天的活干完。</span></div>
+      <div class="feature"><b>白名单信用制</b><span>白名单软件任何模式都放行；只有「计划里新放行非白名单软件」才扣 10 里程。</span></div>
+      <div class="feature"><b>里程引擎</b><span>做完计划加里程，乱改计划扣里程；里程为负时灰名单升黑名单、放行项全禁用。</span></div>
+      <div class="feature"><b>守护名单</b><span>黑 / 灰 / 白三级名单 + 守护密码，计划时段内该挡的挡、该提醒的提醒。</span></div>
+      <div class="feature"><b>多人场景</b><span>双人自习房、军团频道、好友私聊、结缘契约——有人一起盯，比一个人硬扛好使。</span></div>
     </div>
   </section>
+
+  <section class="card section" id="screenshot">
+    <h2>长什么样</h2>
+    <p class="note">这是 v3.0.0 的真实主界面：左侧是导航，中间是今日任务与里程，右上角是阿刺。</p>
+    <img class="product-shot" src="product-shot.png" alt="PlanQuest 3.0 主界面：今日任务、里程与导航" />
+  </section>
+
+  <section class="card section" id="proof">
+    <h2>凭什么信</h2>
+    <div class="proof-grid">
+      <div class="proof"><b>开源可查</b><span>代码在 GitHub，协议 Apache-2.0，自己翻、自己编译都行。</span></div>
+      <div class="proof"><b>校验值公开</b><span>每个安装包都有 SHA256，下载完先比对再运行。</span></div>
+      <div class="proof"><b>不用注册</b><span>数据默认存本机，登录不是使用前提；要同步才连服务。</span></div>
+      <div class="proof"><b>三端同码</b><span>桌面 / 网页 / 安卓共用一套规则代码，.pqplan 文件到处能开。</span></div>
+    </div>
+    <div class="btn-row" style="margin-top:12px">
+      <a class="btn btn-ghost" href="${RELEASES_URL}" target="_blank" rel="noopener">去看源码和更新记录</a>
+      <a class="btn btn-ghost" href="#/download">直接下载</a>
+    </div>
+  </section>
+
+  <section class="card section" id="companion-entry">
+    <h2>阿刺是谁</h2>
+    <p>默认搭档是仙人掌「阿刺」——嘴硬心软，骂你最凶但也最靠得住。想换脾气？装好之后在「阿刺设置」里挑，玫瑰 / 刺猬 / 板栗 / 豪猪都在那儿，不用下载前先做选择题。</p>
+    <p class="note">人设只是外壳，真正干活的是上面的规则：里程、名单、守护、阶段任务。</p>
+  </section>
+
   <section class="card section" id="community-entry">
     <h2>去刺窝（吐槽 / 求援）</h2>
-    <p>阿刺的窝建在 GitHub，不用注册新账号，拿你常用的 GitHub 号就能骂（发帖）。分类名我们偷偷汉化了，但窝的地址没变，老刺友直接进，新刺友别迷路。</p>
+    <p>阿刺的窝建在 GitHub，不用注册新账号，拿你常用的 GitHub 号就能发帖。用坏了、规则看不懂、想要新功能，都去那儿说。</p>
     <div class="btn-row">
       <a class="btn btn-primary" href="community.html">去刺窝告状</a>
       <a class="btn btn-ghost" href="community.html#boards">进窝看攻略</a>
@@ -228,8 +242,8 @@ function downloadView() {
   return `
   <section class="hero" style="padding-bottom:12px">
     <span class="eyebrow">下载中心</span>
-    <h1>选一个姿势，让阿刺扎你</h1>
-    <p class="lead">版本可以换，皮肤选了就别反悔。别指望它聪明到识别你的系统——自己挑。</p>
+    <h1>选你的系统，下载就能用</h1>
+    <p class="lead">稳定版 v3.0.0（Electron）覆盖 Windows / macOS / Linux；轻量版（Tauri）与安卓、网页版在下方。每个包都标了平台和大小。</p>
   </section>
   <div id="pq-download-root"></div>`;
 }
@@ -299,8 +313,8 @@ function downloadRootHtml() {
     <button type="button" class="btn btn-ghost" id="pq-components-download">下载所选组件</button>
   </div>
   <div class="edition-block stable-edition">
-    <h2>稳定版（Electron Edition）<span class="pill good">推荐</span></h2>
-    <p class="note">功能完整，经过充分测试，推荐大多数用户使用。大小约 150 MB。</p>
+    <h2>稳定版（Electron Edition）· Windows <span class="pill good">推荐</span></h2>
+    <p class="note">Windows x64 · v${info.version} · 功能完整，推荐大多数用户使用。</p>
   </div>
   <div class="download-cards">
     <div class="download-option">
@@ -338,14 +352,14 @@ function downloadRootHtml() {
     <div class="download-cards">
       <div class="download-option">
         <span class="pill">macOS</span><h3>稳定版 · macOS（Apple Silicon）</h3>
-        <p>PlanQuest-${info.version}-electron-mac.dmg</p>
+        <p>macOS · v${info.version} · Electron 稳定版 · 大小以 Release 页为准</p>
         <p class="note">M1/M2/M3 直接装；Intel 版见下方 zip。首次打开若提示「无法验证」，去 系统设置 → 隐私与安全性 点「仍要打开」。</p>
         <a class="btn btn-ghost" href="${assetOf(info, `PlanQuest-${info.version}-electron-mac.dmg`)}">下载 DMG</a>
         <a class="mirror" href="${assetOf(info, `PlanQuest-${info.version}-electron-mac-x64.zip`)}">Intel（x64）ZIP</a>
       </div>
       <div class="download-option">
         <span class="pill">Linux</span><h3>稳定版 · Linux（x64）</h3>
-        <p>PlanQuest-${info.version}-electron-linux.AppImage</p>
+        <p>Linux x64 · v${info.version} · Electron 稳定版 · 大小以 Release 页为准</p>
         <p class="note">AppImage 下载后 <code>chmod +x</code> 即可运行；要装进系统用 deb 版。</p>
         <a class="btn btn-ghost" href="${assetOf(info, `PlanQuest-${info.version}-electron-linux.AppImage`)}">下载 AppImage</a>
         <a class="mirror" href="${assetOf(info, `PlanQuest-${info.version}-electron-linux-amd64.deb`)}">Debian / Ubuntu（deb）</a>
@@ -486,7 +500,7 @@ function renderDownload() {
 function guideView() {
   return `
   <section class="hero" style="padding-bottom:10px">
-    <span class="eyebrow">驯刺手册</span>
+    <span class="eyebrow">阿刺使用指南</span>
     <h1>三步走，俩坑</h1>
     <p class="lead">别把阿刺当宠物，它不懂事，但它有用。</p>
   </section>
@@ -603,7 +617,7 @@ function route() {
   document.querySelector('.topbar .main-nav').outerHTML = navHtml(page);
   app.innerHTML = ({ home: homeView, download: downloadView, guide: guideView, about: aboutView })[page]();
   ensureBetaBadge(page === 'download');
-  document.title = `PlanQuest · ${{ home: '带刺、记仇、偶尔背锅', download: '下载', guide: '驯刺手册', about: '关于' }[page]}`;
+  document.title = `PlanQuest · ${{ home: '带刺、记仇、偶尔背锅', download: '下载', guide: '阿刺使用指南', about: '关于' }[page]}`;
 
   if (page === 'download') renderDownload();
   if (raw.startsWith('community')) { location.href = 'community.html'; return; }

@@ -202,7 +202,7 @@ function defaultData() {
       pkRepo: { owner: '', repo: '', branch: 'main', token: '', oauthAt: 0, backup: { owner: '', repo: '', branch: 'main' } },
       pkOAuth: { clientId: '' },  // GitHub OAuth App 的 Client ID（一次性，Device Flow 用）
     },
-    profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '我', avatar: '🙂', focusMinutes: 0, pomodoros: 0, birthday: '', socialId: '', bio: '', share: socialIdLib.defaultShare() },
+    profile: { points: 100, totalDone: 0, bestStreak: 0, perfectDays: 0, name: '战友', avatar: '🙂', gender: '保密', province: '', city: '', focusMinutes: 0, pomodoros: 0, birthday: '', socialId: '', bio: '', share: socialIdLib.defaultShare() },
     plans: [],
     /* 阶段任务面板：一次性、绑定具体日期的任务（区别于周期性 plans）
        [{ id, title, desc, date, status, tags, whitelistHits, spent, reward, createdAt, doneAt }] */
@@ -1342,6 +1342,8 @@ function friendState() {
   me.socialId = socialIdLib.normId(data.profile.socialId) || me.uid || '';
   me.bio = String(data.profile.bio || '');
   me.share = socialIdLib.normalizeShare(data.profile.share);
+  me.avatar = String(data.profile.avatar || '');
+  me.avatarImg = socialIdLib.normAvatarImg(data.profile.avatarImg);
   return { friends: data.friends, gates, rates: { my: friendTodayRate() }, limits: friendLib.LIMITS, tiers: friendLib.TIERS, me };
 }
 
@@ -5954,6 +5956,10 @@ function registerIpc() {
   ipcMain.handle('profile:update', (_e, patch) => {
     if (patch?.name) data.profile.name = String(patch.name).slice(0, 12);
     if (patch?.avatar) data.profile.avatar = String(patch.avatar).slice(0, 4);
+    if (patch && 'avatarImg' in patch) data.profile.avatarImg = String(patch.avatarImg || '').slice(0, 200000);
+    if ('gender' in (patch || {})) data.profile.gender = ['保密', '男', '女'].indexOf(patch.gender) >= 0 ? patch.gender : '保密';
+    if ('province' in (patch || {})) data.profile.province = String(patch.province || '').slice(0, 20);
+    if ('city' in (patch || {})) data.profile.city = String(patch.city || '').slice(0, 20);
     if (typeof patch?.birthday === 'string') {
       const b = patch.birthday.trim();
       data.profile.birthday = /^\d{4}-\d{2}-\d{2}$/.test(b) ? b : '';

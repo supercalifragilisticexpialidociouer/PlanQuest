@@ -25,15 +25,15 @@ jobs:
           - os: windows-latest
             label: Windows
             flags: --win
-            out: PlanQuest-3.0.0-electron-win64.exe
+            pats: 'setup.exe|portable.zip'
           - os: macos-latest
             label: macOS
             flags: --mac
-            out: PlanQuest-3.0.0-electron-mac.dmg
+            pats: 'mac-arm64.dmg|mac-x64.zip'
           - os: ubuntu-22.04
             label: Linux
             flags: --linux
-            out: PlanQuest-3.0.0-electron-linux.AppImage
+            pats: 'linux-x64.AppImage|linux-amd64.deb'
 
     steps:
       - name: 检出代码
@@ -65,28 +65,53 @@ jobs:
       - name: 构建 ${{ matrix.label }} 安装包
         run: npx electron-builder ${{ matrix.flags }} --publish never
 
-      - name: 收集产物
+      - name: 收集产物（重命名为官网链接名）
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p artifacts
           echo "dist-electron 内容："
           find dist-electron -maxdepth 1 -type f 2>/dev/null | head -40
+
+          # 每个 | 分隔一段：源文件名关键词 -> 官网链接用的目标文件名
+          # 官网下载页取这些名字：
+          #   PlanQuest-3.0.0-setup.exe / -portable.zip（Windows 已有，不覆盖）
+          #   PlanQuest-3.0.0-electron-mac.dmg / -electron-mac-x64.zip
+          #   PlanQuest-3.0.0-electron-linux.AppImage / -electron-linux-amd64.deb
           case '${{ matrix.os }}' in
-            windows-latest) PAT='*.exe' ;;
-            macos-latest)   PAT='*.dmg' ;;
-            ubuntu-22.04)   PAT='*.AppImage' ;;
+            windows-latest)
+              RULES="PlanQuest-3.0.0-setup.exe>PlanQuest-3.0.0-setup.exe
+          PlanQuest-3.0.0-portable.zip>PlanQuest-win64-portable.zip"
+              ;;
+            macos-latest)
+              RULES="PlanQuest-3.0.0-mac-arm64.dmg>PlanQuest-3.0.0-electron-mac.dmg
+          PlanQuest-3.0.0-mac-x64.zip>PlanQuest-3.0.0-electron-mac-x64.zip"
+              ;;
+            ubuntu-22.04)
+              RULES="PlanQuest-3.0.0-linux-x64.AppImage>PlanQuest-3.0.0-electron-linux.AppImage
+          PlanQuest-3.0.0-linux-amd64.deb>PlanQuest-3.0.0-electron-linux-amd64.deb"
+              ;;
           esac
-          SRC=$(find dist-electron -maxdepth 1 -type f -name "$PAT" | head -1)
-          if [ -z "$SRC" ]; then echo "::error::未找到 $PAT 产物"; exit 1; fi
-          cp "$SRC" "artifacts/${{ matrix.out }}"
-          echo "产物：$SRC -> artifacts/${{ matrix.out }}"
+
+          FOUND=0
+          while IFS='>' read -r src dst; do
+            [ -z "$src" ] && continue
+            F=$(find dist-electron -maxdepth 1 -type f -name "$src" | head -1)
+            if [ -n "$F" ]; then
+              cp "$F" "artifacts/$dst"
+              echo "产物：$F -> artifacts/$dst"
+              FOUND=1
+            else
+              echo "::warning::未找到 $src"
+            fi
+          done <<< "$RULES"
+          if [ "$FOUND" -eq 0 ]; then echo "::error::没有任何产物可上传"; exit 1; fi
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: electron-${{ matrix.label }}
-          path: artifacts/${{ matrix.out }}
+          path: artifacts/*
           if-no-files-found: error
 
       - name: 附加到 v3.0.0 Release（新增平台资产，不覆盖 Windows 原资产）
@@ -100,5 +125,8 @@ jobs:
             gh release create "$TAG" --title "$TAG · PlanQuest Java Edition" \
               --notes "稳定版（Electron / Java Edition）三端产物" || true
           fi
-          gh release upload "$TAG" "artifacts/${{ matrix.out }}" --clobber
-          echo "已上传 artifacts/${{ matrix.out }} 到 $TAG"
+          for F in artifacts/*; do
+            [ -f "$F" ] || continue
+            gh release upload "$TAG" "$F" --clobber
+            echo "已上传 $F 到 $TAG"
+          done

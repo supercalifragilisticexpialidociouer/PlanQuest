@@ -2935,6 +2935,16 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .rl-member{display:inline-flex;align-items:center;gap:4px}
 .rl-bond{font-family:var(--font);font-size:11px;padding:4px 8px;border-radius:999px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent-ink);cursor:pointer;white-space:nowrap}
 .rl-bond:hover{filter:brightness(1.1)}
+.pq-scard-edit{margin:2px 0 12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel-solid)}
+.pq-scard-row{display:flex;gap:12px;align-items:flex-start;margin-top:8px}
+.pq-scard-avatar,.pq-myshare-avatar{width:52px;height:52px;flex:0 0 52px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;background:var(--panel);border:1px solid var(--border);font-size:20px;font-weight:700;color:var(--text);overflow:hidden;vertical-align:middle}
+.pq-scard-avatar img,.pq-myshare-avatar img{width:100%;height:100%;object-fit:cover}
+.pq-scard-fields{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+.pq-scard-faces{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.pq-scard-face{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--panel);color:var(--text);cursor:pointer;font-size:14px;font-weight:700}
+.pq-scard-face.sel{border-color:var(--accent);background:var(--accent);color:#fff}
+.pq-scard-face.upload{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-style:dashed}
+.pq-myshare-card .pq-sid-title .pq-myshare-avatar{width:26px;height:26px;flex-basis:26px;border-radius:7px;font-size:12px;margin-right:4px}
 .pq-myshare-card{margin:2px 0 12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel-solid)}
 .pq-myshare-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
 .pq-myshare-item{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:9px;background:var(--panel)}
@@ -2960,3 +2970,14 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 [data-theme='dark'] .idn-mask .idn-modal{background:#f7f8fc;color:#20243a}
 [data-theme='dark'] .idn-mask .idn-modal .idn-title{color:#1b1f36}
 [data-theme='dark'] .idn-mask .idn-modal .idn-quit-line{color:#414a68}
+
+.pq-setup-card{max-width:440px;width:calc(100% - 32px);padding:22px 24px;border:1px solid var(--border);border-radius:16px;background:var(--panel-solid);box-shadow:0 18px 60px rgba(0,0,0,.45)}
+.pq-setup-card h3{margin:0;font-size:19px;color:var(--text)}
+.pq-setup-row{display:flex;align-items:center;gap:8px;margin:10px 0;flex-wrap:wrap}
+.pq-setup-row > label{width:42px;flex:0 0 42px;color:var(--text-3);font-size:13px}
+.pq-setup-row .input{flex:1;min-width:110px}
+.pq-setup-row .sd{flex:0 0 100%;font-size:11px;color:var(--text-3);padding-left:50px}
+.pq-setup-genders{display:flex;gap:6px;flex-wrap:wrap}
+.pq-setup-gender{padding:7px 12px;border:1px solid var(--border);border-radius:9px;background:var(--panel);color:var(--text);cursor:pointer;font-size:13px}
+.pq-setup-gender.sel{border-color:var(--accent);background:var(--accent);color:#fff}
+.pq-setup-privacy{margin:14px 0 0;text-align:center;font-size:11px;color:var(--text-3)}

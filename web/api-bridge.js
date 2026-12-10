@@ -497,6 +497,11 @@ window.api = (() => {
     },
     profileUpdate: async (patch) => {
       for (const k of ['name', 'avatar']) if (patch && k in patch) data.profile[k] = String(patch[k]).slice(0, 12);
+      if (patch && 'avatarImg' in patch) data.profile.avatarImg = String(patch.avatarImg || '').slice(0, 200000);
+      if (patch && 'gender' in patch) data.profile.gender = ['保密', '男', '女'].indexOf(patch.gender) >= 0 ? patch.gender : '保密';
+      if (patch && 'birthday' in patch) { const b = String(patch.birthday || '').trim(); data.profile.birthday = /^\d{4}-\d{2}-\d{2}$/.test(b) ? b : ''; }
+      if (patch && 'province' in patch) data.profile.province = String(patch.province || '').slice(0, 20);
+      if (patch && 'city' in patch) data.profile.city = String(patch.city || '').slice(0, 20);
       const SID = window.PQSocialId;
       if (SID && 'socialId' in (patch || {})) {
         const id = SID.normId(patch.socialId);

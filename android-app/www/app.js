@@ -10919,6 +10919,33 @@ function socialShareSwitchHTML() {
 
 /* 我的公开名片：按晒单开关，把自己愿意展示的各项数据真实列出来。
    用 PQSocialId.visibleStats 投影，只显示勾选字段，绝不编造数据。 */
+/* 好友区社交名片：头像（预设字 / 自定义图片）+ ID + 简介，就地编辑、即时保存。
+   图片只压缩到 96x96 存本机 profile.avatarImg，不上传服务器。 */
+let pqCardDraftImg = null;
+function socialCardEditorHTML() {
+  const SID = window.PQSocialId;
+  if (!SID) return '';
+  const p = (state && state.profile) || {};
+  const img = p.avatarImg || '';
+  const avatar = p.avatar || '我';
+  const face = img
+    ? '<img src="' + esc(img) + '" alt="头像" />'
+    : esc(avatar);
+  const presets = (typeof AVATARS !== 'undefined' && AVATARS) || ['我', '刺', '韧', '锐', '静', '野', '稳', '光', '风', '山', '海', '星'];
+  return '<div class="pq-scard-edit"><div class="pq-sid-title">我的社交名片 <span class="sd">· 好友 / 军团 / 自习房 / 海报里显示</span></div>' +
+    '<div class="pq-scard-row"><div class="pq-scard-avatar" id="pq-scard-avatar">' + face + '</div>' +
+    '<div class="pq-scard-fields">' +
+    '<input class="input" id="pq-scard-name" maxlength="12" value="' + esc(p.name || '我') + '" placeholder="显示名" />' +
+    '<input class="input" id="pq-scard-id" maxlength="16" value="' + esc(p.socialId || '') + '" placeholder="社交 ID（2~16 字）" />' +
+    '<input class="input" id="pq-scard-bio" maxlength="80" value="' + esc(p.bio || '') + '" placeholder="一句话简介（选填）" />' +
+    '</div></div>' +
+    '<div class="pq-scard-faces" id="pq-scard-faces">' + presets.map((a) =>
+      '<button type="button" class="pq-scard-face' + (!img && a === avatar ? ' sel' : '') + '" data-v="' + esc(a) + '">' + esc(a) + '</button>').join('') +
+    '<label class="pq-scard-face upload" title="上传自定义头像（自动压缩，只存本机）">＋<input type="file" id="pq-scard-file" accept="image/*" hidden /></label></div>' +
+    '<div class="btn-row" style="margin-top:8px"><button type="button" class="btn small" id="pq-scard-save">保存名片</button>' +
+    (img ? '<button type="button" class="btn small ghost" id="pq-scard-reset">恢复文字头像</button>' : '') + '</div>' +
+    '<div class="sd" style="margin-top:6px">图片压到 96×96 存在本机，不上传；想换回文字头像点上面的字或「恢复文字头像」。</div></div>';
+}
 function myShareCardHTML() {
   const SID = window.PQSocialId;
   if (!SID) return '';
@@ -10942,7 +10969,10 @@ function myShareCardHTML() {
   ).join('');
   if (!items) return '';
   const sid = SID.normId(p.socialId) || SID.genId();
-  return '<div class="pq-myshare-card"><div class="pq-sid-title">我的公开名片 <span class="sd">· ' + esc(sid) + '</span></div>' +
+  const face = p.avatarImg
+    ? '<img class="pq-myshare-avatar" src="' + esc(p.avatarImg) + '" alt="头像" />'
+    : '<span class="pq-myshare-avatar">' + esc(p.avatar || '我') + '</span>';
+  return '<div class="pq-myshare-card"><div class="pq-sid-title">' + face + '我的公开名片 <span class="sd">· ' + esc(sid) + '</span></div>' +
     '<div class="pq-myshare-grid">' + items + '</div>' +
     '<div class="sd" style="margin-top:6px">这是别人在好友榜 / 匹配码 / 军团 / 海报里能看到的你；想隐藏某项，关掉上面的开关即可。</div></div>';
 }
@@ -10951,7 +10981,7 @@ function friendRankHTML() {
   if (!R || !friendCache) return '';
   const all = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
   const rows = all.filter((r) => !r.isMe).map((r, i) => ({ ...r, rank: i + 1 }));
-  const head = socialShareSwitchHTML() + myShareCardHTML();
+  const head = socialCardEditorHTML() + socialShareSwitchHTML() + myShareCardHTML();
   if (!rows.length) return head + '<div class="sd">还没有搭子，暂时没有可排的榜。去下面「结缘」认识人。</div>';
   const SID = window.PQSocialId;
   const share = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
@@ -11281,6 +11311,75 @@ function bindFriendControls() {
       renderFriends();
     };
   });
+  /* 好友区社交名片：头像 / ID / 简介 / 图片，就地保存 */
+  const cardSave = $('#pq-scard-save');
+  if (cardSave) cardSave.onclick = async () => {
+    const nameEl = $('#pq-scard-name'), idEl = $('#pq-scard-id'), bioEl = $('#pq-scard-bio');
+    const patch = {
+      name: (nameEl && nameEl.value.trim()) || '我',
+      bio: (bioEl && bioEl.value.trim()) || '',
+    };
+    const sid = idEl && idEl.value.trim();
+    if (sid) patch.socialId = sid;
+    const faceBtn = $('#pq-scard-faces .pq-scard-face.sel');
+    if (faceBtn && !pqCardDraftImg) patch.avatar = faceBtn.dataset.v;
+    if (pqCardDraftImg !== null) patch.avatarImg = pqCardDraftImg;
+    const r = await api.profileUpdate(patch);
+    if (r && r.ok === false) return toast('没存成', r.message || '', true);
+    if (state && state.profile) {
+      state.profile.name = patch.name;
+      state.profile.bio = patch.bio;
+      if (patch.socialId) state.profile.socialId = patch.socialId;
+      if (patch.avatar) state.profile.avatar = patch.avatar;
+      if ('avatarImg' in patch) state.profile.avatarImg = patch.avatarImg;
+    }
+    pqCardDraftImg = null;
+    toast('名片已保存', '头像 / ID / 简介现在显示给好友了');
+    renderFriends();
+  };
+  $('#pq-scard-faces .pq-scard-face[data-v]').forEach((b) => {
+    b.onclick = () => {
+      $('#pq-scard-faces .pq-scard-face').forEach((x) => x.classList.remove('sel'));
+      b.classList.add('sel');
+      pqCardDraftImg = '';
+      const box = $('#pq-scard-avatar');
+      if (box) box.textContent = b.dataset.v;
+    };
+  });
+  const cardFile = $('#pq-scard-file');
+  if (cardFile) cardFile.onchange = () => {
+    const file = cardFile.files && cardFile.files[0];
+    if (!file) return;
+    if (!/^image\//.test(file.type)) return toast('这张不是图片', '', true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 96;
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, 96, 96);
+        const side = Math.min(im.width, im.height);
+        g.drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, 0, 0, 96, 96);
+        pqCardDraftImg = c.toDataURL('image/jpeg', 0.72);
+        const box = $('#pq-scard-avatar');
+        if (box) box.innerHTML = '<img src="' + pqCardDraftImg + '" alt="头像" />';
+        $('#pq-scard-faces .pq-scard-face').forEach((x) => x.classList.remove('sel'));
+        toast('头像已选好', '点「保存名片」生效');
+      };
+      im.onerror = () => toast('图片读不出来', '', true);
+      im.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+  const cardReset = $('#pq-scard-reset');
+  if (cardReset) cardReset.onclick = async () => {
+    const r = await api.profileUpdate({ avatarImg: '' });
+    if (r && r.ok === false) return toast('没存成', r.message || '', true);
+    if (state && state.profile) state.profile.avatarImg = '';
+    pqCardDraftImg = null;
+    renderFriends();
+  };
 }
 
 /* ---------------- 阿刺的动手能力：桥接 ----------------
@@ -11884,6 +11983,53 @@ async function boot() {
   /* 加密库解锁门：锁定时先弹面板，解锁完成再让云同步/新手引导跑，
    * 免得把默认数据当本机数据推上云。 */
   try { await vaultBootGate(); } catch (_) {}
+
+  /* 首次身份资料卡：昵称 / 性别 / 生日 / 地区，都选填；稍后设置直接进主页。
+   * 标记写本机 localStorage，和账号无关；之后可在设置页重新打开。 */
+  try {
+    const SET = window.PQProfileSetup;
+    const doneKey = 'pq.profileSetupDone';
+    if (SET && !localStorage.getItem(doneKey)) {
+      await new Promise((resolve) => {
+        const maskHost = $('#modal-root') || document.body;
+        maskHost.insertAdjacentHTML('beforeend', SET.html(state && state.profile));
+        const mask = maskHost.querySelector('.pq-setup-mask');
+        const finish = async (save) => {
+          if (save) {
+            const patch = SET.toProfilePatch({
+              nickname: $('#pq-setup-nick') && $('#pq-setup-nick').value,
+              gender: (mask.querySelector('.pq-setup-gender.sel') || { dataset: {} }).dataset.g || '保密',
+              birthday: $('#pq-setup-birth') && $('#pq-setup-birth').value,
+              province: $('#pq-setup-prov') && $('#pq-setup-prov').value,
+              city: $('#pq-setup-city') && $('#pq-setup-city').value,
+            });
+            try { const r = await api.profileUpdate(patch); if (r && r.ok === false) toast('没存成', r.message || '', true); else SET.applyToState(state, patch); } catch (_) {}
+          }
+          localStorage.setItem(doneKey, '1');
+          mask.remove();
+          resolve();
+        };
+        mask.querySelector('#pq-setup-save').onclick = () => finish(true);
+        mask.querySelector('#pq-setup-later').onclick = () => finish(false);
+        mask.addEventListener('click', (e) => { if (e.target === mask) finish(false); });
+        const birth = mask.querySelector('#pq-setup-birth');
+        if (birth) birth.onchange = () => {
+          const z = mask.querySelector('#pq-setup-zodiac');
+          if (z) z.textContent = birth.value ? SET.zodiac(birth.value) : '用来算年龄和星座，纯本地';
+        };
+        mask.querySelectorAll('.pq-setup-gender').forEach((b) => {
+          b.onclick = () => { mask.querySelectorAll('.pq-setup-gender').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); };
+        });
+        const prov = mask.querySelector('#pq-setup-prov');
+        if (prov) prov.onchange = () => {
+          const citySel = mask.querySelector('#pq-setup-city');
+          const cities = (SET.REGIONS[prov.value] || []).slice();
+          citySel.innerHTML = ['<option value="">城市（选填）</option>'].concat(cities.map((c) => '<option value="' + c + '">' + c + '</option>')).join('');
+        };
+      });
+    }
+  } catch (_) {}
+
 
   // 云同步：恢复登录态 → 首次合并 / 增量推送（未登录时完全不影响本机使用）
   if (window.PQCloud && typeof PQCloud.start === 'function') {

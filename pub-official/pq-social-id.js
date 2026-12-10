@@ -27,6 +27,10 @@
     s = s.replace(/\s+/g, ' ');
     return s.length >= ID_MIN ? s : '';
   }
+  function normAvatarImg(v) {
+    var s = String(v == null ? '' : v);
+    return s.indexOf('data:image/') === 0 && s.length <= 200000 ? s : '';
+  }
   function normBio(v) {
     return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
   }
@@ -111,13 +115,15 @@
       id: normId(p.socialId) || normId(p.name) || genId(),
       alias: String(p.name || '我').slice(0, 12),
       bio: normBio(p.bio),
+      avatar: String(p.avatar || '').slice(0, 4),
+      avatarImg: normAvatarImg(p.avatarImg),
       stats: visibleStats(stats, share == null ? (p.share || defaultShare()) : share),
     };
   }
 
   return {
     ID_MIN: ID_MIN, ID_MAX: ID_MAX,
-    genId: genId, normId: normId, normBio: normBio,
+    genId: genId, normId: normId, normBio: normBio, normAvatarImg: normAvatarImg,
     SHARE_FIELDS: SHARE_FIELDS, defaultShare: defaultShare,
     normalizeShare: normalizeShare, visibleStats: visibleStats,
     BOND_VIAS: BOND_VIAS, isBondVia: isBondVia, viaText: viaText,
