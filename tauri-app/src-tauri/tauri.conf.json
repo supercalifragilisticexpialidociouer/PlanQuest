@@ -42,13 +42,7 @@
     "category": "Productivity",
     "shortDescription": "计划打卡奖励助手",
     "longDescription": "PlanQuest：开机自启、定时提醒、名单守护、堡垒模式、阿刺陪伴。",
-    "windows": {
-      "nsis": {
-        "installDir": "$LOCALAPPDATA\\PlanQuest Lite",
-        "createDesktopShortcut": true
-      },
-      "wix": {}
-    },
+    "windows": {},
     "macOS": {
       "minimumSystemVersion": "10.15"
     },
