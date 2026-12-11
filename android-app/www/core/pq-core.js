@@ -118,7 +118,7 @@ function defaultData() {
     stageTasks: [],
     stageEscalation: null,
     log: {}, fired: {}, snooze: {}, bonus: {}, pomodoro: {}, focus: {}, mits: {},
-    guardian: { user: '', salt: '', hash: '', whitelist: [], graylist: [], blacklist: [], enabled: false, allowUntil: 0 },
+    guardian: { user: '', salt: '', hash: '', whitelist: [], graylist: [], blacklist: [], enabled: false, allowUntil: 0, enforceLevel: 3 },
     reminderStrikes: {},
     shop: { items: [], history: [], seeded: false },
     goals: [], contracts: [], contractProjects: [], diary: {}, reviews: {}, makeups: {}, lastRemind: {},
@@ -238,6 +238,7 @@ const guardian = {
       whitelist: data.guardian.whitelist || [],
       graylist: data.guardian.graylist || [],
       blacklist: data.guardian.blacklist || [],
+      enforceLevel: Math.min(4, Math.max(1, Number(data.guardian.enforceLevel) || 3)),
       strikeLimit: 5, strikeDeduct: 15,
       allowUntil: data.guardian.allowUntil || 0,
       points: data.profile.points || 0,
@@ -807,9 +808,22 @@ function guardSetLists({ lists, password }) {
   data.guardian.graylist = clean(L.graylist);
   data.guardian.blacklist = clean(L.blacklist);
   saveNow();
-  if (window.NativeGuard) window.NativeGuard.setLists({ whitelist: data.guardian.whitelist, graylist: data.guardian.graylist, blacklist: data.guardian.blacklist });
+  if (window.NativeGuard) {
+    window.NativeGuard.setLists({ whitelist: data.guardian.whitelist, graylist: data.guardian.graylist, blacklist: data.guardian.blacklist });
+    if (typeof window.NativeGuard.setEnforceLevel === 'function') window.NativeGuard.setEnforceLevel(data.guardian.enforceLevel || 3);
+  }
   return { ok: true, lists: guardian.publicInfo() };
 }
+/* 违规处置等级 L1~L4：L1 提醒 / L2 遮挡 / L3 回桌面 / L4 加摩擦（需 DeviceAdmin 授权） */
+function guardSetEnforceLevel({ level, password }) {
+  if (guardian.hasPassword() && !guardian.verify(password)) return { ok: false, needPassword: true };
+  const lv = Math.min(4, Math.max(1, Number(level) || 3));
+  data.guardian.enforceLevel = lv;
+  saveNow();
+  if (window.NativeGuard && typeof window.NativeGuard.setEnforceLevel === 'function') window.NativeGuard.setEnforceLevel(lv);
+  return { ok: true, level: lv, info: guardian.publicInfo() };
+}
+
 async function guardToggle({ enabled, password }) {
   if (guardian.hasPassword()) { var v = guardian.verifyGuarded(password); if (!v.ok) return { ok: false, needPassword: true, locked: v.locked, remainMs: v.remainMs, attemptsLeft: v.attemptsLeft }; }
   data.guardian.enabled = !!enabled;

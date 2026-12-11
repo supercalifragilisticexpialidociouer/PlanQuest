@@ -3056,3 +3056,21 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .pq-pwa-guide .pg-x{border:0;background:transparent;color:var(--text-3);font-size:17px;cursor:pointer;padding:0 2px}
 @media(max-width:640px){.pq-pwa-guide{flex-wrap:wrap}.pq-pwa-guide .pg-txt{flex-basis:calc(100% - 40px)}}
 
+
+
+/* ============ 手机端排版与触控基线（补 viewport 后生效） ============ */
+@media (max-width: 700px) {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { overflow-x: hidden; }
+  /* 触控目标不小于 40px，避免手机上点不中 */
+  button, .btn, [role="button"], a.tap { min-height: 40px; }
+  input, select, textarea { font-size: 16px; max-width: 100%; }
+  /* 长文本/计划名不撑破卡片 */
+  .panel, .card, .list-desc, .sd, .view-title { overflow-wrap: anywhere; word-break: break-word; }
+  /* 宽表格横向滚动而不是挤成一团 */
+  table { display: block; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* 弹窗贴边留白，不超出视口 */
+  .modal { max-width: calc(100vw - 24px); }
+  /* 避开刘海/手势条 */
+  .view-head, .titlebar { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+}

@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <device-admin xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-policies>
-        <!-- 只申请"增加卸载摩擦"相关策略，不做锁屏密码/加密等强策略 -->
+        <!-- 违规处置 L4「加摩擦」所需的设备管理员策略（强硬档，需用户在引导页主动授权）：
+             force-lock   = 锁屏；disable-camera = 禁用摄像头。
+             不申请锁屏密码 / 加密 / 清除数据等会波及用户数据的强策略。
+             wipe-data 保留仅为兼容历史声明，不会在运行时调用。 -->
         <force-lock />
+        <disable-camera />
         <wipe-data />
     </uses-policies>
 </device-admin>

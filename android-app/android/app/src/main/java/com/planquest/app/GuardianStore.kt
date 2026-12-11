@@ -76,6 +76,16 @@ object GuardianStore {
     fun setFortress(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fortress", on).apply()
     fun fortressOn(ctx: Context) = prefs(ctx).getBoolean("fortress", false)
 
+    /* 违规处置等级（全端同一套口径，强度从轻到重）：
+     *   L1 提醒     —— 仅通知 + 记录违规，不打断（默认）
+     *   L2 拦截遮挡 —— BlockActivity 挡住屏幕，给「回桌面 / 回打卡」
+     *   L3 回桌面   —— Intent.ACTION_MAIN + HOME 直接踢出去；强度：低
+     *   L4 加摩擦   —— DeviceAdmin 锁屏 / 禁用摄像头；强硬，需用户授权；
+     *                  强度：中；必须在设置页引导授权并说明如何取消
+     * 3、4 为「强制踢走」档；L4 未授权时自动回落到 L3。未设置默认 L3。 */
+    fun setEnforceLevel(ctx: Context, level: Int) = prefs(ctx).edit().putInt("enforceLevel", level.coerceIn(1, 4)).apply()
+    fun enforceLevel(ctx: Context) = prefs(ctx).getInt("enforceLevel", 3)
+
     /* 时间回拨防护：wallClock 与 elapsedRealtime 双锚。
      * 锁定用 elapsedRealtime 做单调时钟；存一份 wallClock 用于跨重启校验。
      * 若检测到系统时间被往回调（wallClock 比上次记录还小），剩余时间封顶，不放宽。 */

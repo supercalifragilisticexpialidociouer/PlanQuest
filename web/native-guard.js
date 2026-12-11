@@ -30,6 +30,11 @@
     fortressPause: NO,
     requestDeviceAdmin: NO,
     removeDeviceAdmin: NO,
+    /* L1~L4 处置等级：网页版无系统级能力，全部降级 */
+    setEnforceLevel: NO,
+    enforceInfo: async () => ({ level: 1, deviceAdmin: false }),
+    lockScreen: NO,
+    setCameraDisabled: NO,
     fortressRecoveryInfo: async () => ({ hasRecovery: false, cooldownUntil: 0 }),
     fortressRecover: async () => ({ ok: false }),
     fortressMeltRequest: async () => ({ ok: false }),

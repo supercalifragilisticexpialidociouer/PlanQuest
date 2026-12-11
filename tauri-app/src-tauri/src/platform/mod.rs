@@ -34,7 +34,11 @@ pub trait NativePort: Send + Sync {
     /// 列举当前有窗口的进程（名单守护用）
     fn list_processes(&self) -> Result<Vec<ProcessInfo>, String>;
 
-    /// 结束指定进程（整树），返回是否成功
+    /// 主策略：按「应用名」整软查杀（该软件全部实例 + 子进程树）。
+    /// 名单里配的是应用名，命中后优先走这条。
+    fn kill_software(&self, name: &str) -> Result<bool, String>;
+
+    /// 兜底：按 PID 结束整棵进程树（应用名查杀失败时用）
     fn kill_process(&self, pid: u32) -> Result<bool, String>;
 
     /// 设置开机自启动
@@ -85,6 +89,7 @@ struct NullPort;
 impl NativePort for NullPort {
     fn platform(&self) -> &'static str { "unknown" }
     fn list_processes(&self) -> Result<Vec<ProcessInfo>, String> { Ok(vec![]) }
+    fn kill_software(&self, _name: &str) -> Result<bool, String> { Err("不支持的平台".into()) }
     fn kill_process(&self, _pid: u32) -> Result<bool, String> { Err("不支持的平台".into()) }
     fn set_autostart(&self, _enabled: bool) -> Result<bool, String> { Ok(false) }
     fn autostart_enabled(&self) -> bool { false }

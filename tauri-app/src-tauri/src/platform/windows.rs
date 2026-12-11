@@ -50,8 +50,20 @@ Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object {
         Ok(list)
     }
 
+    fn kill_software(&self, name: &str) -> Result<bool, String> {
+        // 主策略：按「应用名」整软查杀。名单里配的是应用名，
+        // /IM 一次结束该软件全部实例，/T 连同子进程整树结束。
+        let img = if name.to_ascii_lowercase().ends_with(".exe") {
+            name.to_string()
+        } else {
+            format!("{}.exe", name)
+        };
+        self.run_cmd("taskkill", &["/F", "/T", "/IM", &img])?;
+        Ok(true)
+    }
+
     fn kill_process(&self, pid: u32) -> Result<bool, String> {
-        // /T 连同子进程整树结束
+        // 兜底：按 PID 结束，仍带 /T 结束整棵进程树
         self.run_cmd("taskkill", &["/F", "/T", "/PID", &pid.to_string()])?;
         Ok(true)
     }

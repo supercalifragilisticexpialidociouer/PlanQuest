@@ -5922,6 +5922,15 @@ async function renderGuard() {
       </div>
     </div>
 
+    <div class="panel enforce-panel" style="margin-top:10px">
+      <div class="set-info">
+        <div class="st">违规处置等级</div>
+        <div class="sd">命中名单时怎么处理，按强度从轻到重。等级越高越硬。修改需要守护密码。</div>
+        <div class="sd" style="margin-top:8px">L4「加摩擦」在手机上需先授权设备管理员（锁屏/禁摄像头），未授权自动回落 L3；电脑端 L3/L4 为整软查杀。</div>
+        <div class="enforce-levels" style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn small ghost" data-enforce-level="1" title="只记违规、弹通知，不打断">L1 提醒</button> <button type="button" class="btn small ghost" data-enforce-level="2" title="拦截页挡屏，给你「回打卡」">L2 遮挡</button> <button type="button" class="btn small primary" data-enforce-level="3" title="直接踢回桌面（强度低）">L3 回桌面</button> <button type="button" class="btn small ghost" data-enforce-level="4" title="锁屏+禁摄像头（强硬，需授权）">L4 加摩擦</button></div>
+      </div>
+    </div>
+
     <div class="force-stat">本月强制模式开启 <b>${(state.force && state.force.monthDays) || 0}/${(state.force && state.force.monthTotal) || 30}</b> 天
       · 连续 <b>${(state.force && state.force.streak) || 0}</b> 天
       <span style="color:var(--dim)">（关掉不扣分、不弹劝说，这里只记你开了多少天）</span>
@@ -6060,6 +6069,18 @@ function bindGuard() {
       if (r && r.alreadyAdmin) toast('已经是管理员权限了');
       else toast('正在以管理员身份重启…', r && r.silent ? '通过计划任务静默提权' : '请在 UAC 弹窗点「是」');
     });
+
+  $('[data-enforce-level]').forEach((btn) => {
+    btn.onclick = async () => {
+      const lv = Number(btn.dataset.enforceLevel);
+      const pw = guardInfo.hasPassword ? await askPassword('修改违规处置等级') : null;
+      if (guardInfo.hasPassword && pw === null) return;
+      const r = await api.guardSetEnforceLevel({ level: lv, password: pw });
+      if (r && r.ok) { toast('处置等级已改为 ' + lv, lv === 4 ? 'L4 加摩擦：手机端需授权设备管理员才能生效' : ''); renderGuard(); }
+      else if (r && r.needPassword) toast('密码不对', '', true);
+      else toast('设置失败', (r && r.message) || '', true);
+    };
+  });
 
   // 灰名单兑换时长（负分期间）
   $$('[data-redeem]').forEach((btn) => {

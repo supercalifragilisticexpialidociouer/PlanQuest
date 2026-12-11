@@ -53,8 +53,18 @@ impl NativePort for LinuxPort {
         Ok(out)
     }
 
+    fn kill_software(&self, name: &str) -> Result<bool, String> {
+        // 主策略：按「应用名」整软查杀 —— pkill -f 匹配命令行，杀掉该软件全部实例
+        let _ = self.run("pkill", &["-9", "-f", name]);
+        Ok(true)
+    }
+
     fn kill_process(&self, pid: u32) -> Result<bool, String> {
-        self.run("kill", &["-9", &pid.to_string()])?;
+        // 兜底：先按进程组整树杀（负 PID = PGID），失败再退化为单 PID
+        let s = pid.to_string();
+        if self.run("kill", &["-9", &format!("-{}", s)]).is_err() {
+            self.run("kill", &["-9", &s])?;
+        }
         Ok(true)
     }
 

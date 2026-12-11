@@ -216,7 +216,7 @@ function defaultData() {
     pomodoro: {},  // pomodoro['2026-10-27'] = 番茄个数
     focus: {},     // focus['2026-10-27'] = 专注分钟数
     mits: {},      // mits['2026-10-27'] = [{ id, text, done }] 今日三件事
-    guardian: { user: '', salt: '', hash: '', whitelist: [], graylist: [], blacklist: [], enabled: false },
+    guardian: { user: '', salt: '', hash: '', whitelist: [], graylist: [], blacklist: [], enabled: false, enforceLevel: 3 },
     /* 守护密码找回三重保险（与 guardian 的哈希配套；永不存明文恢复码/验证码） */
     guardPassword: guardRecovery.ensure({}),
     guardMail: { host: '', port: 587, secure: false, user: '', pass: '', from: '' }, // 用户自配 SMTP，本机直发
@@ -6105,6 +6105,7 @@ function registerIpc() {
       graylist: guardian.state.graylist,
       blacklist: guardian.state.blacklist,
       enabled: guardian.state.enabled,
+      enforceLevel: guardian.state.enforceLevel || 3,
     };
     saveNow();
   };
@@ -6508,6 +6509,15 @@ function registerIpc() {
     guardian.setLists(lists || {});
     saveGuardian();
     return { ok: true, lists: guardian.publicInfo() };
+  });
+
+  /* 违规处置等级 L1~L4：L1 提醒 / L2 遮挡 / L3 回桌面 / L4 加摩擦 */
+  ipcMain.handle('guard:setEnforceLevel', (_e, { level, password }) => {
+    if (guardian.hasPassword()) { const v = guardian.verifyGuarded(password); if (!v.ok) return pwDeny(v); }
+    const lv = guardian.setEnforceLevel(level);
+    if (data.guardian) data.guardian.enforceLevel = lv;
+    saveGuardian();
+    return { ok: true, level: lv, info: guardian.publicInfo() };
   });
 
   ipcMain.handle('guard:toggle', async (_e, { enabled, password }) => {
@@ -8938,6 +8948,7 @@ function startWakeServer() {
     guardian.state.user = g.user || '';
     guardian.state.salt = g.salt || '';
     guardian.state.hash = g.hash || '';
+    guardian.setEnforceLevel(g.enforceLevel || 3);
     guardian.setLists(g);
     guardian.setEmitter((evt) => {
       // 名单外软件：先弹提醒窗口（主窗口关到托盘也要能弹）

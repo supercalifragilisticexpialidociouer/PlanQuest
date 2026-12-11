@@ -25,6 +25,7 @@
     },
     setAutoStart: function (on) { return I('native_set_autostart', { enabled: !!on }).catch(function () { return { ok: false }; }); },
     listWindowApps: function () { return I('native_list_processes').catch(function () { return []; }); },
+    killSoftware: function (name) { return I('native_kill_software', { name: name }).catch(function () { return { ok: false }; }); },
     killProcess: function (pid) { return I('native_kill_process', { pid: pid }).catch(function () { return { ok: false }; }); },
     setProcessGuard: function (on) { return I('native_set_process_guard', { enabled: !!on }).catch(function () { return { ok: false }; }); },
     setDirProtection: function (dir, on) { return I('native_set_dir_protection', { dir: dir, enabled: !!on }).catch(function () { return { ok: false }; }); },

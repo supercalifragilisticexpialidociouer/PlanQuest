@@ -40,6 +40,10 @@ const state = {
   strikeDeduct: 15,
   allowUntil: 0,        // 娱乐券生效截止时间戳（灰名单放行）
   points: 0,            // 当前积分（负分 → 名单升级）
+  /* 违规处置等级（全端同一口径）：L1 提醒 / L2 遮挡 / L3 回桌面 / L4 加摩擦。
+     桌面端的「回桌面/加摩擦」落地为整软查杀（比踢回桌面更强），
+     故 L1/L2 = 只提醒不杀，L3/L4 = 执行查杀。默认 L3，保持既有行为。 */
+  enforceLevel: 3,
 };
 
 /* 计划内放行的进程：累计使用额度（超过后按违规处理）
@@ -228,9 +232,16 @@ function publicInfo() {
     blacklist: [...state.blacklist],
     allowUntil: state.allowUntil || 0,
     points: Number(state.points) || 0,
+    enforceLevel: state.enforceLevel || 3,
     escalated: isEscalated(),
     planUsage: planUsageInfo(),
   };
+}
+
+/* 违规处置等级 L1~L4（全端同一口径）。桌面端 L3/L4 才执行整软查杀。 */
+function setEnforceLevel(level) {
+  state.enforceLevel = Math.min(4, Math.max(1, Number(level) || 3));
+  return state.enforceLevel;
 }
 
 /* 娱乐券：minutes 分钟内灰名单放行 */
@@ -280,10 +291,27 @@ function isAdmin() {
   });
 }
 
-/* 整软查杀：按程序名强制结束主进程+子进程+所有实例 */
+/* 应用处置分层（全端同一口径）：
+ *  名单里配的是「应用名」，命中后【主策略】按应用名整软查杀 —— taskkill /IM + /T，
+ *  一次结束该软件的全部实例与子进程树；【兜底】只有当按应用名杀不掉（进程名与应用名
+ *  不一致、拒绝访问等）时，才按进程 PID 结束，且兜底同样带 /T 结束整棵进程树。
+ *  绝不退化成「只杀一个孤立进程」——子进程/守护进程残留等于没关。 */
 function killSoftware(imageName) {
   return new Promise((resolve) => {
     execFile('taskkill', ['/F', '/T', '/IM', imageName], { windowsHide: true }, (err, _out, stderr) => {
+      if (err) {
+        const msg = String(err.message || '') + String(stderr || '');
+        if (/没有找到进程|not found|找不到/i.test(msg)) return resolve({ ok: true, gone: true });
+        resolve({ ok: false, denied: /拒绝访问|Access is denied|\b5\b/i.test(msg) });
+      } else resolve({ ok: true });
+    });
+  });
+}
+
+/* 兜底：按 PID 结束整棵进程树（应用名查杀失败时用，仍带 /T） */
+function killProcessTree(pid) {
+  return new Promise((resolve) => {
+    execFile('taskkill', ['/F', '/T', '/PID', String(pid)], { windowsHide: true }, (err, _out, stderr) => {
       if (err) {
         const msg = String(err.message || '') + String(stderr || '');
         if (/没有找到进程|not found|找不到/i.test(msg)) return resolve({ ok: true, gone: true });
@@ -390,9 +418,22 @@ async function enforceNow(hasActivePlan) {
       // 灰名单：没有计划进行中、且没有娱乐券时才关闭
       if (!hasActivePlan && !ticketActive && inList(state.graylist, base)) shouldKill = true;
 
+      // 处置等级门槛：L1/L2 只提醒不杀；L3/L4 才执行强制查杀
+      if (shouldKill && (state.enforceLevel || 3) < 3) shouldKill = false;
       if (!shouldKill) continue;
-      // 按映像名整树查杀：覆盖该软件的全部进程与子进程
-      const r = await killSoftware(name);
+      // 主策略：按应用名整软查杀，覆盖该软件全部进程与子进程树
+      let r = await killSoftware(name);
+      if (!r.ok) {
+        // 兜底：按应用名杀不掉 → 按该应用名下每个 PID 结束整棵进程树
+        const hit = procs.find((p) => normName(p.name) === base);
+        if (hit && hit.pids && hit.pids.length) {
+          for (const pid of hit.pids) {
+            const pr = await killProcessTree(pid);
+            if (pr.ok) { r = { ok: true }; break; }
+            if (pr.denied) denied = true;
+          }
+        }
+      }
       if (!r.ok && r.denied) denied = true;
       else if (r.ok) killed.push(name);
     }
@@ -400,7 +441,7 @@ async function enforceNow(hasActivePlan) {
     /* 负积分升级（第二层）：普通“非白名单”的有窗口软件 升级为灰名单
        → 没有计划进行中时强制关闭（有计划时放行，符合灰名单语义；
          但只有临时计划生效时不放行——临时计划只放行兑换的那个灰名单软件） */
-    if (escalated && (!hasActivePlan || tempOnly) && !ticketActive) {
+    if (escalated && (state.enforceLevel || 3) >= 3 && (!hasActivePlan || tempOnly) && !ticketActive) {
       const winProcs = await listWindowProcesses();
       for (const raw of winProcs) {
         const base = normName(raw);
@@ -412,7 +453,19 @@ async function enforceNow(hasActivePlan) {
         if (allowExempt(base)) continue;
         const img = imageOf.get(base);
         if (!img) continue;
-        const r = await killSoftware(img);
+        // 主策略：按应用名整软查杀
+        let r = await killSoftware(img);
+        if (!r.ok) {
+          // 兜底：按应用名杀不掉 → 按 PID 结束整棵进程树
+          const hit = procs.find((p) => normName(p.name) === base);
+          if (hit && hit.pids && hit.pids.length) {
+            for (const pid of hit.pids) {
+              const pr = await killProcessTree(pid);
+              if (pr.ok) { r = { ok: true }; break; }
+              if (pr.denied) denied = true;
+            }
+          }
+        }
         if (!r.ok && r.denied) denied = true;
         else if (r.ok) killed.push(img);
       }
@@ -510,10 +563,12 @@ module.exports = {
   stopLoop,
   setEnabled,
   setEmitter,
+  setEnforceLevel,
   grantTicket,
   setAllowUntil,
   isAdmin,
   killSoftware,
+  killProcessTree,
   PROTECTED,
   normName,
   setPoints,

@@ -126,6 +126,23 @@
       try { return await native.removeDeviceAdmin(); } catch (e) { return { ok: false }; }
     },
 
+    /* ---- 违规处置等级 L1~L4（全端同一口径） ---- */
+    async setEnforceLevel(level) {
+      try { return await native.setEnforceLevel({ level: level }); } catch (e) { return { ok: false }; }
+    },
+    async enforceInfo() {
+      try { return await native.enforceInfo(); }
+      catch (e) { return { level: 3, deviceAdmin: false }; }
+    },
+    /* L4 单命令：锁屏 + 禁摄像头（未授权会 reject，由 UI 引导去授权） */
+    async lockScreen() {
+      try { return await native.lockScreen(); } catch (e) { return { ok: false, message: String(e) }; }
+    },
+    async setCameraDisabled(disabled) {
+      try { return await native.setCameraDisabled({ disabled: disabled !== false }); }
+      catch (e) { return { ok: false, message: String(e) }; }
+    },
+
     async fortressRecoveryInfo() {
       try { return await native.fortressRecoveryInfo(); } catch (e) { return { hasRecovery: false, cooldownUntil: 0 }; }
     },

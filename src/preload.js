@@ -283,6 +283,7 @@ contextBridge.exposeInMainWorld('api', {
   guardMailSet: (cfg) => ipcRenderer.invoke('guard:mailSet', cfg),
   guardMailTest: () => ipcRenderer.invoke('guard:mailTest'),
   guardSetLists: (payload) => ipcRenderer.invoke('guard:setLists', payload),
+  guardSetEnforceLevel: (payload) => ipcRenderer.invoke('guard:setEnforceLevel', payload),
   guardToggle: (payload) => ipcRenderer.invoke('guard:toggle', payload),
   guardProcesses: () => ipcRenderer.invoke('guard:processes'),
   guardAdminRestart: () => ipcRenderer.invoke('guard:adminRestart'),

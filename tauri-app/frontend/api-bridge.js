@@ -543,6 +543,10 @@ window.api = (() => {
     guardAttemptStatus: async () => (typeof guardian.attemptStatus === 'function' ? guardian.attemptStatus() : { locked: false, remainMs: 0, attemptsLeft: 3 }),
     guardSetup: (info) => guardSetup(info || {}),
     guardSetLists: (p) => guardSetLists(p || {}),
+    /* 违规处置等级 L1~L4：L1 提醒 / L2 遮挡 / L3 回桌面 / L4 加摩擦 */
+    guardSetEnforceLevel: (p) => (typeof guardSetEnforceLevel === 'function' ? guardSetEnforceLevel(p || {}) : { ok: false }),
+    guardEnforceInfo: async () => (window.NativeGuard && typeof window.NativeGuard.enforceInfo === 'function'
+      ? await window.NativeGuard.enforceInfo() : { level: (guardian.publicInfo().enforceLevel || 3), deviceAdmin: false }),
     /* 忘记守护密码：三重保险（网页端验证码在软件内显示，不发信） */
     guardForgotInfo: async () => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.info() : { hasHint: false, hasRecovery: false, cooldownMs: 0, meltdown: {}, archive: [] }),
     guardForgotAttempt: async (pw) => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.attempt(pw) : { ok: false }),

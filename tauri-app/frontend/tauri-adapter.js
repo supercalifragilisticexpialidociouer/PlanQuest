@@ -43,6 +43,7 @@
     // 各系统原生端口
     nativePortStatus: function () { return I('native_port_status'); },
     nativeListProcesses: function () { return I('native_list_processes'); },
+    nativeKillSoftware: function (name) { return I('native_kill_software', { name: name }); },
     nativeKillProcess: function (pid) { return I('native_kill_process', { pid: pid }); },
     nativeSetAutostart: function (on) { return I('native_set_autostart', { enabled: on }); },
     nativeSetProcessGuard: function (on) { return I('native_set_process_guard', { enabled: on }); },

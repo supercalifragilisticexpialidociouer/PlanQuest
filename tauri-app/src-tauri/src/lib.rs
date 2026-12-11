@@ -136,6 +136,13 @@ fn native_list_processes() -> Result<Vec<platform::ProcessInfo>, String> {
     platform::current().list_processes()
 }
 
+/// 主策略：按「应用名」整软查杀（名单里配的是应用名）。
+#[tauri::command]
+fn native_kill_software(name: String) -> Result<bool, String> {
+    platform::current().kill_software(&name)
+}
+
+/// 兜底：按 PID 结束整棵进程树。
 #[tauri::command]
 fn native_kill_process(pid: u32) -> Result<bool, String> {
     platform::current().kill_process(pid)
@@ -180,7 +187,7 @@ pub fn run() {
             guard_attempt_status, guard_check_password, guard_info, guard_setup,
             guard_set_lists, guard_toggle,
             plan_save, stage_edit,
-            native_port_status, native_list_processes, native_kill_process,
+            native_port_status, native_list_processes, native_kill_software, native_kill_process,
             native_set_autostart, native_set_process_guard, native_set_dir_protection,
             notify,
         ])

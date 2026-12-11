@@ -32,7 +32,7 @@ class GuardPlugin : Plugin() {
     fun capabilities(): JSObject = JSObject().apply {
         put("available", true)
         put("usageStats", hasUsageStats())
-        put("deviceAdmin", false)
+        put("deviceAdmin", isDeviceAdmin())
         put("overlay", Settings.canDrawOverlays(context))
         put("exactAlarm", if (Build.VERSION.SDK_INT >= 31) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
@@ -281,6 +281,49 @@ class GuardPlugin : Plugin() {
         val minutes = (call.getInt("minutes", 15) ?: 15).toLong()
         GuardianStore.setAllowUntil(context, System.currentTimeMillis() + minutes * 60_000)
         call.resolve(JSObject().put("ok", true))
+    }
+
+    /* ---------------- 违规处置等级 L1~L4（全端同一口径） ----------------
+     * L1 提醒 / L2 遮挡 / L3 回桌面 / L4 加摩擦（锁屏+禁摄像头，需 DeviceAdmin） */
+
+    /* 设置等级（JS 侧 pq-fortress 是数据源，这里存原生镜像） */
+    @PluginMethod
+    fun setEnforceLevel(call: PluginCall) {
+        val level = (call.getInt("level", 3) ?: 3).coerceIn(1, 4)
+        GuardianStore.setEnforceLevel(context, level)
+        call.resolve(JSObject().put("level", level))
+    }
+
+    /* 读取等级 + 是否能用 L4（已授权 DeviceAdmin） */
+    @PluginMethod
+    fun enforceInfo(call: PluginCall) {
+        call.resolve(JSObject().apply {
+            put("level", GuardianStore.enforceLevel(context))
+            put("deviceAdmin", isDeviceAdmin())
+        })
+    }
+
+    /* L4 加摩擦单命令：锁屏 + 禁摄像头（未授权则拒绝，交给 JS 走授权引导） */
+    @PluginMethod
+    fun lockScreen(call: PluginCall) {
+        if (!isDeviceAdmin()) { call.reject("未授权设备管理员，无法锁屏"); return }
+        try {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+            dpm.lockNow()
+            call.resolve(JSObject().put("ok", true))
+        } catch (e: Exception) { call.reject("锁屏失败：" + (e.message ?: "")) }
+    }
+
+    @PluginMethod
+    fun setCameraDisabled(call: PluginCall) {
+        if (!isDeviceAdmin()) { call.reject("未授权设备管理员，无法禁用摄像头"); return }
+        try {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+            val admin = android.content.ComponentName(context, GuardDeviceAdmin::class.java)
+            val disabled = call.getBoolean("disabled", true) == true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) dpm.setCameraDisabled(admin, disabled)
+            call.resolve(JSObject().put("ok", true).put("disabled", disabled))
+        } catch (e: Exception) { call.reject("摄像头操作失败：" + (e.message ?: "")) }
     }
 
     /* DeviceAdmin：激活后卸载/强制停止/清数据变灰（增加误触成本，不承诺无法卸载） */
