@@ -45,7 +45,7 @@
     "windows": {
       "nsis": {
         "installDir": "$LOCALAPPDATA\\PlanQuest Lite",
-        "createDesktopShortcut": "always"
+        "createDesktopShortcut": true
       },
       "wix": {}
     },

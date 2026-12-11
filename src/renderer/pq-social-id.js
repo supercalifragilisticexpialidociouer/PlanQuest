@@ -80,6 +80,7 @@
     legion: '军团',
     contract: '对赌契约',
     gate: '问答申请',
+    poster: '海报名片',
   };
   function isBondVia(v) { return Object.prototype.hasOwnProperty.call(BOND_VIAS, v); }
   function viaText(v) { return BOND_VIAS[v] || '软件内认识'; }
@@ -94,6 +95,8 @@
     if (via === 'legion' && ctx.legionMate) return { ok: true, via: 'legion', reason: '' };
     if (via === 'contract') return { ok: true, via: 'contract', reason: '' };
     if (via === 'gate') return { ok: true, via: 'gate', reason: '' };
+    /* 海报名片：本人主动公开社交 ID + 一次性码，等同于本人同意被加；仍是点对点，不搜索陌生人 */
+    if (via === 'poster') return { ok: true, via: 'poster', reason: '' };
     return { ok: false, via: '', reason: '先在自习房/军团里和 TA 结缘，才能拿到匹配码' };
   }
 

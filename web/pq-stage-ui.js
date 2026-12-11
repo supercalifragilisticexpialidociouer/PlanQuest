@@ -478,7 +478,7 @@
       + '      </div>'
       + '      <div class="form-hint">开启后，打卡先记为「待验证」；要真正完成、拿到里程，必须在主界面输入守护密码验证——防止顺手点掉。</div></div>'
       + '    <div class="form-row"><label class="form-label">计划内需要的软件（可选）</label>'
-      + '      <select class="select" id="st-f-procs-pick" style="margin-bottom:8px"><option value="">从运行中的进程选择…</option></select>'
+      + '      <select class="select" id="st-f-procs-pick" style="margin-bottom:8px"><option value="">从运行中的应用选择…</option></select>'
       + '      <input class="input" id="st-f-procs" maxlength="120" placeholder="例如：chrome, wechat, vscode（逗号分隔）" value="' + esc(curProc) + '" />'
       + '      <div class="form-hint">计划时段内放行这些软件，累计使用不超过 <b>1 小时</b>；用满后按普通软件处理。<br/>不能与黑名单 / 灰名单重叠，重叠的会被自动剔除。<br/>只有这里<b>新增非白名单普通软件</b>时才扣 10 里程；改标题、时间、星期不扣分。'
       + '      </div></div>'
@@ -516,11 +516,11 @@
         }
       };
     });
-    /* 从运行中的进程挑选，和普通任务一致 */
+    /* 从运行中的应用挑选，和普通任务一致 */
     Promise.resolve(api().guardProcesses ? api().guardProcesses() : []).then(function (procs) {
       var sel = node.querySelector('#st-f-procs-pick');
       if (!sel || !procs || !procs.length) return;
-      sel.innerHTML = '<option value="">从运行中的进程选择…</option>' + procs.map(function (p) {
+      sel.innerHTML = '<option value="">从运行中的应用选择…</option>' + procs.map(function (p) {
         return '<option value="' + esc(p.name) + '">' + esc(p.name) + '</option>';
       }).join('');
       sel.onchange = function () {

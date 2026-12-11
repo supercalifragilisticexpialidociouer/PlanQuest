@@ -49,7 +49,7 @@
    * 三条正路：room（双人自习室同房打卡过）/ contract（对赌契约互为监督人）/ gate（问答申请）
    * via 记录在档位历史里，界面能看出「这人是哪条路上认识的」。
    */
-  const VIAS = { room: '双人自习室', contract: '对赌契约', gate: '问答申请' };
+  const VIAS = { room: '双人自习室', contract: '对赌契约', gate: '问答申请', poster: '海报名片' };
 
   function bond(uid, alias, via, now) {
     const id = String(uid || '').slice(0, 40);

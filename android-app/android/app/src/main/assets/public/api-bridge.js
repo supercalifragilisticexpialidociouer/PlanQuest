@@ -93,7 +93,7 @@ function lgBind(p) {
   });
 }
 
-window.api = (() => {
+var __pqBridge = (() => {
   const stub = (msg) => async () => ({ ok: false, message: msg || '该功能需要在电脑版使用' });
   const DESKTOP_ONLY = '📱 手机版暂未开通此功能：请在电脑上使用（房间/联机功能后续迭代）';
 
@@ -1557,4 +1557,12 @@ bindFortressGuardAdapter();
 if (typeof window !== 'undefined') {
   window.addEventListener('DOMContentLoaded', bindFortressGuardAdapter);
   window.addEventListener('load', bindFortressGuardAdapter);
+}
+
+
+/* BOOTGUARD: 桌面 preload api 为只读，只补缺方法，不整体覆盖 */
+if (window.api && typeof window.api.getState === "function") {
+  try { Object.keys(__pqBridge).forEach(function (k) { if (window.api[k] === undefined) window.api[k] = __pqBridge[k]; }); } catch (_) {}
+} else {
+  window.api = __pqBridge;
 }

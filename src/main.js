@@ -3766,6 +3766,8 @@ function createMainWindow() {
   mainWindow.webContents.on('console-message', (_e, _level, message, line, sourceId) => {
     if (/error|Error|未捕获|Uncaught|\[pq\]/i.test(message)) {
       console.log(`[renderer] ${message} (${sourceId}:${line})`);
+      /* 写进 boot.log：GUI 双击启动时看不到终端，渲染层异常只能靠这里留痕 */
+      bootLog(`[渲染层] ${message} (${sourceId}:${line})`);
     }
   });
 }

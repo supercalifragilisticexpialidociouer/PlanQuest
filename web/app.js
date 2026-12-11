@@ -374,6 +374,9 @@ async function handleTextLinkPayload(payload) {
     } catch (e) { toast('结缘失败', String(e && e.message || e), true); }
     return;
   }
+  if (d.kind === 'poster-card' || d.kind === 'account') {
+    if (window.PQShare && typeof PQShare.openCard === 'function') { PQShare.openCard(payload); return; }
+  }
   if (d.kind === 'poster') {
     const mask = document.createElement('div');
     mask.className = 'modal-mask';
@@ -1849,7 +1852,7 @@ function openPlanForm(plan, contractId) {
       <div class="form-row">
         <label class="form-label">计划内需要的软件（可选）</label>
         <select class="select" id="f-procs-pick" style="margin-bottom:8px">
-          <option value="">从运行中的进程选择…</option>
+          <option value="">从运行中的应用选择…</option>
         </select>
         <input class="input" id="f-procs" maxlength="120" placeholder="例如：chrome, wechat, vscode（逗号分隔）"
           value="${esc((draft.allowProcs || []).join(', '))}"/>
@@ -1906,14 +1909,14 @@ function openPlanForm(plan, contractId) {
   pick('#f-confirm', 'days');
 
   $('#f-cancel', mask).onclick = () => mask.remove();
-  // 从运行中的进程里挑选，避免手动打错名字
+  // 从运行中的应用里挑选，避免手动打错名字
   (async () => {
     try {
       const procs = await api.guardProcesses();
       const sel = $('#f-procs-pick', mask);
       if (!sel || !procs) return;
       sel.innerHTML =
-        '<option value="">从运行中的进程选择…</option>' +
+        '<option value="">从运行中的应用选择…</option>' +
         procs.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
       sel.onchange = () => {
         const v = sel.value;
@@ -3215,6 +3218,11 @@ function bindStudyView(room) {
     if (joinBtn2) joinBtn2.disabled = false;
     if (err) toast(err, '', true);
   });
+
+  /* 分享海报「加入链接中的自习房」复用同一套确认逻辑 */
+  if (typeof window.PQShareJoinRoom !== 'function') window.PQShareJoinRoom = function (room) {
+    return joinRoomChecked({ ip: room.ip, port: Number(room.port) || 48765, code: room.code });
+  };
 
   /* 加入房间（带娱乐房入场扣分确认）。返回 null = 成功，否则返回错误文案 */
   async function joinRoomChecked({ ip, port, code }) {
@@ -5874,8 +5882,8 @@ async function renderGuard() {
       <div class="list-chips" id="chips-${key}">${g[key].length ? g[key].map((n) => `<span class="pc-chip">${esc(n)}<button data-del="${key}|${esc(n)}">✕</button></span>`).join('') : '<span class="mit-empty">暂无</span>'}
       </div>
       <div class="list-addrow" data-key="${key}">
-        <select class="select proc-select" style="flex:1"><option value="">从运行中的进程选择…</option></select>
-        <input class="input manual-input" placeholder="或手动输入进程名" style="width:150px"/>
+        <select class="select proc-select" style="flex:1"><option value="">从运行中的应用选择…</option></select>
+        <input class="input manual-input" placeholder="或手动输入应用名" style="width:150px"/>
         <button class="btn small" data-add="${key}">添加</button>
       </div>
     </div>`;
@@ -6106,14 +6114,14 @@ function bindGuard() {
     };
   });
 
-  // 进程下拉
+  // 应用下拉
   $$('.proc-select').forEach(async (sel) => {
     const procs = await api.guardProcesses();
     sel.innerHTML =
-      '<option value="">从运行中的进程选择…</option>' +
+      '<option value="">从运行中的应用选择…</option>' +
       procs
         .slice(0, 400)
-        .map((p) => `<option value="${esc(p.name)}">${esc(p.name)} (${p.pids})</option>`)
+        .map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`)
         .join('');
   });
 
@@ -6122,7 +6130,7 @@ function bindGuard() {
       const key = btn.dataset.add;
       const row = btn.closest('.list-addrow');
       const val = (row.querySelector('.proc-select').value || row.querySelector('.manual-input').value || '').trim();
-      if (!val) return toast('先选一个进程或输入名称', '', true);
+      if (!val) return toast('先选一个应用或输入名称', '', true);
       if (guardInfo[key].some((x) => x.toLowerCase() === val.toLowerCase())) return toast('已经在名单里了');
       guardEditLists((lists) => ({ ...lists, [key]: [...lists[key], val.replace(/\.exe$/i, '')] }));
     };

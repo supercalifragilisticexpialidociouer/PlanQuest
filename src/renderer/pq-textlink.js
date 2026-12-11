@@ -119,6 +119,75 @@
     return encodePayload({ k: 'poster', t: String(info.title || 'PlanQuest 打卡海报').slice(0, 60),
       d: String(info.date || ''), s: String(info.summary || '').slice(0, 600) });
   }
+  /* 打卡海报「卡」：把已经渲染好的海报数据整包带走。
+     对方粘贴回 App → 原样渲染出这张海报，并拿到加入自习房 / 加好友所需字段。
+     只带对方主动勾选并画进图片的内容，不夹带任何没出现在海报上的私隐。 */
+  function posterCardLink(info) {
+    info = info || {};
+    var room = info.room || null;
+    return encodePayload({
+      k: 'poster-card', v: 1,
+      a: String(info.alias || '').slice(0, 16),
+      sid: String(info.socialId || '').slice(0, 16),
+      av: String(info.avatar || '').slice(0, 4),
+      n: String(info.narrative || '').slice(0, 120),
+      ns: String(info.narrativeSub || '').slice(0, 80),
+      m: (Array.isArray(info.metrics) ? info.metrics : []).slice(0, 8).map(function (x) {
+        return [String((x && x.label) || '').slice(0, 16), String((x && x.value) || '').slice(0, 20)];
+      }),
+      p: (Array.isArray(info.plans) ? info.plans : []).slice(0, 8).map(function (x) {
+        return [String((x && x.title) || '').slice(0, 40), !!(x && x.done)];
+      }),
+      d: String(info.date || '').slice(0, 16),
+      r: room ? { ip: String(room.ip || '').slice(0, 40), port: Number(room.port) || 48765,
+        code: String(room.code || '').slice(0, 8) } : null,
+      c: String(info.code || '').slice(0, 12),
+      exp: Number(info.exp) || 0
+    });
+  }
+  /* 账号名片：分享自己的账号。对方扫码 / 粘贴后直接发起加好友（via=poster）。 */
+  function accountLink(info) {
+    info = info || {};
+    return encodePayload({
+      k: 'account', v: 1,
+      u: String(info.uid || info.socialId || '').slice(0, 16),
+      a: String(info.alias || '').slice(0, 16),
+      av: String(info.avatar || '').slice(0, 4),
+      c: String(info.code || '').slice(0, 12),
+      bio: String(info.bio || '').slice(0, 60),
+      exp: Number(info.exp) || 0
+    });
+  }
+
+  /* 二维码专用紧凑账号码：只带 uid + 一次性码，保证塞得进 v4 二维码（<80 字节） */
+  function accountQrToken(info) {
+    info = info || {};
+    return encodePayload({ k: 'a', u: String(info.uid || info.socialId || '').slice(0, 16),
+      c: String(info.code || '').slice(0, 12) });
+  }
+  /* 扫码用短链：二维码容量有限，只带 uid + code，扫开网页即弹加好友卡片。
+     不带昵称、不带房间码 —— 那些走文本链接（粘贴回 App）即可。 */
+  function addUrl(info) {
+    info = info || {};
+    var base = 'https://planquest-pwa.app.workbuddy.host';
+    try { if (root && root.PQShare && root.PQShare.url) base = root.PQShare.url; } catch (e) {}
+    var u = String(info.uid || info.socialId || '').slice(0, 16);
+    var c = String(info.code || '').slice(0, 12);
+    return base + '/?pqadd=' + encodeURIComponent(u) + '.' + encodeURIComponent(c);
+  }
+  /* 解析扫码链接 /?pqadd=UID.CODE */
+  function findAdd(text) {
+    var s = String(text || '');
+    var m = /[?&]pqadd=([^&#\s]+)/.exec(s);
+    if (!m) return null;
+    var raw = '';
+    try { raw = decodeURIComponent(m[1]); } catch (e) { raw = m[1]; }
+    var dot = raw.indexOf('.');
+    var uid = dot > 0 ? raw.slice(0, dot) : raw;
+    var code = dot > 0 ? raw.slice(dot + 1) : '';
+    if (!uid) return null;
+    return { uid: uid, code: code };
+  }
 
   /* ---------- 解析 ---------- */
   function findFirst(text) {
@@ -155,12 +224,25 @@
     if (payload.k === 'poster') {
       return { kind: 'poster', title: String(payload.t || 'PlanQuest 海报').slice(0, 60), date: String(payload.d || ''), summary: String(payload.s || '') };
     }
+    if (payload.k === 'poster-card') {
+      return { kind: 'poster-card', alias: String(payload.a || ''), socialId: String(payload.sid || ''),
+        avatar: String(payload.av || ''), narrative: String(payload.n || ''), narrativeSub: String(payload.ns || ''),
+        metrics: Array.isArray(payload.m) ? payload.m : [], plans: Array.isArray(payload.p) ? payload.p : [],
+        date: String(payload.d || ''), room: payload.r || null, code: String(payload.c || ''), exp: Number(payload.exp) || 0 };
+    }
+    if (payload.k === 'account' || payload.k === 'a') {
+      return { kind: 'account', uid: String(payload.u || ''), alias: String(payload.a || ''),
+        avatar: String(payload.av || ''), code: String(payload.c || ''), bio: String(payload.bio || ''),
+        exp: Number(payload.exp) || 0 };
+    }
     return null;
   }
 
   return {
     PREFIX: PREFIX, TAG: TAG, RE: RE,
-    planLink: planLink, posterLink: posterLink, bondLink: bondLink,
+    planLink: planLink, posterLink: posterLink, posterCardLink: posterCardLink,
+    bondLink: bondLink, accountLink: accountLink, accountQrToken: accountQrToken,
+    addUrl: addUrl, findAdd: findAdd,
     findFirst: findFirst, findAll: findAll, isLink: isLink,
     decodeToken: decodeToken, describe: describe,
     encodePayload: encodePayload,
