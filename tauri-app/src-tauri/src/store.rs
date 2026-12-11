@@ -198,7 +198,11 @@ impl DataStore {
         format!("{:08x}{:08x}", h1, h2)
     }
 
-    fn guard(&self) -> &Value { self.data.get("guardian").unwrap_or(&json!({})) }
+    fn guard(&self) -> &Value {
+        // E0515: &json!({}) 是临时值，不能作为返回引用。用静态空对象提供 'static 引用。
+        static EMPTY_GUARD: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+        self.data.get("guardian").unwrap_or_else(|| EMPTY_GUARD.get_or_init(|| json!({})))
+    }
     fn guard_mut(&mut self) -> &mut Value {
         if !self.data.get("guardian").is_some() { self.data["guardian"] = json!({}); }
         self.data.get_mut("guardian").unwrap()
