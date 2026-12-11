@@ -201,6 +201,7 @@ function homeView() {
       <div class="feature big mileage"><span class="feature-tag">最疼</span><b>里程引擎</b><span>做完计划加里程，乱改计划扣里程；里程为负时灰名单升黑名单、放行项全禁用。</span></div>
       <div class="feature"><b>阶段任务</b><span>把一次性的活钉在日历上，颜色越深任务越多；删任务要扣里程，所以别乱删。</span></div>
       <div class="feature"><b>三名单信用制</b><span>白 / 灰 / 黑三级名单 + 守护密码；白名单任何模式都放行，里程扣成负则灰升黑、放行全禁用。</span></div>
+      <div class="feature"><b>自适应负荷</b><span>按近期放弃率、延期频次、活跃度合成负荷风险，分四档调任务量与堡垒节奏；连着两天达标才升档，休假期间冻结，回来不背刺。每次调整可查、可撤。它只动任务编排，不碰 L1-L4 与名单。</span></div>
       <div class="feature"><b>多人场景</b><span>双人自习房、军团频道、好友私聊、结缘契约——有人一起盯，比一个人硬扛好使。</span></div>
     </div>
   </section>

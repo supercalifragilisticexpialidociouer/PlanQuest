@@ -457,9 +457,10 @@
     return lines;
   }
 
-  function drawPoster(canvas, d, o) {
+  function drawPoster(canvas, d, o, override) {
     var fontCN = '"PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif';
-    var metrics = pickMetrics(d, o);
+    var ov = override || {};
+    var metrics = ov.metrics || pickMetrics(d, o);
     var listItems = [];
     if (o.plans) {
       listItems = (d.plans || []).slice(0, 5).map(function (p) {
@@ -467,8 +468,8 @@
       });
     }
     var morePlans = o.plans && (d.plans || []).length > 5 ? d.plans.length - 5 : 0;
-    var nar = narrative(d, o);
-    var alias = String(d && d.socialId || '').slice(0, 16) || readAlias();
+    var nar = ov.narrative || narrative(d, o);
+    var alias = ov.alias || String(d && d.socialId || '').slice(0, 16) || readAlias();
     var inv = invite();
 
     /* ---- 先用 ctx 量文字，算出总高，再定型 ---- */
@@ -622,17 +623,17 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f2f5fb';
     ctx.font = '700 32px ' + fontCN;
-    ctx.fillText('扫码加入我的自习室', POSTER_W / 2, H - 402);
+    ctx.fillText(ov.cta || '扫码加入我的自习室', POSTER_W / 2, H - 402);
     ctx.fillStyle = 'rgba(150,165,195,0.9)';
     ctx.font = '400 19px ' + fontCN;
-    ctx.fillText('一起专注 · 互相监督 · 不收费', POSTER_W / 2, H - 368);
+    ctx.fillText(ov.ctaSub || '一起专注 · 互相监督 · 不收费', POSTER_W / 2, H - 368);
 
     ctx.fillStyle = '#ffffff';
     rr(ctx, qx - 16, qy - 16, qs + 32, qs + 32, 16);
     ctx.fill();
 
     try {
-      var matrix = QR.build(inv.url);
+      var matrix = QR.build(ov.qr || inv.url);
       var n = matrix.length;
       var cell = qs / n;
       ctx.fillStyle = '#0d1017';
@@ -653,10 +654,10 @@
     ctx.fillText('一个人扛容易散，一群人扛才走得远', POSTER_W / 2, H - 100);
     ctx.fillStyle = 'rgba(120,138,170,0.75)';
     ctx.font = '400 17px ' + fontCN;
-    ctx.fillText(inv.url.replace(/^https?:\/\//, '').split('?')[0], POSTER_W / 2, H - 66);
+    ctx.fillText(ov.foot || inv.url.replace(/^https?:\/\//, '').split('?')[0], POSTER_W / 2, H - 66);
     ctx.fillStyle = 'rgba(120,138,170,0.6)';
     ctx.font = '400 15px ' + fontCN;
-    ctx.fillText('这张海报 24 小时内有效 · 过期后二维码自动失效', POSTER_W / 2, H - 34);
+    ctx.fillText(ov.tip || '这张海报 24 小时内有效 · 过期后二维码自动失效', POSTER_W / 2, H - 34);
     ctx.textAlign = 'left';
   }
 
@@ -697,8 +698,8 @@
       + '.pqs-inp{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #2f3a4f;background:#0f131c;color:#e7ecf7;font-size:14px;font-family:inherit;}'
       + '.pqs-inp::placeholder{color:#6c7a94;}'
       + '.pqs-note{margin-top:16px;font-size:12px;line-height:1.7;color:#8593ad;border-top:1px dashed #2a3142;padding-top:12px;}'
-      + '.pqs-actions{display:flex;gap:10px;padding:14px 18px 18px;border-top:1px solid #242b3a;position:sticky;bottom:0;background:#171b26;}'
-      + '.pqs-btn{flex:1;padding:11px 12px;border-radius:11px;border:1px solid #2f3a4f;font-size:14px;cursor:pointer;font-family:inherit;}'
+      + '.pqs-actions{display:flex;flex-wrap:wrap;gap:10px;padding:14px 18px 18px;border-top:1px solid #242b3a;position:sticky;bottom:0;background:#171b26;}'
+      + '.pqs-btn{flex:1 1 132px;padding:11px 12px;border-radius:11px;border:1px solid #2f3a4f;font-size:14px;cursor:pointer;font-family:inherit;}'
       + '.pqs-btn.ghost{background:#202634;border:1px solid #2f3a4f;color:#cfdaee;}'
       + '.pqs-btn.primary{background:linear-gradient(135deg,#4f7dff,#6b5cff);border:1px solid transparent;color:#fff;font-weight:600;}'
       + '.pqs-btn:disabled{opacity:.45;cursor:not-allowed;}'
@@ -724,8 +725,143 @@
     return null;
   }
 
-  function open(data) {
+
+  /* ---- 账号名片辅助：本机社交资料 + 一次性加好友码 ---- */
+  function localProfile() {
+    try {
+      var d = JSON.parse(localStorage.getItem('planquest-data-v1') || '{}') || {};
+      return d.profile || {};
+    } catch (e) { return {}; }
+  }
+
+  function addCode() {
+    var KEY = 'pq-share-addcode-v1';
+    var TTL = 24 * 3600 * 1000;
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    if (!o || !o.code || Number(o.exp) <= Date.now()) {
+      o = { code: randCodeToken(8), exp: Date.now() + TTL };
+      try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {}
+    }
+    return o.code;
+  }
+
+  function randCodeToken(n) {
+    var s = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', out = '';
+    for (var i = 0; i < n; i++) out += s.charAt(Math.floor(Math.random() * s.length));
+    return out;
+  }
+
+  function accountQr(a) {
+    var TL = window.PQTextLink;
+    if (TL && typeof TL.accountQrToken === 'function') return TL.accountQrToken(a);
+    if (TL && TL.accountLink) return TL.accountLink(a);
+    return SHARE_URL;
+  }
+
+  /* 粘贴别人海报/名片的输入弹窗 */
+  function pasteDialog(onPicked) {
     injectStyle();
+    var m = document.createElement('div');
+    m.className = 'pqs-mask';
+    m.innerHTML = ''
+      + '<div class="pqs-panel" style="width:min(460px,100%)">'
+      + '  <div class="pqs-head"><div><b>粘贴别人的海报</b><span class="pqs-tip">海报卡 / 账号名片链接</span></div><button class="pqs-x">×</button></div>'
+      + '  <div class="pqs-body"><textarea class="pqs-inp" id="pqs-paste" rows="4" placeholder="把对方发来的「在planquest中打开…」整段粘进来"></textarea></div>'
+      + '  <div class="pqs-actions"><button class="pqs-btn ghost" data-act="read">从剪贴板读取</button><button class="pqs-btn primary" data-act="go">渲染海报</button></div>'
+      + '</div>';
+    document.body.appendChild(m);
+    var ta = m.querySelector('#pqs-paste');
+    m.querySelector('.pqs-x').addEventListener('click', function () { m.remove(); });
+    m.addEventListener('click', function (e) { if (e.target === m) m.remove(); });
+    m.querySelector('[data-act="read"]').addEventListener('click', function () {
+      if (!navigator.clipboard || !navigator.clipboard.readText) return toast('浏览器不让读剪贴板，请手动粘贴', '', true);
+      navigator.clipboard.readText().then(function (t) { ta.value = t || ''; }).catch(function () { toast('读不到剪贴板，请手动粘贴', '', true); });
+    });
+    m.querySelector('[data-act="go"]').addEventListener('click', function () {
+      var text = ta.value.trim();
+      var TL = window.PQTextLink;
+      var hit = TL && typeof TL.findFirst === 'function' ? TL.findFirst(text) : null;
+      var d = hit && typeof TL.describe === 'function' ? TL.describe(hit.payload) : null;
+      if (!d || (d.kind !== 'poster-card' && d.kind !== 'account')) {
+        toast('没认出海报链接', '要粘贴完整的「在planquest中打开…」文本', true);
+        return;
+      }
+      m.remove();
+      onPicked(hit.payload, d);
+    });
+    ta.focus();
+  }
+
+  /* 扫码 ?pqadd=UID.CODE 落地：确认后走海报结缘 */
+  function addFriendDialog(uid, code) {
+    injectStyle();
+    var m = document.createElement('div');
+    m.className = 'pqs-mask';
+    m.innerHTML = ''
+      + '<div class="pqs-panel" style="width:min(420px,100%)">'
+      + '  <div class="pqs-head"><div><b>海报名片 · 加好友</b></div><button class="pqs-x">×</button></div>'
+      + '  <div class="pqs-body"><div class="pqs-lab" style="font-size:14px;line-height:1.8">对方 ID：<b>' + String(uid).replace(/[<>&]/g, '') + '</b><br>'
+      + '    这是对方主动公开的海报名片，确认后加成搭子（F1）。可私聊，双方今日完成率 ≥50% 才能发消息。</div></div>'
+      + '  <div class="pqs-actions"><button class="pqs-btn ghost" data-act="no">先不了</button><button class="pqs-btn primary" data-act="yes">确认加好友</button></div>'
+      + '</div>';
+    document.body.appendChild(m);
+    m.querySelector('.pqs-x').addEventListener('click', function () { m.remove(); });
+    m.addEventListener('click', function (e) { if (e.target === m) m.remove(); });
+    m.querySelector('[data-act="no"]').addEventListener('click', function () { m.remove(); });
+    m.querySelector('[data-act="yes"]').addEventListener('click', function () {
+      doAddFriend({ uid: uid, code: code, alias: uid });
+      m.remove();
+    });
+  }
+
+  /* 加好友：本地门禁校验 → 桌面/手机中继落库 → 网页端降级 */
+  function doAddFriend(a) {
+    var SID = window.PQSocialId;
+    var mine = String(localProfile().socialId || '');
+    var payload = { k: 'bond', u: a.uid, a: a.alias || '朋友', c: a.code || 'poster', v: 'poster' };
+    var check = SID && typeof SID.validateBond === 'function'
+      ? SID.validateBond(payload, mine) : { ok: true, uid: a.uid, alias: a.alias || '朋友', via: 'poster' };
+    if (!check.ok) { toast('加好友失败', check.reason, true); return Promise.resolve(null); }
+    var api = window.api;
+    var finish = function (r) {
+      if (r && r.ok) toast('已加为好友', (a.alias || check.alias || '对方') + ' · 海报名片');
+      else toast('加好友失败', (r && r.message) || '请在电脑版/手机版重试', true);
+      return r;
+    };
+    if (!api || typeof api.friendBond !== 'function') { toast('当前环境加不了好友', '请用电脑版或手机版', true); return Promise.resolve(null); }
+    var p;
+    if (typeof api.friendBondCode === 'function') {
+      p = api.friendBondCode(payload).then(function (r) {
+        if (r && r.ok === false && /电脑版/.test(r.message || '')) return api.friendBond({ uid: check.uid, alias: check.alias, via: 'poster' });
+        return r;
+      });
+    } else {
+      p = api.friendBond({ uid: check.uid, alias: check.alias, via: 'poster' });
+    }
+    return Promise.resolve(p).then(finish).catch(function (e) { toast('加好友失败', String(e && e.message || e), true); });
+  }
+
+  function bootShareDeepLinks() {
+    var TL = window.PQTextLink;
+    if (!TL || typeof TL.findAdd !== 'function') return;
+    var hit = null;
+    try { hit = TL.findAdd(window.location && window.location.href); } catch (e) {}
+    if (hit && hit.uid) setTimeout(function () { addFriendDialog(hit.uid, hit.code); }, 400);
+    document.addEventListener('paste', function (e) {
+      try {
+        var text = ((e.clipboardData || window.clipboardData) || {}).getData('text') || '';
+        var h = TL.findAdd(text);
+        if (h && h.uid) setTimeout(function () { addFriendDialog(h.uid, h.code); }, 0);
+      } catch (_) {}
+    }, true);
+  }
+
+  function open(data, cfg) {
+    injectStyle();
+    var mode = (cfg && cfg.mode) || 'self';
+    var remote = (cfg && cfg.card) || null;
+    var currentAccount = null;
 
     /* 默认全关：不勾就只出品牌 + 邀请二维码，一个字的私人数据都不上 */
     var opts = {
@@ -739,11 +875,19 @@
         + '<button class="pqs-btn ghost" data-act="save">保存海报</button>'
         + '<button class="pqs-btn ghost" data-act="copy">复制邀请链接</button>'
         + '<button class="pqs-btn ghost" data-act="copylink">复制内容链接</button>'
+        + '<button class="pqs-btn ghost" data-act="copyposter">复制海报链接</button>'
+        + '<button class="pqs-btn ghost" data-act="account">分享我的账号</button>'
+        + '<button class="pqs-btn ghost" data-act="pastelink">粘贴链接</button>'
       : '<button class="pqs-btn ghost" data-act="copy">复制邀请链接</button>'
         + '<button class="pqs-btn ghost" data-act="copylink">复制内容链接</button>'
         + '<button class="pqs-btn ghost" data-act="save">保存海报</button>'
         + '<button class="pqs-btn primary" data-act="share">分享</button>'
-        + '<button class="pqs-btn ghost" data-act="pastelink">粘贴链接</button>';
+        + '<button class="pqs-btn ghost" data-act="copyposter">复制海报链接</button>'
+        + '<button class="pqs-btn ghost" data-act="account">分享我的账号</button>'
+        + '<button class="pqs-btn ghost" data-act="pastelink">粘贴链接</button>'
+        + '<button class="pqs-btn primary" data-act="joinroom" style="display:none">加入链接中的自习房</button>'
+        + '<button class="pqs-btn primary" data-act="addfriend" style="display:none">加对方为好友</button>'
+        + '<button class="pqs-btn ghost" data-act="backself" style="display:none">返回我的海报</button>';
 
     var mask = document.createElement('div');
     mask.className = 'pqs-mask';
@@ -785,8 +929,74 @@
       }
     });
 
+    function drawAccount() {
+      var p = localProfile();
+      var SID = window.PQSocialId;
+      var id = (SID && typeof SID.normId === 'function' ? SID.normId(p.socialId || data.socialId) : (p.socialId || data.socialId))
+        || (SID && typeof SID.genId === 'function' ? SID.genId() : 'PQ-XXXXXX');
+      var code = addCode();
+      var alias = readAlias() || p.name || '我';
+      var avatar = String(p.avatar || '').slice(0, 4);
+      var bio = String(p.bio || '').slice(0, 60);
+      currentAccount = { uid: id, code: code, alias: alias, avatar: avatar, bio: bio };
+      drawPoster(canvas, data, opts, {
+        alias: (avatar ? avatar + ' ' : '') + alias,
+        narrative: { main: '扫码加好友，一起专注', sub: bio || '带刺、记仇，但会陪你把计划做完' },
+        metrics: [],
+        cta: '扫码加我好友',
+        ctaSub: '海报名片 · 点对点结缘 · 不搜陌生人',
+        qr: accountQr(currentAccount),
+        foot: 'PlanQuest · 海报名片',
+        tip: '这张名片 24 小时内有效 · 扫码后按提示加好友'
+      });
+    }
+
+    function drawRemote() {
+      var card = remote || {};
+      if (card.kind === 'account') {
+        var a = { uid: card.uid, code: card.code, alias: card.alias || card.uid };
+        currentAccount = a;
+        drawPoster(canvas, data, opts, {
+          alias: (card.avatar ? card.avatar + ' ' : '') + (card.alias || card.uid),
+          narrative: { main: '扫码加好友，一起专注', sub: card.bio || '海报名片 · 带刺、记仇、偶尔背锅' },
+          metrics: [],
+          cta: '扫码加我好友', ctaSub: '海报名片 · 点对点结缘 · 不搜陌生人',
+          qr: accountQr(a), foot: 'PlanQuest · 海报名片',
+          tip: '这张名片 24 小时内有效 · 扫码后按提示加好友'
+        });
+        return;
+      }
+      var plans = (card.plans || []).map(function (x) { return { title: x[0], done: !!x[1] }; });
+      var rd = Object.assign({}, data, { socialId: card.alias || card.socialId, plans: plans });
+      var ro = Object.assign({}, opts, { plans: plans.length > 0 });
+      var canAdd = !!(card.socialId && card.code);
+      drawPoster(canvas, rd, ro, {
+        alias: card.alias || card.socialId || '',
+        narrative: { main: card.narrative || '今天也在按计划前进', sub: card.narrativeSub || '把想做的事，变成每天都会做的事' },
+        metrics: (card.metrics || []).map(function (x) { return { label: String(x[0] || ''), value: String(x[1] || '') }; }),
+        cta: canAdd ? '扫码加我好友' : '扫码加入我的自习室',
+        ctaSub: canAdd ? '海报名片 · 点对点结缘 · 不搜陌生人' : '一起专注 · 互相监督 · 不收费',
+        qr: canAdd ? accountQr({ uid: card.socialId, code: card.code, alias: card.alias }) : undefined,
+        foot: canAdd ? 'PlanQuest · 海报名片' : undefined,
+        tip: canAdd ? '这张海报 24 小时内有效 · 扫码后按提示加好友' : undefined
+      });
+    }
+
+    function showAct(act, on) {
+      var e = mask.querySelector('[data-act="' + act + '"]');
+      if (e) e.style.display = on ? '' : 'none';
+    }
+
     function redraw() {
-      drawPoster(canvas, data, opts);
+      if (mode === 'account') drawAccount();
+      else if (mode === 'remote') drawRemote();
+      else drawPoster(canvas, data, opts);
+      var isRemote = mode === 'remote';
+      showAct('joinroom', isRemote && !!(remote && remote.room));
+      showAct('addfriend', isRemote && !!(remote && (remote.socialId || remote.uid)));
+      showAct('backself', isRemote);
+      var accBtn = mask.querySelector('[data-act="account"]');
+      if (accBtn) accBtn.textContent = mode === 'account' ? '返回我的海报' : '分享我的账号';
     }
 
     rowsBox.addEventListener('change', function (e) {
@@ -813,8 +1023,19 @@
     mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove(); });
 
     mask.querySelector('[data-act="copy"]').addEventListener('click', function () {
-      /* 复制的是带邀请码的地址，不是首页：这样对方点开也知道是谁喊他来的 */
-      copyText(invite().url).then(function () { toast('邀请链接已复制', '24 小时内有效'); }).catch(function () { toast('复制失败，请手动复制'); });
+      if (mode === 'self') {
+        /* 复制的是带邀请码的地址，不是首页：这样对方点开也知道是谁喊他来的 */
+        copyText(invite().url).then(function () { toast('邀请链接已复制', '24 小时内有效'); }).catch(function () { toast('复制失败，请手动复制'); });
+        return;
+      }
+      var a = currentAccount || (remote && { uid: remote.socialId || remote.uid, code: remote.code });
+      var TL = window.PQTextLink;
+      var link = a && a.uid && TL && TL.accountLink
+        ? TL.accountLink({ uid: a.uid, code: a.code, alias: a.alias, avatar: a.avatar, bio: a.bio })
+        : '';
+      if (!link) { toast('这张海报没带加好友信息', '', true); return; }
+      copyText(link).then(function () { toast('加好友链接已复制', '发微信，对方粘贴到 App 即可加好友'); })
+        .catch(function () { try { window.prompt('手动复制这段文本：', link); } catch (_) {} });
     });
 
     mask.querySelector('[data-act="copylink"]').addEventListener('click', function () {
@@ -830,9 +1051,13 @@
       }
       var d = new Date();
       var dateStr = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      var link = window.PQTextLink
-        ? PQTextLink.posterLink({ title: 'PlanQuest 打卡海报', date: dateStr, summary: lines.join('\n') || '今天也在路上' })
-        : '';
+      var link = '';
+      if (mode !== 'self' && window.PQTextLink && window.PQTextLink.addUrl) {
+        var a = currentAccount || (remote && { uid: remote.socialId || remote.uid, code: remote.code });
+        link = a && a.uid ? PQTextLink.addUrl({ uid: a.uid, code: a.code }) : '';
+      } else if (window.PQTextLink) {
+        link = PQTextLink.posterLink({ title: 'PlanQuest 打卡海报', date: dateStr, summary: lines.join('\n') || '今天也在路上' });
+      }
       if (!link) { toast('链接模块没加载到', '', true); return; }
       copyText(link).then(function () { toast('内容链接已复制', '发微信，对方粘贴即可看到这张海报的内容'); })
         .catch(function () {
@@ -840,11 +1065,51 @@
         });
     });
 
+    mask.querySelector('[data-act="copyposter"]').addEventListener('click', function () {
+      var TL = window.PQTextLink;
+      if (!TL || typeof TL.posterCardLink !== 'function') { toast('链接模块没加载到', '', true); return; }
+      var d = new Date();
+      var dateStr = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      var nar = narrative(data, opts);
+      var metrics = pickMetrics(data, opts);
+      var plans = opts.plans ? (data.plans || []).slice(0, 8).map(function (p) {
+        return [opts.planMask ? maskText(p.title) : String(p.title || ''), !!p.done];
+      }) : [];
+      var sid = (window.PQSocialId && typeof window.PQSocialId.normId === 'function'
+        ? window.PQSocialId.normId(data.socialId) : data.socialId) || '';
+      var api = window.api;
+      var roomP = (api && typeof api.roomInviteInfo === 'function')
+        ? Promise.resolve(api.roomInviteInfo()).catch(function () { return null; })
+        : Promise.resolve(null);
+      roomP.then(function (info) {
+        var room = (info && info.ok && info.invite && info.invite.ip && info.invite.code)
+          ? { ip: info.invite.ip, port: Number(info.invite.port) || 48765, code: info.invite.code }
+          : null;
+        var link = TL.posterCardLink({
+          alias: String(data.socialId || '').slice(0, 16) || readAlias(),
+          socialId: sid,
+          narrative: nar.main,
+          narrativeSub: nar.sub,
+          metrics: metrics,
+          plans: plans,
+          date: dateStr,
+          room: room,
+          code: sid ? addCode() : '',
+          exp: Date.now() + 24 * 3600 * 1000
+        });
+        copyText(link).then(function () {
+          toast('海报链接已复制', room ? '带自习房邀请 · 对方粘贴即可渲染' : '发微信，对方粘贴到 App 即可渲染这张海报');
+        }).catch(function () { try { window.prompt('手动复制这段文本：', link); } catch (_) {} });
+      });
+    });
+
     mask.querySelector('[data-act="pastelink"]').addEventListener('click', function () {
-      mask.remove();
-      try { if (typeof window.planFilePasteLink === 'function') window.planFilePasteLink();
-        else if (window.api && typeof window.api.planFilePasteLink === 'function') window.api.planFilePasteLink();
-        else toast('请在计划页用「粘贴链接」导入', '', true); } catch (e) {}
+      pasteDialog(function (payload, d) {
+        mode = 'remote';
+        remote = d;
+        redraw();
+        toast('海报已渲染', d.kind === 'account' ? '账号名片' : (d.alias || '对方的海报'));
+      });
     });
 
     mask.querySelector('[data-act="save"]').addEventListener('click', function () {
@@ -859,6 +1124,27 @@
     bind('share', function () { doShare(canvas, opts); });
     bind('wechat', function () { shareNative(canvas, 'wechat'); });
     bind('moments', function () { shareNative(canvas, 'moments'); });
+    bind('account', function () { mode = mode === 'account' ? 'self' : 'account'; redraw(); });
+    bind('backself', function () { mode = 'self'; remote = null; redraw(); });
+    bind('addfriend', function () {
+      var a = remote || {};
+      doAddFriend({ uid: a.socialId || a.uid, code: a.code, alias: a.alias || a.socialId || a.uid });
+    });
+    bind('joinroom', function () {
+      var r = remote && remote.room;
+      if (!r || !r.ip || !r.code) { toast('这张海报没带自习房', '', true); return; }
+      var fn = window.PQShareJoinRoom;
+      if (typeof fn === 'function') { fn(r); return; }
+      var api = window.api;
+      if (!api || typeof api.roomJoin !== 'function') { toast('当前版本不支持加入自习房', '请用电脑版或手机版', true); return; }
+      Promise.resolve(api.roomProbe ? api.roomProbe(r) : { ok: true }).then(function (info) {
+        if (info && info.ok === false) { toast(info.message || '连不上对方', '', true); return null; }
+        return api.roomJoin(r);
+      }).then(function (res) {
+        if (res && res.ok) toast('已加入自习房');
+        else if (res) toast(res.message || '加入失败', '', true);
+      }).catch(function () { toast('加入失败', '', true); });
+    });
 
     redraw();
   }
@@ -958,5 +1244,18 @@
     return { state: 'ok', inv: inv, at: exp, leftH: Math.max(1, Math.round((exp - Date.now()) / 3600e3)) };
   }
 
-  window.PQShare = { open: open, url: SHARE_URL, invite: invite, checkLink: checkLink, __qr: QR };
+  function openCard(payload) {
+    var TL = window.PQTextLink;
+    if (!TL || typeof TL.describe !== 'function') return false;
+    var d = TL.describe(payload);
+    if (!d || (d.kind !== 'poster-card' && d.kind !== 'account')) return false;
+    open({}, { mode: 'remote', card: d });
+    return true;
+  }
+
+  if (document && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootShareDeepLinks);
+  else bootShareDeepLinks();
+
+  window.PQShare = { open: open, openCard: openCard, url: SHARE_URL, invite: invite,
+    checkLink: checkLink, addFriendDialog: addFriendDialog, __qr: QR };
 })();
