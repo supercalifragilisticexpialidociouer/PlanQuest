@@ -4,9 +4,7 @@
   "version": "3.1.0-snapshot.1",
   "identifier": "com.planquest.lite",
   "build": {
-    "beforeDevCommand": "node ../../tools/sync-frontend.js",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "node ../../tools/sync-frontend.js",
     "frontendDist": "../frontend"
   },
   "app": {
