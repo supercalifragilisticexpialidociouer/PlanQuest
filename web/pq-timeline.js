@@ -108,6 +108,16 @@
     return null;
   }
 
+  /* 表头文字按列宽自适应：窄列只留日期数字，宽列才带星期，避免挤成一团。 */
+  function dayHeaderText(d, colW) {
+    var dom = d.dom != null ? String(d.dom) : (d.key ? String(Number(d.key.slice(8, 10))) : '');
+    var wk = d.dow != null ? '日一二三四五六'[d.dow] : '';
+    if (colW >= 58) return dom + '日 ' + wk;
+    if (colW >= 38) return dom + ' ' + wk;
+    if (colW >= 22) return dom;
+    return '';
+  }
+
   /* 绘制：给 canvas 2d ctx + 布局 + 天 + 矩形块。纯绘制，不改状态。 */
   function draw(ctx, L, days, rects, hoverId, theme) {
     theme = theme || {};
@@ -117,15 +127,17 @@
     var W = L.width, H = L.height;
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-    // 顶部表头
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    // 顶部表头：字号与文案随列宽自适应，绝不重叠
+    var headFont = Math.max(9, Math.min(11, Math.floor(L.colW / 4)));
+    ctx.font = headFont + 'px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textBaseline = 'middle';
     days.forEach(function (d, i) {
       var x = L.labelW + i * L.colW;
       if (d.isToday) { ctx.fillStyle = todayBg; ctx.fillRect(x, 0, L.colW, H - L.headerH); }
       ctx.fillStyle = d.isToday ? '#9b8cf5' : text;
       ctx.textAlign = 'center';
-      ctx.fillText(d.label || d.key.slice(5), x + L.colW / 2, L.headerH / 2);
+      var ht = dayHeaderText(d, L.colW);
+      if (ht) ctx.fillText(ht, x + L.colW / 2, L.headerH / 2, L.colW - 3);
     });
     ctx.strokeStyle = grid; ctx.lineWidth = 1;
     // 竖线（天）

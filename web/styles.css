@@ -470,7 +470,8 @@ body {
   color: var(--text-2);
 }
 .pc-chip.accent { color: var(--accent); background: rgba(124, 108, 255, 0.13); }
-.pc-chip.time { font-variant-numeric: tabular-nums; }
+.pc-chip.time { font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pc-chip.time svg { width: 11px; height: 11px; flex: none; vertical-align: -1px; }
 
 .pc-days { display: flex; gap: 4px; margin-bottom: 12px; }
 .pc-day {
@@ -2276,7 +2277,7 @@ body.fortress-guest #fortress-guest-bar { pointer-events: auto !important; opaci
 .side-card { border-radius: 12px; padding: 12px 13px; background: #fff; }
 .lv-badge { background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
 .lv-streak { color: var(--text-3); font-weight: 500; font-size: 11.5px; }
-.bar { height: 6px; background: #eef0f3; }
+.bar { height: 6px; background: var(--panel-hover); box-shadow: inset 0 0 0 1px var(--border); }
 .bar-fill { background: var(--accent); }
 .side-lv-sub { color: var(--text-3); }
 
@@ -3088,6 +3089,10 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .pq-card-edit-fields{display:flex;flex-direction:column;gap:8px}
 .pq-card-edit-fields label,.pq-card-edit-bio{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);font-weight:600}
 .pq-card-edit-fields label .input,.pq-card-edit-bio .input{flex:1;min-width:0}
+.pq-card-edit-fields label{min-height:34px}
+.pq-card-edit-fields select.input,.pq-card-edit-fields input[type=date].input{min-height:34px;color:var(--text)}
+.pq-ce-upload-lb{display:inline-flex;align-items:center;justify-content:center;position:absolute;right:4px;bottom:4px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;font-weight:600;cursor:pointer;line-height:1.2}
+.pq-card-edit-avatar{position:relative}
 /* 首启 ID 换一个按钮 */
 .pq-setup-sid-reroll{padding:6px 10px;font-size:12px;white-space:nowrap}
 /* ---- 军团集体规则 ---- */
@@ -3117,6 +3122,10 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .st-md-daily-list{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 .st-md-daily-ctrl{display:flex;gap:8px;margin-top:8px}
 .st-md-daily-ctrl .input{flex:1;min-width:0}
+/* 每日任务并入阶段列表：去掉独立卡片边框，用一条细分隔线与上方任务区分 */
+.st-md-list .st-md-daily.merged,.st-md-list .st-md-daily-merged{margin-top:2px;padding:8px 0 0;border:0;border-top:1px dashed var(--border);border-radius:0;background:transparent}
+.st-md-list .st-md-daily-merged .st-md-day-h{color:var(--text-3);font-size:11px}
+.st-md-list .st-md-daily-merged .st-md-daily-list{margin-top:4px}
 
 /* 统一分享入口：图片 / 链接二选一 */
 .pq-share-choice{display:flex;flex-direction:column;gap:8px;margin:12px 0}

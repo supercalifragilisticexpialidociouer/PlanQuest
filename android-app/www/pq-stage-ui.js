@@ -50,6 +50,20 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  /* 每日任务本地适配：桌面 preload 的 window.api 只读，daily* 方法补不进去。
+     一律优先走 renderer 自带的 window.PQCoreStage（同步、数据在 localStorage），
+     再把结果包成 Promise，调用方无需区分同步/异步。 */
+  function dvCall(method, arg) {
+    try {
+      var CS = (typeof window !== 'undefined') && window.PQCoreStage;
+      if (CS && typeof CS[method] === 'function') return Promise.resolve(CS[method](arg));
+    } catch (e) {}
+    try {
+      var a = api();
+      if (a && typeof a[method] === 'function') return Promise.resolve(a[method](arg));
+    } catch (e) {}
+    return Promise.resolve({ ok: false, reason: '每日任务接口不可用' });
+  }
   function q(sel) { return viewEl ? viewEl.querySelector(sel) : null; }
   function qa(sel) { return viewEl ? Array.prototype.slice.call(viewEl.querySelectorAll(sel)) : []; }
   function today() { return T.dateKeyOf(Date.now()); }
@@ -307,18 +321,20 @@
       + '<div class="modal-mask" id="st-day-mask">'
       + '  <div class="modal" style="width:560px;max-height:82vh;overflow:auto">'
       + '    <h2>' + (multi ? '日期区间 · ' + esc(label) : '单日 · ' + esc(label)) + '</h2>'
-      + '    <p class="st-md-sub">共 ' + tasks.length + ' 个任务 · 起始 ' + esc(dr.start || (multi ? keys[0] : keys[0])) + ' / 终止 ' + esc(dr.end || (multi ? keys[keys.length-1] : keys[0])) + '</p>'
+      + '    <p class="st-md-sub">共 ' + tasks.length + ' 个阶段任务（下方另列当日每日任务） · 起始 ' + esc(dr.start || (multi ? keys[0] : keys[0])) + ' / 终止 ' + esc(dr.end || (multi ? keys[keys.length-1] : keys[0])) + '</p>'
       + '    <div class="st-range-btns">'
       + '      <button class="btn small ghost" data-md="setstart">设为起始时间 · ' + esc(multi ? keys[0] : keys[0]) + '</button>'
       + '      <button class="btn small ghost" data-md="setend">设为终止时间 · ' + esc(multi ? keys[keys.length-1] : keys[0]) + '</button>'
       + '      <span class="st-range-cur">' + (dr.start ? (esc(dr.start) + ' → ' + esc(dr.end || dr.start)) : '（未设起止）') + '</span>'
       + '    </div>'
-      + '    <div class="form-hint">勾选任务后点「批量编辑」可统一改奖励 / 状态 / 起止日期。</div>'
-      + '    <div class="st-md-list">' + listHtml + '</div>'
-      + '    <div class="st-md-daily" id="st-md-daily">'
-      + '      <div class="st-md-day-h">当日每日任务' + (multi ? '（仅单日可操作）' : ' · ' + esc(keys[0])) + '</div>'
-      + '      <div id="st-md-daily-list" class="st-md-daily-list">' + (multi ? '请选单日操作每日任务' : '读取中…') + '</div>'
-      + (multi ? '' : '      <div class="st-md-daily-ctrl"><input type="time" class="input" id="st-md-daily-start" placeholder="统一开始" /><input type="time" class="input" id="st-md-daily-end" placeholder="统一结束" /></div>')
+      + '    <div class="form-hint">勾选任务后点「批量编辑」可统一改奖励 / 状态 / 起止日期；每日任务与阶段任务列在一起，改每日只花里程、只影响当天。</div>'
+      + '    <div class="st-md-list" id="st-md-list">' + listHtml
+      /* 每日任务并入同一列表：作为最后一组合并在 st-md-list 内，不再独立区块 */
+      + '      <div class="st-md-day st-md-daily-merged" id="st-md-daily">'
+      + '        <div class="st-md-day-h">每日任务 · ' + esc(keys[0]) + (multi ? '（仅单日可操作）' : '') + '</div>'
+      + '        <div id="st-md-daily-list" class="st-md-daily-list">' + (multi ? '请选单日操作每日任务' : '读取中…') + '</div>'
+      + (multi ? '' : '        <div class="st-md-daily-ctrl"><input type="time" class="input" id="st-md-daily-start" placeholder="统一开始" /><input type="time" class="input" id="st-md-daily-end" placeholder="统一结束" /></div>')
+      + '      </div>'
       + '    </div>'
       + '    <div class="form-foot">'
       + '      <button class="btn ghost" data-md="close">关闭</button>'
@@ -332,20 +348,25 @@
       + '</div>';
   }
 
-  /* 单日弹窗里的「当日每日任务」：异步拉取，勾选后可清空 / 批量改，均只影响当天 */
+  /* 单日弹窗里的「当日每日任务」：本地同步取数，并与阶段任务合并到同一列表。
+     勾选后可清空 / 批量改，均只影响当天。 */
   function loadDailyIntoModal(date, node) {
-    if (!api() || !api().dailyOverview) return;
     var box = node.querySelector('#st-md-daily-list'); if (!box) return;
-    Promise.resolve(api().dailyOverview(date)).then(function (r) {
+    dvCall('dailyOverview', date).then(function (r) {
       if (!document.contains(node)) return;
       if (!r || !r.ok) { box.textContent = '读取失败'; return; }
       var tasks = r.tasks || [];
       node._dailyTasks = tasks;
+      /* 合并显示：把每日任务项直接插进阶段任务列表的同一分组里（带「每日」小标记），
+         若主列表原本显示「还没有任务」占位，则移除它。 */
+      var mainList = node.querySelector('.st-md-list');
+      var empty = mainList && mainList.querySelector('.empty');
+      if (tasks.length && empty) empty.remove();
       box.innerHTML = tasks.length ? tasks.map(function (t) {
         return '<label class="st-md-task st-md-pick"><input type="checkbox" class="st-pick-daily" value="' + esc(t.id) + '"' + (t.locked ? ' disabled' : '') + ' /> '
           + '<span>' + esc(t.title) + '</span>'
-          + '<small>' + esc(t.time || '') + ' · ' + (t.locked ? '契约锁定' : '当日任务') + '</small></label>';
-      }).join('') : '<div class="sd">这一天没有每日任务。</div>';
+          + '<small>' + esc(t.time || '') + ' · ' + (t.locked ? '契约锁定' : '每日任务') + '</small></label>';
+      }).join('') : '';
     }).catch(function () { if (box) box.textContent = '读取失败'; });
   }
 
@@ -381,7 +402,7 @@
         var desc = '确定清空 ' + keys[0] + ' 的 ' + all.length + ' 个每日任务吗？\n共花 ' + cost + ' 里程，只影响这一天。\n当前里程：' + s.points;
         Promise.resolve(ctx.confirmDialog ? ctx.confirmDialog('当日每日任务清空', desc) : true).then(function (yes) {
           if (!yes) return;
-          return Promise.resolve(api().dailyClear({ date: keys[0], tasks: all })).then(function (r) {
+          return Promise.resolve(dvCall('dailyClear', { date: keys[0], tasks: all })).then(function (r) {
             handleDailyResult(r, '已清空当日每日任务', node, keys[0]);
           });
         });
@@ -397,7 +418,7 @@
         if (sv) dpatch.time = sv;
         if (ev) dpatch.endTime = ev;
         if (!Object.keys(dpatch).length) { toast('至少填开始或结束时间', '', true); return; }
-        Promise.resolve(api().dailyBatch({ date: keys[0], tasks: picked, patch: dpatch })).then(function (r) {
+        Promise.resolve(dvCall('dailyBatch', { date: keys[0], tasks: picked, patch: dpatch })).then(function (r) {
           handleDailyResult(r, '已批量改当日每日任务', node, keys[0]);
         });
         return;
@@ -713,14 +734,13 @@
 
   /* 每日任务统计异步缓存：只拉没拉过的日期，避免每次 paint 都全量请求 */
   function refreshDaily() {
-    if (!api() || !api().dailyOverview) return;
     var keys = (ui.viewMode === 'week' ? weekGrid(ui.anchor) : monthGrid(ui.anchor)).cells
       .filter(function (c) { return c.inMonth; }).map(function (c) { return c.key; });
     if (!ui._dailyStat) ui._dailyStat = {};
     var todo = keys.filter(function (k) { return !ui._dailyStat[k]; });
     if (!todo.length) { paintDailyMarks(); return; }
     Promise.all(todo.map(function (k) {
-      return Promise.resolve(api().dailyOverview(k)).then(function (r) { return r && r.ok ? r.stat : null; }).catch(function () { return null; });
+      return dvCall('dailyOverview', k).then(function (r) { return r && r.ok ? r.stat : null; }).catch(function () { return null; });
     })).then(function (stats) {
       stats.forEach(function (st, i) { if (st) ui._dailyStat[todo[i]] = st; });
       paintDailyMarks();
@@ -777,9 +797,8 @@
 
   function refreshTimeline() {
     var days = timelineDays(); tlDays = days;
-    if (!api() || !api().dailyOverview) { drawTimeline(); return; }
     Promise.all(days.map(function (d) {
-      return Promise.resolve(api().dailyOverview(d.key)).then(function (r) { return r && r.ok ? r : null; }).catch(function () { return null; });
+      return dvCall('dailyOverview', d.key).then(function (r) { return r && r.ok ? r : null; }).catch(function () { return null; });
     })).then(function (list) {
       var seen = {}, out = [];
       list.forEach(function (r, i) {
@@ -834,7 +853,7 @@
       if (isStage) {
         r = await api().stageEdit({ id: t.id, time: patch.time, endTime: patch.endTime, password: mask.querySelector('#tl-pw').value });
       } else {
-        r = await api().dailyEdit({ date: day, task: { id: t.id, fromPlan: !!t.fromPlan, locked: !!t.locked }, patch: patch });
+        r = await dvCall('dailyEdit', { date: day, task: { id: t.id, fromPlan: !!t.fromPlan, locked: !!t.locked }, patch: patch });
       }
       if (r && r.needPassword) { toast('需要守护密码', r.reason || '', true); return; }
       mask.remove();
@@ -846,7 +865,7 @@
       refreshTimeline(); refreshDaily();
     };
     mask.querySelector('#tl-del').onclick = async function () {
-      var r = isStage ? await api().stageDelete(t.id) : await api().dailyDelete({ date: day, task: { id: t.id, fromPlan: !!t.fromPlan, locked: !!t.locked } });
+      var r = isStage ? await api().stageDelete(t.id) : await dvCall('dailyDelete', { date: day, task: { id: t.id, fromPlan: !!t.fromPlan, locked: !!t.locked } });
       mask.remove();
       if (r && r.ok === false) return toast('没删成', r.reason || r.message || '', true);
       toast('已删', '花 ' + (r && (r.deduction || r.deducted) || 10) + ' 里程');

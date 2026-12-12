@@ -652,74 +652,89 @@ function showGreetCard(g, carry) {
   setTimeout(() => { try { mask.remove(); } catch (_) {} }, 7000);
 }
 
-/* 修改名片和 ID：弹窗就地编辑 头像 / 昵称 / ID / 简介，保存走 api.profileUpdate。
-   与好友区那套卡片编辑器字段一致，但独立绑定，避免依赖 #view 的渲染上下文。 */
+/* 修改名片和 ID：直接用名片字段 —— 头像 / 昵称 / ID / 生日 / 性别 / 省市。
+   保存走 api.profileUpdate；独立绑定，避免依赖 #view 的渲染上下文。 */
 function openCardEditor() {
   const p = (state && state.profile) || {};
   const SID = window.PQSocialId;
-  const presets = (typeof AVATARS !== 'undefined' && AVATARS) || ['我', '刺', '韧', '锐', '静', '野', '稳', '光', '风', '山', '海', '星'];
+  const SET = window.PQProfileSetup;
+  const REGIONS = (SET && SET.REGIONS) || {};
+  const GENDERS = (SET && SET.GENDERS) || ['保密', '男', '女'];
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   let draftImg = p.avatarImg || '';
+  const provOpts = ['<option value="">省份 / 地区（选填）</option>'].concat(
+    Object.keys(REGIONS).map((k) => '<option value="' + esc(k) + '"' + (k === p.province ? ' selected' : '') + '>' + esc(k) + '</option>')).join('');
+  const cityOpts = ['<option value="">城市（选填）</option>'].concat(
+    (REGIONS[p.province] || []).map((c) => '<option value="' + esc(c) + '"' + (c === p.city ? ' selected' : '') + '>' + esc(c) + '</option>')).join('');
+  const genderOpts = GENDERS.map((g) => '<option value="' + esc(g) + '"' + (g === (p.gender || '保密') ? ' selected' : '') + '>' + esc(g) + '</option>').join('');
   mask.innerHTML = '<div class="modal" style="width:460px"><h3>修改名片和 ID</h3>' +
-    '<div class="pq-card-edit-avatar" id="pq-ce-avatar">' + (draftImg ? '<img src="' + esc(draftImg) + '" alt="头像" />' : esc(p.avatar || '我')) + '</div>' +
-    '<div class="pq-card-edit-faces" id="pq-ce-faces">' + presets.map((a) =>
-      '<button type="button" class="pq-scard-face' + (!draftImg && a === (p.avatar || '我') ? ' sel' : '') + '" data-v="' + esc(a) + '">' + esc(a) + '</button>').join('') +
-    '<label class="pq-scard-face upload" title="上传自定义头像（自动压缩，只存本机）">＋<input type="file" id="pq-ce-file" accept="image/*" hidden /></label></div>' +
+    '<div class="pq-card-edit-avatar" id="pq-ce-avatar">' + (draftImg ? '<img src="' + esc(draftImg) + '" alt="头像" />' : esc(p.avatar || '我')) +
+    '<label class="pq-ce-upload-lb" title="上传自定义头像（自动压缩，只存本机）">换图<input type="file" id="pq-ce-file" accept="image/*" hidden /></label></div>' +
     '<div class="pq-card-edit-fields">' +
     '<label>昵称 <input class="input" id="pq-ce-name" maxlength="12" value="' + esc(p.name || '我') + '" /></label>' +
-    '<label>ID <input class="input" id="pq-ce-id" maxlength="16" value="' + esc(p.socialId || '') + '" placeholder="2~16 字" /></div>' +
-    '<label class="pq-card-edit-bio">简介 <input class="input" id="pq-ce-bio" maxlength="80" value="' + esc(p.bio || '') + '" placeholder="一句话介绍自己（选填）" /></label>' +
+    '<label>ID <input class="input" id="pq-ce-id" maxlength="16" value="' + esc(p.socialId || '') + '" placeholder="2~16 字" /></label>' +
+    '<label>生日 <input type="date" class="input" id="pq-ce-birth" value="' + esc(p.birthday || '') + '" /></label>' +
+    '<label>性别 <select class="input" id="pq-ce-gender">' + genderOpts + '</select></label>' +
+    '<label>省份 <select class="input" id="pq-ce-prov">' + provOpts + '</select></label>' +
+    '<label>城市 <select class="input" id="pq-ce-city">' + cityOpts + '</select></label>' +
+    '</div>' +
     '<div class="btn-row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" id="pq-ce-cancel">取消</button><button class="btn" id="pq-ce-save">保存</button></div>' +
-    '<div class="sd" style="margin-top:8px">ID 是别人加你 / 军团 / 海报里看到的名字；图片压到 96×96 只存本机，不上传。</div></div>';
+    '<div class="sd" style="margin-top:8px">ID 是别人加你 / 军团 / 海报里看到的名字；省市和生日只用于生成你的名片气质，图片压到 96×96 只存本机，不上传。</div></div>';
   $('#modal-root').appendChild(mask);
   const av = mask.querySelector('#pq-ce-avatar');
-  mask.querySelectorAll('#pq-ce-faces .pq-scard-face[data-v]').forEach((b) => {
-    b.onclick = () => {
-      mask.querySelectorAll('#pq-ce-faces .pq-scard-face').forEach((x) => x.classList.remove('sel'));
-      b.classList.add('sel'); draftImg = '';
-      if (av) av.textContent = b.dataset.v;
-    };
-  });
-  const file = mask.querySelector('#pq-ce-file');
-  if (file) file.onchange = () => {
-    const f = file.files && file.files[0];
-    if (!f || !/^image\//.test(f.type)) return toast('这张不是图片', '', true);
-    const rd = new FileReader();
-    rd.onload = () => {
-      const im = new Image();
-      im.onload = () => {
-        const c = document.createElement('canvas'); c.width = c.height = 96;
-        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 96, 96);
-        const side = Math.min(im.width, im.height);
-        g.drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, 0, 0, 96, 96);
-        draftImg = c.toDataURL('image/jpeg', 0.72);
-        if (av) av.innerHTML = '<img src="' + draftImg + '" alt="头像" />';
-        mask.querySelectorAll('#pq-ce-faces .pq-scard-face').forEach((x) => x.classList.remove('sel'));
-      };
-      im.src = rd.result;
-    };
-    rd.readAsDataURL(f);
+  /* 省市联动 */
+  const provSel = mask.querySelector('#pq-ce-prov');
+  const citySel = mask.querySelector('#pq-ce-city');
+  if (provSel && citySel) provSel.onchange = () => {
+    const cities = (REGIONS[provSel.value] || []).slice();
+    citySel.innerHTML = ['<option value="">城市（选填）</option>'].concat(cities.map((c) => '<option value="' + esc(c) + '">' + esc(c) + '</option>')).join('');
   };
+  const bindAvatarFile = () => {
+    const file = mask.querySelector('#pq-ce-file');
+    if (!file) return;
+    file.onchange = () => {
+      const f = file.files && file.files[0];
+      if (!f || !/^image\//.test(f.type)) return toast('这张不是图片', '', true);
+      const rd = new FileReader();
+      rd.onload = () => {
+        const im = new Image();
+        im.onload = () => {
+          const c = document.createElement('canvas'); c.width = c.height = 96;
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 96, 96);
+          const side = Math.min(im.width, im.height);
+          g.drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, 0, 0, 96, 96);
+          draftImg = c.toDataURL('image/jpeg', 0.72);
+          if (av) av.innerHTML = '<img src="' + draftImg + '" alt="头像" /><label class="pq-ce-upload-lb" title="换图">换图<input type="file" id="pq-ce-file" accept="image/*" hidden /></label>';
+          bindAvatarFile();
+        };
+        im.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+    };
+  };
+  bindAvatarFile();
   mask.querySelector('#pq-ce-cancel').onclick = () => mask.remove();
   mask.addEventListener('click', (e) => { if (e.target === mask) mask.remove(); });
   mask.querySelector('#pq-ce-save').onclick = async () => {
     const patch = {
       name: mask.querySelector('#pq-ce-name').value.trim() || '我',
-      bio: mask.querySelector('#pq-ce-bio').value.trim(),
+      gender: mask.querySelector('#pq-ce-gender').value,
+      birthday: mask.querySelector('#pq-ce-birth').value,
+      province: provSel ? provSel.value : '',
+      city: citySel ? citySel.value : '',
     };
     const sid = SID && SID.normId ? SID.normId(mask.querySelector('#pq-ce-id').value) : mask.querySelector('#pq-ce-id').value.trim();
     if (sid) patch.socialId = sid;
-    const faceSel = mask.querySelector('#pq-ce-faces .pq-scard-face.sel[data-v]');
-    if (faceSel && !draftImg) patch.avatar = faceSel.dataset.v;
     if (draftImg) patch.avatarImg = draftImg;
     const r = await api.profileUpdate(patch);
     if (r && r.ok === false) return toast('没存成', r.message || '', true);
     if (state && state.profile) {
-      state.profile.name = patch.name;
-      state.profile.bio = patch.bio;
+      Object.assign(state.profile, {
+        name: patch.name, gender: patch.gender, birthday: patch.birthday,
+        province: patch.province, city: patch.city,
+      });
       if (patch.socialId) state.profile.socialId = patch.socialId;
-      if (patch.avatar) state.profile.avatar = patch.avatar;
       if (patch.avatarImg) state.profile.avatarImg = patch.avatarImg;
     }
     mask.remove();
@@ -12489,26 +12504,7 @@ async function boot() {
   setInterval(() => {
     if (currentView === 'today' && !document.hidden) api.getState().then((s) => ((state = s), renderToday(), updateSideCard()));
   }, 60000);
-  /* v5.7 压力表（位置三）：只在特定时刻弹一次预警灯，按天去重，可就地关 */
-  setInterval(() => {
-    if (document.hidden || currentView !== 'today') return;
-    if (typeof api.pressureMaybePrompt !== 'function') return;
-    api.pressureMaybePrompt().then((r) => {
-      if (!r || !r.show || !r.signal) return;
-      const sig = r.signal;
-      if (window.PQAlly && typeof window.PQAlly.card === 'function') {
-        window.PQAlly.card('warn', {
-          title: sig.number,
-          body: sig.human,
-          mood: sig.level === 'critical' ? 'worried' : 'nagging',
-        });
-      } else if (typeof toast === 'function') {
-        toast(sig.number, sig.human, false);
-      }
-      /* 记录已亮过，避免重复弹（后端按天去重也会兜底） */
-      if (state && state.adaptive) state.adaptive.lastPromptDay = r.day;
-    }).catch(() => {});
-  }, 90 * 1000);
+
 
   // 动态图标（安卓）：有任务进行中 → 启动图标 6 色循环（安卓系统限制，只能步进切换）；
   // 桌面版的顺滑变色由主进程处理，这里只走 Capacitor 插件。
