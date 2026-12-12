@@ -148,6 +148,8 @@ function defaultData() {
     rules: { list: [], lastFired: {}, enabled: true, archive: {} },
     /* 守护密码找回三重保险（提示 / 恢复码 / 邮箱熔断） */
     guardPassword: {},
+    /* v5.7 自适应算法：压力表面板开关（就地可关）+ 预警去重 + 滞回计数 */
+    adaptive: { pressureEnabled: true, lastPromptDay: '', pending: { up: 0, down: 0 }, lastComputeDay: '', level: 'normal' },
   };
 }
 
@@ -171,6 +173,9 @@ function normalize(d) {
   out.guardian = { ...base.guardian, ...(d?.guardian && typeof d.guardian === 'object' ? d.guardian : {}) };
   out.guardPassword = (typeof window !== 'undefined' && window.PQGuardRecovery)
     ? window.PQGuardRecovery.ensure(d?.guardPassword) : (d?.guardPassword || {});
+  const adBase = base.adaptive || { pressureEnabled: true, lastPromptDay: '', pending: { up: 0, down: 0 }, lastComputeDay: '', level: 'normal' };
+  out.adaptive = { ...adBase, ...(d?.adaptive && typeof d.adaptive === 'object' ? d.adaptive : {}) };
+  out.adaptive.pending = { ...adBase.pending, ...((d?.adaptive && d.adaptive.pending) || {}) };
   out.shop = { items: Array.isArray(d?.shop?.items) ? d.shop.items : [], history: Array.isArray(d?.shop?.history) ? d.shop.history : [], seeded: !!d?.shop?.seeded };
   out.goals = Array.isArray(d?.goals) ? d.goals : [];
   out.contracts = Array.isArray(d?.contracts) ? d.contracts : [];
@@ -256,8 +261,11 @@ const guardian = {
 const STORE_KEY = 'planquest-data-v1';
 let data = null;
 let saveTimer = null;
+let _adaptiveObserveAt = 0;
 function saveNow() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) { console.error('[store] 保存失败', e); }
+  /* v5.7：行为事件采集（节流，失败静默，不阻塞主流程） */
+  try { if (window.PQPressure && data && Date.now() - _adaptiveObserveAt > 60000) { _adaptiveObserveAt = Date.now(); window.PQPressure.observe(data, Date.now()).catch(() => {}); } } catch (e) {}
   guardian.setPoints(data.profile.points || 0);
   // 本地优先：本地写完后再排一次云端同步（未登录/离线时为空操作）
   if (window.PQCloud && typeof window.PQCloud.notifyLocalChange === 'function') {
@@ -491,6 +499,7 @@ function snapshot() {
     stageTasks: data.stageTasks || [],
     stageEscalation: data.stageEscalation || null,
     dailyOverrides: data.dailyOverrides || {},
+    adaptive: data.adaptive || { pressureEnabled: true, level: 'normal' },
     overwrite: PO() ? PO().publicState(data.overwrite, Date.now()) : data.overwrite,
     sin: PK() ? PK().publicSin(data.sin, Date.now(), skinNow()) : data.sin,
     penalty: (() => {
@@ -1204,7 +1213,7 @@ function filterDataByScope(src, scope) {
     out.plans = [];
     out.contractProjects = [];
     out.log = {};
-    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation', 'dailyOverrides']) delete out[k];
+    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation', 'dailyOverrides', 'adaptive']) delete out[k];
     return out;
   }
   if (scope === 'stage') {
@@ -2309,3 +2318,27 @@ try { moodBoot(); } catch (_) {}
 setInterval(reminderTick, 30 * 1000);
 setInterval(function () { try { rulesTick(); } catch (e) {} }, 60 * 1000);
 setTimeout(reminderTick, 3000);
+/* v5.7 自适应算法初始化：后端 + 迁移 + 日级重算（静默期冻结由算法内部判定） */
+function initAdaptive() {
+  try {
+    if (!window.PQPressure || !window.PQAdaptive) return;
+    window.PQPressure.attach();
+    var A = window.PQAdaptive;
+    var ver = A.PQData.currentVersion();
+    if (ver < A.CONST.TARGET_VERSION) A.PQData.migrate(ver, A.CONST.TARGET_VERSION).catch(function () {});
+    var today = new Date().toISOString().slice(0, 10);
+    if (data.adaptive && data.adaptive.lastComputeDay !== today) {
+      Promise.resolve(window.PQPressure.observe(data, Date.now()))
+        .then(function () { return A.userLoadRisk(Date.now(), {}); })
+        .then(function (rec) { return A.applyLoadLevel(rec, { now: Date.now(), pending: data.adaptive.pending }); })
+        .then(function (r) {
+          if (r && r.pending) data.adaptive.pending = r.pending;
+          if (r && r.level) data.adaptive.level = r.level;
+          data.adaptive.lastComputeDay = today;
+          saveNow();
+        })
+        .catch(function () { data.adaptive.lastComputeDay = today; });
+    }
+  } catch (e) {}
+}
+setTimeout(initAdaptive, 4000);

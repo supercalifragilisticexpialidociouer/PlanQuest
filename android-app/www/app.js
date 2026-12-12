@@ -1922,6 +1922,7 @@ function openPlanForm(plan, contractId) {
   mask.innerHTML = `
     <div class="modal">
       <h2>${contract ? `新建契约任务${contractProj ? ` · ${esc(contractProj.title)}` : ''}` : plan ? '编辑计划' : '新建计划'}</h2>${contract ? '<div class="form-hint" style="margin-bottom:6px;color:var(--amber)">契约任务：创建不扣里程，设置和普通计划一样；出现在「今日」带金边。一旦创建就不可修改、不可停用，到期前也不可删除——想清楚再点保存。</div>' : ''}
+      ${plan && !contract ? '<div id="plan-pressure" class="plan-pressure" aria-live="polite"></div>' : ''}
       <div class="form-row">
         <label class="form-label">计划名称</label>
         <input class="input" id="f-title" maxlength="30" placeholder="例如：晨间阅读" value="${esc(draft.title)}"/>
@@ -1992,6 +1993,21 @@ function openPlanForm(plan, contractId) {
     </div>`;
 
   $('#modal-root').appendChild(mask);
+  /* v5.7 压力表（位置二）：任务级、非常驻、可就地关。加载失败静默。 */
+  if (plan && !contract) {
+    (async () => {
+      try {
+        if (typeof api.pressureTask !== 'function') return;
+        const sig = await api.pressureTask(plan);
+        const box = mask.querySelector('#plan-pressure');
+        if (!box) return;
+        if (sig && sig.off) { box.style.display = 'none'; return; }
+        if (!sig || !sig.show) { box.style.display = 'none'; return; }
+        renderPressureGauge(box, sig, plan);
+        bindPressureGauge(box, sig, plan, mask);
+      } catch (e) {}
+    })();
+  }
   const fp = mask.querySelector('#f-pastelink');
   if (fp) fp.onclick = () => { mask.remove(); planFilePasteLink(); };
 
@@ -6993,6 +7009,42 @@ function bindUpdatePanel() {
   };
 }
 
+
+/* ===== v5.7 压力表 UI 辅助（位置二：任务级，非常驻，可就地关） ===== */
+function renderPressureGauge(box, sig, plan) {
+  const tone = sig.level === 'critical' ? 'crit' : sig.level === 'strained' ? 'high' : 'mid';
+  const acts = (sig.actions || []).map((a) =>
+    '<button type="button" class="pg-act" data-pgact="' + a.id + '">' + esc(a.label) + '</button>').join('');
+  box.className = 'plan-pressure pg-' + tone;
+  box.innerHTML =
+    '<div class="pg-head"><span class="pg-dot"></span><span class="pg-label">这个任务的压力</span>' +
+    '<button type="button" class="pg-off" title="关掉后不再显示这类压力提示">不想看这个</button></div>' +
+    '<div class="pg-body"><div class="pg-num">' + esc(sig.number) + '</div>' +
+    '<div class="pg-human">' + esc(sig.human) + '</div>' +
+    (acts ? '<div class="pg-acts">' + acts + '</div>' : '') + '</div>';
+}
+function bindPressureGauge(box, sig, plan, mask) {
+  const off = box.querySelector('.pg-off');
+  if (off) off.onclick = async () => {
+    try { if (typeof api.pressureSetEnabled === 'function') await api.pressureSetEnabled(false); } catch (e) {}
+    box.style.display = 'none';
+    if (typeof toast === 'function') toast('关掉了', '这类压力提示以后都不再出现；想恢复去设置页。', false);
+  };
+  box.querySelectorAll('[data-pgact]').forEach((b) => {
+    b.onclick = () => {
+      const id = b.getAttribute('data-pgact');
+      const help = (window.PQPressure && window.PQPressure.ACTION_HELP && window.PQPressure.ACTION_HELP[id]) || '';
+      if (id === 'now' && typeof toast === 'function') {
+        toast('就十分钟', help || '现在做十分钟，做不下去再停。', false);
+      } else if (typeof toast === 'function') {
+        toast('这么办', help || '按你的节奏来，别硬扛。', false);
+      }
+      /* 动作只给人话指引，不偷偷改任务数据——用户保有决定权 */
+    };
+  });
+}
+
+
 function renderSettings() {
   const s = state.settings;
   const bootForce = (state.plans || []).some((p) => p && p.when === 'boot' && p.enabled !== false);
@@ -7198,6 +7250,13 @@ function renderSettings() {
           <option value="light" ${s.theme === 'light' ? 'selected' : ''}>浅色</option>
         </select>
       </div>
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">压力提示</div>
+          <div class="sd">任务里的压力提示只在工作量明显异常时出现，不会常驻、不显示百分比、也不会评价你这个人。关掉后 everywhere 都不再出现；想恢复在这里打开。</div>
+        </div>
+        <div class="switch ${(state.adaptive && state.adaptive.pressureEnabled !== false) ? 'on' : ''}" data-pg-set="pressure"></div>
+      </div>
     </div>${renderShopPanel()}
 
     <div class="panel">
@@ -7269,7 +7328,15 @@ function renderSettings() {
     if (!Guide.isActive()) Guide.start();
   };
 
-  $$('[data-set]').forEach((el) => {
+  $('[data-pg-set]').forEach((el) => {
+    el.onclick = async () => {
+      const on = !el.classList.contains('on');
+      try { if (typeof api.pressureSetEnabled === 'function') await api.pressureSetEnabled(on); } catch (e) {}
+      el.classList.toggle('on', on);
+      if (typeof toast === 'function') toast(on ? '压力提示已开' : '压力提示已关', on ? '只在异常时提醒，不会打扰。' : '以后不再出现这类提示。', false);
+    };
+  });
+  $('[data-set]').forEach((el) => {
     el.onclick = async () => {
       const key = el.dataset.set;
       const turningOn = !el.classList.contains('on');
@@ -12456,6 +12523,26 @@ async function boot() {
   setInterval(() => {
     if (currentView === 'today' && !document.hidden) api.getState().then((s) => ((state = s), renderToday(), updateSideCard()));
   }, 60000);
+  /* v5.7 压力表（位置三）：只在特定时刻弹一次预警灯，按天去重，可就地关 */
+  setInterval(() => {
+    if (document.hidden || currentView !== 'today') return;
+    if (typeof api.pressureMaybePrompt !== 'function') return;
+    api.pressureMaybePrompt().then((r) => {
+      if (!r || !r.show || !r.signal) return;
+      const sig = r.signal;
+      if (window.PQAlly && typeof window.PQAlly.card === 'function') {
+        window.PQAlly.card('warn', {
+          title: sig.number,
+          body: sig.human,
+          mood: sig.level === 'critical' ? 'worried' : 'nagging',
+        });
+      } else if (typeof toast === 'function') {
+        toast(sig.number, sig.human, false);
+      }
+      /* 记录已亮过，避免重复弹（后端按天去重也会兜底） */
+      if (state && state.adaptive) state.adaptive.lastPromptDay = r.day;
+    }).catch(() => {});
+  }, 90 * 1000);
 
   // 动态图标（安卓）：有任务进行中 → 启动图标 6 色循环（安卓系统限制，只能步进切换）；
   // 桌面版的顺滑变色由主进程处理，这里只走 Capacitor 插件。

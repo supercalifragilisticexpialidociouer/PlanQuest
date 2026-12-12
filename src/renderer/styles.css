@@ -3125,3 +3125,20 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .pq-share-opt b{font-size:14px}
 .pq-share-opt span{font-size:11.5px;color:var(--text-3);line-height:1.5}
 @media (max-width:640px){#st-timeline{height:260px}.st-cell-daily{font-size:8px}}
+
+
+/* ===== v5.7 压力表（任务级、非常驻、可就地关） ===== */
+.plan-pressure{margin:2px 0 12px;border:1px solid var(--line,rgba(255,255,255,.12));border-left:3px solid var(--amber,#d89a3a);border-radius:10px;background:rgba(216,154,58,.05);padding:10px 12px;font-size:12.5px}
+.plan-pressure.pg-high{border-left-color:#e0674c;background:rgba(224,103,76,.06)}
+.plan-pressure.pg-crit{border-left-color:#c0443a;background:rgba(192,68,58,.07)}
+.pg-head{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.pg-dot{width:7px;height:7px;border-radius:50%;background:var(--amber,#d89a3a);flex:none}
+.pg-high .pg-dot{background:#e0674c}.pg-crit .pg-dot{background:#c0443a}
+.pg-label{font-weight:600;color:var(--text);font-size:12px}
+.pg-off{margin-left:auto;background:none;border:none;color:var(--text-3);font-size:11px;cursor:pointer;font-family:inherit;padding:2px 4px;text-decoration:underline;text-underline-offset:2px}
+.pg-off:hover{color:var(--text)}
+.pg-body .pg-num{font-weight:700;color:var(--text);font-size:13px;margin-bottom:3px}
+.pg-body .pg-human{color:var(--text-2,#b9b9b9);line-height:1.6;overflow-wrap:anywhere}
+.pg-acts{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+.pg-act{background:rgba(255,255,255,.04);border:1px solid var(--line,rgba(255,255,255,.12));border-radius:7px;padding:5px 10px;color:var(--text);font-size:11.5px;cursor:pointer;font-family:inherit}
+.pg-act:hover{border-color:var(--accent-2,#7c6cff);background:rgba(124,108,255,.08)}
