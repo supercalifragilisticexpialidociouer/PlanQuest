@@ -3117,4 +3117,11 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .st-md-daily-list{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 .st-md-daily-ctrl{display:flex;gap:8px;margin-top:8px}
 .st-md-daily-ctrl .input{flex:1;min-width:0}
+
+/* 统一分享入口：图片 / 链接二选一 */
+.pq-share-choice{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.pq-share-opt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:10px;background:rgba(255,255,255,.02);color:var(--text);text-align:left;cursor:pointer;font-family:inherit;transition:border-color .15s,background .15s}
+.pq-share-opt:hover{border-color:var(--accent-2,#7c6cff);background:rgba(124,108,255,.08)}
+.pq-share-opt b{font-size:14px}
+.pq-share-opt span{font-size:11.5px;color:var(--text-3);line-height:1.5}
 @media (max-width:640px){#st-timeline{height:260px}.st-cell-daily{font-size:8px}}

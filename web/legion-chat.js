@@ -324,11 +324,13 @@
   function cleanLink(raw) {
     if (!raw || typeof raw !== 'object') return null;
     if (raw.kind === 'plan') {
+      const version = Number(raw.v) || 1;
+      if (version > 2) return null; // 未知版本的计划包不按旧格式解
       const name = String(raw.name || '计划包').slice(0, 40);
       const text = String(raw.text || '');
       if (text.length < 20 || text.length > 60000) return null;
       const count = Math.max(0, Math.min(9999, Number(raw.count) || 0));
-      return { kind: 'plan', name, count, text };
+      return { kind: 'plan', name, count, text, version };
     }
     const inv = cleanInvite(raw);
     return inv ? { ...inv, kind: 'room' } : null;
@@ -413,25 +415,25 @@
       const port = Number(i.port) || 0;
       const code = String(i.code || '').trim().slice(0, 8);
       if (!ip || !port || !code) return '';
-      return `pq://room?ip=${encodeURIComponent(ip)}&port=${port}&code=${encodeURIComponent(code)}`;
+      return `pq://room?v=2&ip=${encodeURIComponent(ip)}&port=${port}&code=${encodeURIComponent(code)}`;
     }
     if (kind === 'legion') {
       const code = String(i.code || '').trim().slice(0, 8);
       if (i.net === 'p2p') {
         const inv = String(i.invite || '');
         if (!inv) return '';
-        return `pq://legion?net=p2p&code=${encodeURIComponent(code)}&invite=${encodeURIComponent(inv)}`;
+        return `pq://legion?v=2&net=p2p&code=${encodeURIComponent(code)}&invite=${encodeURIComponent(inv)}`;
       }
       const ip = String(i.ip || '').trim();
       const port = Number(i.port) || 0;
       if (!ip || !code) return '';
-      return `pq://legion?net=lan&ip=${encodeURIComponent(ip)}&port=${port || 0}&code=${encodeURIComponent(code)}`;
+      return `pq://legion?v=2&net=lan&ip=${encodeURIComponent(ip)}&port=${port || 0}&code=${encodeURIComponent(code)}`;
     }
     if (kind === 'pk') {
       /* PK 挑战券链接：m=matchId, t=创建时间, n=发起人, d=天数, r=对手战力 */
       const m = String(i.matchId || i.m || '').trim().slice(0, 60);
       if (!m) return '';
-      return `pq://pk?m=${encodeURIComponent(m)}&t=${Number(i.t) || Date.now()}&n=${encodeURIComponent(i.name || i.n || '搭档')}&d=${Number(i.days || i.d) || 3}&r=${Number(i.rate || i.r) || 0}`;
+      return `pq://pk?v=2&m=${encodeURIComponent(m)}&t=${Number(i.t) || Date.now()}&n=${encodeURIComponent(i.name || i.n || '搭档')}&d=${Number(i.days || i.d) || 3}&r=${Number(i.rate || i.r) || 0}`;
     }
     if (kind === 'aci') {
       /* 阿刺状态链接：短字段，好友 / 军团 / 自习房共用一条 pq:// 文本 */
@@ -440,7 +442,7 @@
       const sn = String(i.skinName || '仙人掌').slice(0, 12);
       const m = String(i.mood || 'idle').slice(0, 20);
       const t = String(i.line || '').slice(0, 40);
-      return `pq://aci?n=${encodeURIComponent(n)}&s=${encodeURIComponent(s)}&sn=${encodeURIComponent(sn)}&m=${encodeURIComponent(m)}&c=${Math.max(0, Number(i.streak || i.combo) || 0)}&l=${Math.max(0, Number(i.level) || 0)}&p=${Number(i.points) || 0}&t=${encodeURIComponent(t)}`;
+      return `pq://aci?v=2&n=${encodeURIComponent(n)}&s=${encodeURIComponent(s)}&sn=${encodeURIComponent(sn)}&m=${encodeURIComponent(m)}&c=${Math.max(0, Number(i.streak || i.combo) || 0)}&l=${Math.max(0, Number(i.level) || 0)}&p=${Number(i.points) || 0}&t=${encodeURIComponent(t)}`;
     }
     return '';
   }
@@ -457,15 +459,19 @@
         q[kv.slice(0, at)] = decodeURIComponent(kv.slice(at + 1));
       } catch (_) {}
     }
+    /* 链路版本：老链接没有 v，按 v1 解；未知高版本拒绝，避免误读 */
+    const verRaw = Number(q.v) || 1;
+    if (verRaw > 2) return null;
+    const version = verRaw;
     if (kind === 'room') {
       const inv = cleanInvite({ ip: q.ip, port: q.port, code: q.code });
-      return inv ? { ...inv, kind: 'room' } : null;
+      return inv ? { ...inv, kind: 'room', version } : null;
     }
     if (kind === 'pk') {
       const matchId = String(q.m || '').slice(0, 60);
       if (!matchId) return null;
       return {
-        kind: 'pk', matchId,
+        kind: 'pk', matchId, version,
         t: Number(q.t) || 0,
         name: String(q.n || '搭档').slice(0, 16),
         days: Math.min(7, Math.max(1, Number(q.d) || 3)),
@@ -474,7 +480,7 @@
     }
     if (kind === 'aci') {
       return {
-        kind: 'aci',
+        kind: 'aci', version,
         name: String(q.n || '阿刺').slice(0, 16),
         skinId: String(q.s || 'cactus').slice(0, 20),
         skinName: String(q.sn || '仙人掌').slice(0, 12),
@@ -488,9 +494,9 @@
     const code = String(q.code || '').slice(0, 8);
     if (q.net === 'p2p') {
       if (!q.invite) return null;
-      return { kind: 'legion', net: 'p2p', code, invite: String(q.invite).slice(0, 6000) };
+      return { kind: 'legion', net: 'p2p', code, version, invite: String(q.invite).slice(0, 6000) };
     }
-    return { kind: 'legion', net: 'lan', ip: String(q.ip || '').slice(0, 40), port: Number(q.port) || 0, code };
+    return { kind: 'legion', net: 'lan', ip: String(q.ip || '').slice(0, 40), port: Number(q.port) || 0, code, version };
   }
 
   /* 把正文切成「文字段 / 链接段」，界面据此渲染卡片 */

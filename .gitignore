@@ -35,3 +35,4 @@ tauri-app/node_modules/
 .pq-gitee-token
 .pq-rel-id
 .pq-upload-body.json
+.pq-last-pushed-sha

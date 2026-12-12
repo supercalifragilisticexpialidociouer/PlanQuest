@@ -341,6 +341,43 @@ async function copyPlansLinks() {
   } catch (_) { showTextLinkDialog(link, `${plans.length} 项计划`); }
 }
 
+
+/* 统一分享入口：图片 / 链接二选一，避免两个并列按钮让用户困惑 */
+function openShareChooser(plans, title) {
+  const arr = Array.isArray(plans) ? plans : [plans];
+  if (!arr.length) return toast('没有可分享的计划', '', true);
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:420px">
+      <h2>分享${title ? ' · ' + esc(title) : ''}</h2>
+      <p class="form-hint">选一种方式发给朋友：图片适合晒进度，链接适合让对方粘贴后直接导入计划。</p>
+      <div class="pq-share-choice">
+        <button type="button" class="pq-share-opt" data-share-way="image">
+          <b>发图片</b><span>生成打卡海报，公开哪些字段由你逐项勾选</span>
+        </button>
+        <button type="button" class="pq-share-opt" data-share-way="link">
+          <b>复制链接</b><span>生成文本链接，对方粘贴到 PlanQuest 即可预览导入</span>
+        </button>
+      </div>
+      <div class="form-foot"><button class="btn ghost" data-share-way="cancel">取消</button></div>
+    </div>`;
+  $('#modal-root').appendChild(mask);
+  mask.addEventListener('click', async (e) => {
+    const way = e.target.closest('[data-share-way]')?.dataset.shareWay;
+    if (!way) return;
+    mask.remove();
+    if (way === 'image') { openSharePanel(arr); return; }
+    if (way !== 'link') return;
+    const link = window.PQTextLink ? PQTextLink.planLink(arr) : '';
+    if (!link) return toast('链接生成失败', '', true);
+    try {
+      await api.clipboardWrite(link);
+      toast('链接已复制', '发到微信，对方粘贴即可预览导入', false);
+    } catch (_) { showTextLinkDialog(link, `${arr.length} 项计划`); }
+  });
+}
+
 /* 预览并导入一个文本链接载荷 */
 async function handleTextLinkPayload(payload) {
   const d = PQTextLink.describe(payload);
@@ -1734,7 +1771,7 @@ function renderPlans() {
       <div class="pc-foot">
         <span class="pc-chip">${p.contract ? `契约任务 · ${proj ? (proj.expired ? `已到期（${proj.endDate}）` : `${proj.endDate} 到期，此前不可删除`) : ''} · 创建不扣里程 · 创建后不可修改` : p.temp ? '时段结束后失效 · 明天自动删除' : p.when === 'boot' ? '开机后自动弹窗提醒（已强制开机自启）' : p.enabled ? '到点自动弹窗提醒' : '提醒已关闭'}</span>
         <div class="pc-ops">${immutable ? '<span class="cp-tag" title="契约任务创建后不可修改">不可改</span>' : `<button class="icon-btn" data-edit="${p.id}" title="编辑">${uiIcon('edit')}</button>`}
-          <button class="icon-btn" data-planlink="${p.id}" title="复制链接（发微信，对方粘贴即可导入）">${uiIcon('link')}</button>
+          <button class="icon-btn" data-shareplan="${p.id}" title="分享（发图片或复制链接）">${uiIcon('link')}</button>
           ${locked ? '<span class="cp-tag" title="契约未到期，任务不可删除">不可删</span>' : `<button class="icon-btn del" data-del="${p.id}" title="删除"></button>`}
         </div>
       </div>
@@ -1751,7 +1788,7 @@ function renderPlans() {
       <div class="section-title">全部计划</div>
       <div style="display:flex;gap:8px">
                 <button class="btn ghost small" id="paste-plan-link" title="粘贴别人发来的「在planquest中打开…」文本链接，预览后导入">${uiIcon('link')} 粘贴链接</button>
-<button class="btn ghost small" id="copy-plan-links" title="可复制全部 / 普通 / 契约 / 阶段，或勾选部分">${uiIcon('link')} 复制链接</button>
+<button class="btn ghost small" id="share-plan-links" title="选发图片或复制链接，可勾选全部 / 普通 / 契约 / 阶段计划">${uiIcon('link')} 分享</button>
         <button class="btn" id="add-plan">＋ 新建计划</button>
       </div>
     </div>${state.plans.length ? `<div class="plan-grid">${cards}</div>` : `
@@ -1761,7 +1798,10 @@ function renderPlans() {
 
   $('#add-plan') && ($('#add-plan').onclick = () => openPlanForm());
   $('#empty-add2') && ($('#empty-add2').onclick = () => openPlanForm());
-  $('#copy-plan-links') && ($('#copy-plan-links').onclick = copyPlansLinks);
+  $('#share-plan-links') && ($('#share-plan-links').onclick = async () => {
+    const picked = await pickPlansDialog('分享计划 · 选择计划', 'link');
+    if (picked) openShareChooser(pickedToPlans(picked), `${picked.length} 项计划`);
+  });
   $('#paste-plan-link') && ($('#paste-plan-link').onclick = () => planFilePasteLink());
 
   $$('[data-toggle]').forEach((el) => {
@@ -1781,17 +1821,10 @@ function renderPlans() {
   $$('[data-edit]').forEach((el) => {
     el.onclick = () => openPlanForm(state.plans.find((p) => p.id === el.dataset.edit));
   });
-  $$('[data-planlink]').forEach((el) => {
-    el.onclick = async () => {
-      const p = state.plans.find((x) => x.id === el.dataset.planlink);
-      if (!p || !window.PQTextLink) return;
-      const link = PQTextLink.planLink([p]);
-      try {
-        await api.clipboardWrite(link);
-        toast('链接已复制', '发到微信，对方在 PlanQuest 里粘贴即可看到并导入', false);
-      } catch (_) {
-        showTextLinkDialog(link, p.title);
-      }
+  $('[data-shareplan]').forEach((el) => {
+    el.onclick = () => {
+      const p = state.plans.find((x) => x.id === el.dataset.shareplan);
+      if (p) openShareChooser([p], p.title);
     };
   });
     $$('[data-del]').forEach((el) => {
@@ -6389,14 +6422,14 @@ function renderStats() {
       <h3>分享</h3>
       <div class="sd" style="margin-bottom:10px">生成打卡海报或复制应用链接。海报内容<b>默认全部隐藏</b>，需要你在面板里逐项勾选才会显示。</div>
       <div class="row-btns">
-        <button class="btn small" id="open-share">生成分享海报</button>
+        <button class="btn small" id="open-share">分享</button>
       </div>
     </div>`;
 
   renderHeatmap();
   drawTrendChart();
   const shareBtn = $('#open-share');
-  if (shareBtn) shareBtn.onclick = openSharePanel;
+  if (shareBtn) shareBtn.onclick = () => openShareChooser(state.todayPlans || [], '今日进度');
   $('#print-calendar').onclick = () => api.exportCalendar();
   $('#export-csv').onclick = async () => {
     const r = await api.exportCsv();
@@ -6422,12 +6455,13 @@ function renderStats() {
 }
 
 /* 分享面板：把今日数据交给 PQShare，由面板里的勾选项决定画出哪些字段 */
-function openSharePanel() {
+function openSharePanel(plansOverride) {
   if (!window.PQShare) {
     toast('分享模块未加载', '', true);
     return;
   }
-  const plans = (state.todayPlans || []).map((p) => ({ title: p.title, done: p.status === 'done' }));
+  const src = (Array.isArray(plansOverride) && plansOverride.length) ? plansOverride : (state.todayPlans || []);
+  const plans = src.map((p) => ({ title: p.title, done: p.status === 'done' }));
   /* 只传「过程」数据。信誉分、等级、排名、可借额度这里一个都不给 ——
      海报那边也没有取它们的代码，privacy 不靠自觉，靠数据根本没到。 */
   const challengeDone = (state.contractProjects || []).filter((c) => c && c.expired && Number(c.progressPct) >= 100).length;
@@ -7513,7 +7547,7 @@ function renderSettings() {
   if (pfExport) pfExport.onclick = () => planFileExport();
   if (pfImport) pfImport.onclick = () => planFileImport();
   const shareSetBtn = $('#open-share-set');
-  if (shareSetBtn) shareSetBtn.onclick = () => openSharePanel();
+  if (shareSetBtn) shareSetBtn.onclick = () => openShareChooser(state.todayPlans || [], '今日进度');
   bindShopPanel();
   bindCloudPanel();
   bindVaultPanel();
@@ -9850,6 +9884,7 @@ async function forwardToRoom(what, send) {
     if (!okIt) return;
     const r = await send('分享一份计划：' + f.name, {
       kind: 'plan',
+      v: 2,
       name: f.name,
       count: f.count,
       text: f.text,
@@ -10062,7 +10097,7 @@ async function forwardToChannel(C, L, what) {
       `「${f.name}」共 ${f.count} 个计划，约 ${Math.round((f.bytes || 0) / 1024)} KB。计划里的备注会一起发出去，军团里所有人都能看到。`
     );
     if (!okIt) return;
-    const r = await C.send('分享一份计划：' + f.name, { link: { kind: 'plan', name: f.name, count: f.count, text: f.text } });
+    const r = await C.send('分享一份计划：' + f.name, { link: { kind: 'plan', v: 2, name: f.name, count: f.count, text: f.text } });
     if (r && r.ok) toast('计划已发到频道', '对方点「合并导入」即可，不会覆盖他本机数据');
     else toast('没发出去', (r && r.message) || '', true);
   } catch (_) {
