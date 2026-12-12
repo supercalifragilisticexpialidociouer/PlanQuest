@@ -874,6 +874,7 @@
       ? '<button class="pqs-btn primary" data-act="wechat">发微信好友</button>'
         + '<button class="pqs-btn primary" data-act="moments">发朋友圈</button>'
         + '<button class="pqs-btn ghost" data-act="save">保存海报</button>'
+        + '<button class="pqs-btn ghost" data-act="savehtml">保存 HTML</button>'
         + '<button class="pqs-btn ghost" data-act="copy">复制邀请链接</button>'
         + '<button class="pqs-btn ghost" data-act="copylink">复制内容链接</button>'
         + '<button class="pqs-btn ghost" data-act="copyposter">复制海报链接</button>'
@@ -882,6 +883,7 @@
       : '<button class="pqs-btn ghost" data-act="copy">复制邀请链接</button>'
         + '<button class="pqs-btn ghost" data-act="copylink">复制内容链接</button>'
         + '<button class="pqs-btn ghost" data-act="save">保存海报</button>'
+        + '<button class="pqs-btn ghost" data-act="savehtml">保存 HTML</button>'
         + '<button class="pqs-btn primary" data-act="share">分享</button>'
         + '<button class="pqs-btn ghost" data-act="copyposter">复制海报链接</button>'
         + '<button class="pqs-btn ghost" data-act="account">分享我的账号</button>'
@@ -1116,6 +1118,9 @@
     mask.querySelector('[data-act="save"]').addEventListener('click', function () {
       savePoster(canvas);
     });
+    mask.querySelector('[data-act="savehtml"]').addEventListener('click', function () {
+      savePosterHtml(canvas, { mode: mode });
+    });
 
     function bind(act, fn) {
       var el = mask.querySelector('[data-act="' + act + '"]');
@@ -1193,6 +1198,44 @@
     a.click();
     a.remove();
     toast('海报已保存');
+  }
+
+  /* 导出 HTML 版分享海报：自包含、离线可双击打开。
+   * 图片用 base64 内嵌，不依赖外部资源；附带一句话说明 + 回到 PlanQuest 的提示。
+   * 和 PNG 是同一张海报，只是换个容器，方便发到支持 HTML 的地方或留档。 */
+  function savePosterHtml(canvas, meta) {
+    try {
+      var dataUrl = canvas.toDataURL('image/png');
+      var d = new Date();
+      var stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+      var name = 'PlanQuest-海报-' + stamp + '.html';
+      var title = (meta && meta.mode === 'account') ? 'PlanQuest · 海报名片' : 'PlanQuest · 打卡海报';
+      var html = '<!doctype html>\n'
+        + '<html lang="zh-CN"><head><meta charset="utf-8">'
+        + '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        + '<title>' + title + '</title>'
+        + '<style>\n'
+        + '  :root{color-scheme:dark}\n'
+        + '  *{box-sizing:border-box}\n'
+        + '  body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;'
+        + 'gap:18px;background:#0e1020;color:#c9ced8;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:24px}\n'
+        + '  img{max-width:100%;width:min(420px,92vw);height:auto;border:1px solid rgba(255,255,255,.08);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.45)}\n'
+        + '  .cap{font-size:13px;color:#7b8494;text-align:center;line-height:1.7}\n'
+        + '  .cap b{color:#17cda8;font-weight:600}\n'
+        + '  .brand{font-size:11px;letter-spacing:.14em;color:#4c5464}\n'
+        + '</style></head><body>\n'
+        + '  <img alt="' + title + '" src="' + dataUrl + '">\n'
+        + '  <div class="cap">这张海报由 <b>PlanQuest</b> 生成 · 带刺、记仇、偶尔背锅<br>照片会定格，计划还得自己去做。</div>\n'
+        + '  <div class="brand">PLANQUEST</div>\n'
+        + '</body></html>\n';
+      var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (_) {} }, 4000);
+      toast('HTML 海报已保存', '双击即可离线打开');
+    } catch (e) { toast('HTML 导出失败', (e && e.message) || '', true); }
   }
 
   function shareNative(canvas, target) {

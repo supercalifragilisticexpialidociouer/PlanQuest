@@ -150,6 +150,13 @@ function defaultData() {
     guardPassword: {},
     /* v5.7 自适应算法：压力表面板开关（就地可关）+ 预警去重 + 滞回计数 */
     adaptive: { pressureEnabled: true, lastPromptDay: '', pending: { up: 0, down: 0 }, lastComputeDay: '', level: 'normal' },
+    /* .pqme 自适应数据（身份证 + 大脑）：profile / learned_params / settings。
+     * 随 data 一起存本地并纳入云同步；可导出/导入，与 .pqplan（事）单向分离。 */
+    me: (window.PQMe ? window.PQMe.defaultMe() : {
+      profile: { user_id: '', display_name: '我', timezone: 'Asia/Shanghai', locale: 'zh-CN', created_at: '' },
+      learned_params: { model_version: 'duration-calib-v1', alpha_type: {}, sample_counts: {}, risk_weights: { base_risk: 0.4, postpone_count: 0.3, dependency_timeout: 0.2, deadline_density: 0.1 }, thresholds: { high_risk: 0.65, overload_warning: 0.8 } },
+      settings: { week_start: 1, work_hours: { start: '09:00', end: '18:00' }, parallel_limit: 1, buffer_ratio: 0.15 },
+    }),
   };
 }
 
@@ -176,10 +183,41 @@ function normalize(d) {
   const adBase = base.adaptive || { pressureEnabled: true, lastPromptDay: '', pending: { up: 0, down: 0 }, lastComputeDay: '', level: 'normal' };
   out.adaptive = { ...adBase, ...(d?.adaptive && typeof d.adaptive === 'object' ? d.adaptive : {}) };
   out.adaptive.pending = { ...adBase.pending, ...((d?.adaptive && d.adaptive.pending) || {}) };
+  /* .pqme 自适应数据：规范到 PQMe.normalize，老数据缺字段补齐（随云同步一起走） */
+  out.me = (window.PQMe ? window.PQMe.normalize(d) : (base.me || out.me));
+  /* user_id 必须有且跨会话稳定：优先复用社交 ID，否则现场生成一个（导出时从会话取，不手填） */
+  if (!out.me.profile.user_id) {
+    try {
+      out.me.profile.user_id = (window.PQSocialId && window.PQSocialId.genId)
+        ? window.PQSocialId.genId()
+        : ('u-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
+    } catch (_) { out.me.profile.user_id = 'u-' + Date.now().toString(36); }
+  }
+  if (!out.me.profile.created_at) out.me.profile.created_at = new Date().toISOString();
   out.shop = { items: Array.isArray(d?.shop?.items) ? d.shop.items : [], history: Array.isArray(d?.shop?.history) ? d.shop.history : [], seeded: !!d?.shop?.seeded };
   out.goals = Array.isArray(d?.goals) ? d.goals : [];
   out.contracts = Array.isArray(d?.contracts) ? d.contracts : [];
-  out.contractProjects = Array.isArray(d?.contractProjects) ? d.contractProjects : [];
+  out.contractProjects = Array.isArray(d?.contractProjects) ? d.contractProjects.map(function (c) {
+    if (!c || typeof c !== 'object') return c;
+    var o = Object.assign({}, c);
+    o.scope = o.scope === 'internal' ? 'internal' : 'other';
+    if (o.partner && typeof o.partner === 'object') {
+      o.partner = {
+        uid: String(o.partner.uid || '').slice(0, 60),
+        alias: String(o.partner.alias || '').slice(0, 24),
+        source: o.partner.source === 'legion' ? 'legion' : 'friend',
+      };
+    } else o.partner = null;
+    if (o.invite && typeof o.invite === 'object') {
+      o.invite = {
+        status: o.invite.status === 'accepted' ? 'accepted' : o.invite.status === 'rejected' ? 'rejected' : 'pending',
+        at: Number(o.invite.at) || 0,
+        by: String(o.invite.by || '').slice(0, 40),
+      };
+    } else o.invite = o.partner ? { status: 'pending', at: 0, by: '' } : null;
+    o.dailyReport = o.dailyReport !== false;
+    return o;
+  }) : [];
   out.credit = { ...base.credit, ...(d?.credit && typeof d.credit === 'object' ? d.credit : {}) };
   out.credit.rep = { ...base.credit.rep, ...(out.credit.rep || {}) };
   out.discipline = { ...base.discipline, ...(d?.discipline && typeof d.discipline === 'object' ? d.discipline : {}) };
@@ -1061,17 +1099,79 @@ function contractOweTotal(c, onlyUnpaid = false) {
 function contractProjectAdd(p) {
   const title = String(p?.title || '').trim().slice(0, 40);
   if (!title) return { ok: false, message: '请填写项目名称' };
-  data.contractProjects.push({
-    id: 'cp-' + Date.now().toString(36),
+  const scope = p?.scope === 'internal' ? 'internal' : 'other';
+  const partner = scope === 'internal' && p?.partner && p.partner.uid
+    ? {
+        uid: String(p.partner.uid).slice(0, 60),
+        alias: String(p.partner.alias || '对方').slice(0, 24),
+        source: p.partner.source === 'legion' ? 'legion' : 'friend',
+      }
+    : null;
+  if (scope === 'internal' && !partner) return { ok: false, message: '请选择要契约的好友或军团成员' };
+  const c = {
+    id: 'cp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
     title,
     stake: Math.max(1, Math.min(9999, Number(p?.stake) || 10)),
     days: Math.max(1, Math.min(365, Number(p?.days) || 30)),
     start: dateKey(),
     createdAt: new Date().toISOString(),
     settlements: {}, paid: {},
-  });
+    scope,
+    partner,
+    invite: partner ? { status: 'pending', at: Date.now(), by: '' } : null,
+    dailyReport: true,
+  };
+  data.contractProjects.push(c);
   saveNow();
-  return { ok: true };
+  return { ok: true, project: c };
+}
+
+/* 契约邀请：邀请发出后本地记账；对方接受标记 accepted，之后每天发送当日进度报告。 */
+function contractInvite(p) {
+  const c = (data.contractProjects || []).find((x) => x && x.id === (p && p.projectId));
+  if (!c) return { ok: false, message: '契约项目不存在' };
+  if (!c.partner) return { ok: false, message: '这个项目没有指定契约对象' };
+  if (p && p.uid) {
+    c.partner.uid = String(p.uid).slice(0, 60);
+    c.partner.alias = String(p.alias || c.partner.alias).slice(0, 24);
+    c.partner.source = p.source === 'legion' ? 'legion' : 'friend';
+  }
+  c.invite = { status: c.invite && c.invite.status === 'accepted' ? 'accepted' : 'pending', at: Date.now(), by: String((p && p.by) || '').slice(0, 40) };
+  c.dailyReport = true;
+  saveNow();
+  return { ok: true, message: '已向 ' + c.partner.alias + ' 发出契约邀请' };
+}
+
+function contractInviteAccept(p) {
+  const c = (data.contractProjects || []).find((x) => x && x.id === (p && p.projectId));
+  if (!c) return { ok: false, message: '契约项目不存在' };
+  c.invite = c.invite || { at: Date.now(), by: '' };
+  c.invite.status = p && p.accept === false ? 'rejected' : 'accepted';
+  c.dailyReport = c.invite.status === 'accepted';
+  saveNow();
+  return { ok: true, status: c.invite.status };
+}
+
+/* 进度报告：任何一方都能导出任意一天的报告；内部契约在邀请成功后每天自动生成同一份文本。 */
+function contractReport(p) {
+  const id = p && p.projectId;
+  const c = (data.contractProjects || []).find((x) => x && x.id === id);
+  if (!c) return { ok: false, message: '契约项目不存在' };
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(p && p.date || '')) ? String(p.date) : dateKey();
+  const tasks = contractTasksForDate(c, date);
+  const done = tasks.filter((t) => (logOf(date)[t.id] || {}).status === 'done').length;
+  const settle = (c.settlements || {})[date] || null;
+  const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+  const lines = [
+    '【契约进度】' + c.title,
+    '日期：' + date,
+    '完成：' + done + '/' + tasks.length + '（' + pct + '%）',
+    '当日契约金：¥' + (settle ? settle.owe : 0),
+    '累计契约金：¥' + contractOweTotal(c),
+  ];
+  tasks.forEach((t) => lines.push((logOf(date)[t.id] || {}).status === 'done' ? '[完] ' + t.title : '[未] ' + t.title));
+  if (c.partner) lines.push('契约对象：' + c.partner.alias + '（' + (c.invite && c.invite.status === 'accepted' ? '已生效' : '邀请待确认') + '）');
+  return { ok: true, text: lines.join('\n'), date, projectId: c.id };
 }
 function contractProjectDelete(id) {
   const c = (data.contractProjects || []).find((x) => x.id === id);
@@ -1097,7 +1197,24 @@ function onState(cb) { emitter.state.push(cb); return () => { emitter.state = em
 function onToast(cb) { emitter.toast.push(cb); return () => { emitter.toast = emitter.toast.filter((x) => x !== cb); }; }
 function toast(msg, sub, isErr) { emitter.toast.forEach((cb) => { try { cb({ msg, sub, isErr }); } catch (e) {} }); }
 
+/* 打开软件时补上「今天该发的进度报告」：纯前端没有后台推送，
+   用事件日志式记账保证一天一份，不重复、可追溯。 */
+function contractDailyReports() {
+  const today = dateKey();
+  let changed = false;
+  for (const c of data.contractProjects || []) {
+    if (!c || !c.partner || !c.dailyReport || !c.invite || c.invite.status !== 'accepted') continue;
+    c.reports = c.reports || {};
+    if (c.reports[today]) continue;
+    const r = contractReport({ projectId: c.id, date: today });
+    c.reports[today] = { text: r.text, sentAt: Date.now() };
+    changed = true;
+  }
+  if (changed) saveNow();
+}
+
 function reminderTick() {
+  contractDailyReports();
   const key = dateKey();
   const now = nowMinutes();
   for (const p of plansForDate(key)) {
@@ -1173,6 +1290,32 @@ function exportCsv() {
 }
 function exportData() {
   return { ok: true, json: JSON.stringify(data, null, 2) };
+}
+
+/* ---------------- .pqme 自适应数据：构建 / 应用 ---------------- */
+function meBuild(kind) {
+  if (!window.PQMe) return { ok: false, message: '自适应数据模块没加载' };
+  try {
+    const env = window.PQMe.build(data, { kind: kind === 'params_only' ? 'params_only' : 'user_profile' });
+    return { ok: true, envelope: env };
+  } catch (e) { return { ok: false, message: e && e.message ? e.message : '打包失败' }; }
+}
+function meInspect(parsed) {
+  if (!window.PQMe) return { scenario: 'B', warnings: ['自适应数据模块没加载'], ownerMatches: null };
+  return window.PQMe.inspectImport(parsed, data, null);
+}
+function meApply(parsed, opts) {
+  if (!window.PQMe) return { ok: false, message: '自适应数据模块没加载' };
+  try {
+    data = window.PQMe.apply(data, parsed, opts || {});
+    saveNow();
+    return { ok: true };
+  } catch (e) { return { ok: false, message: e && e.message ? e.message : '导入失败' }; }
+}
+function meBugReport() {
+  if (!window.PQMe) return { ok: false, message: '自适应数据模块没加载' };
+  try { return { ok: true, ...window.PQMe.bugReport(data) }; }
+  catch (e) { return { ok: false, message: e && e.message ? e.message : '打包失败' }; }
 }
 
 /* ---------------- 同步码（跨设备迁移，纯本地，不经服务器） ---------------- */

@@ -3113,13 +3113,19 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .st-timeline-wrap{margin-top:14px;border:1px solid var(--line,rgba(255,255,255,.08));border-radius:8px;overflow:hidden;background:#12141a}
 .st-timeline-head{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line,rgba(255,255,255,.08));font-size:12px;color:var(--text-2)}
 .st-timeline-head b{font-size:12.5px;color:var(--text)}
-#st-timeline{display:block;width:100%;height:300px;touch-action:pan-y}
+.st-timeline-scroll{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.st-timeline-scroll::-webkit-scrollbar{height:8px}
+.st-timeline-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2);border-radius:8px}
+.st-timeline-inner{position:relative;height:300px}
+#st-timeline{position:sticky;left:0;top:0;display:block;width:100%;height:300px;touch-action:pan-x pan-y}
 .tl-detail{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.08));border-radius:8px;background:rgba(255,255,255,.02)}
 .tl-detail>div{display:flex;gap:10px;align-items:baseline;font-size:12.5px}
 .tl-detail span{flex:0 0 72px;color:var(--text-3)}
 .tl-detail b{color:var(--text);font-weight:600;overflow-wrap:anywhere}
 .st-md-daily{margin-top:12px;padding:10px;border:1px solid var(--line,rgba(255,255,255,.08));border-radius:8px;background:rgba(23,205,168,.03)}
 .st-md-daily-list{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.st-md-daily-day{display:flex;flex-direction:column;gap:2px;padding:4px 0;border-top:1px dashed var(--line,rgba(255,255,255,.08))}
+.st-md-daily-day>.sd{padding:2px 0;color:var(--text-3)}
 .st-md-daily-ctrl{display:flex;gap:8px;margin-top:8px}
 .st-md-daily-ctrl .input{flex:1;min-width:0}
 /* 每日任务并入阶段列表：去掉独立卡片边框，用一条细分隔线与上方任务区分 */
@@ -3151,3 +3157,7 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .pg-acts{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
 .pg-act{background:rgba(255,255,255,.04);border:1px solid var(--line,rgba(255,255,255,.12));border-radius:7px;padding:5px 10px;color:var(--text);font-size:11.5px;cursor:pointer;font-family:inherit}
 .pg-act:hover{border-color:var(--accent-2,#7c6cff);background:rgba(124,108,255,.08)}
+
+/* 好友 / 军团成员头像：点击弹出动作菜单（含邀请契约） */
+.pq-person-avatar{width:26px;height:26px;flex:0 0 26px;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;border:1px solid var(--border);background:var(--panel);color:var(--text);font-weight:700;font-size:12px;cursor:pointer;vertical-align:middle;padding:0}
+.pq-person-avatar:hover{border-color:var(--accent-2,#7c6cff);color:var(--accent-2,#7c6cff)}

@@ -86,6 +86,16 @@ const UI_ICON_PATHS = {
   link: '<path d="M9.5 14.5l5-5"/><path d="M7.8 17.2l-1.3 1.3a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 5 0"/><path d="M16.2 6.8l1.3-1.3a3.5 3.5 0 0 1 5 5l-3 3a3.5 3.5 0 0 1-5 0"/>',
   lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="1.5"/><path d="M8 10.5V6.8a4 4 0 0 1 8 0v3.7"/><path d="M12 14.5v2.6"/>',
   door: '<path d="M6 3h12v18H6z"/><path d="M14 12h1.5"/><path d="M3 21h18"/>',
+  /* .pqme 自适应数据专属图标：大脑 + 文档折角（冷硬线性，和任务图标同口径） */
+  pqme: '<path d="M6 2.5h8l4 4V21.5H6z"/><path d="M14 2.5v4h4"/>' +
+        '<path d="M9 10.5c-1.4 0-2.2 1-2.2 2.2 0 .7.3 1.2.8 1.6-.3.4-.4.8-.4 1.3 0 1.2.8 2 2 2h.8v2.4"/>' +
+        '<path d="M15 10.5c1.4 0 2.2 1 2.2 2.2 0 .7-.3 1.2-.8 1.6.3.4.4.8.4 1.3 0 1.2-.8 2-2 2h-.8v2.4"/>' +
+        '<path d="M12 10.5v9"/><path d="M9.9 14.3h4.2"/>',
+  /* .pqc 阿刺战友专属图标：带刺伙伴 + 文档折角（冷硬线性，和 .pqme 同口径） */
+  pqc: '<path d="M6 2.5h8l4 4V21.5H6z"/><path d="M14 2.5v4h4"/>' +
+        '<path d="M9 10l-1.2-1.8M15 10l1.2-1.8M12 9V7"/>' +
+        '<path d="M9.5 12.5c-1.6 0-2.7 1.4-2.7 3.2 0 1.7 1 3 2.5 3.4l.7 3.1h8.9l1.2-3.1c1.2-.4 2-1.7 1.9-3.3-.1-1.7-1.3-3.3-3.1-3.3z"/>' +
+        '<path d="M10 16h.01M14 16h.01"/><path d="M11 19.2h2"/>',
 };
 function uiIcon(name, cls) {
   const p = UI_ICON_PATHS[name] || UI_ICON_PATHS.dot || ICON_PATHS.dot;
@@ -341,7 +351,6 @@ async function copyPlansLinks() {
   } catch (_) { showTextLinkDialog(link, `${plans.length} 项计划`); }
 }
 
-
 /* 统一分享入口：图片 / 链接二选一，避免两个并列按钮让用户困惑 */
 function openShareChooser(plans, title) {
   const arr = Array.isArray(plans) ? plans : [plans];
@@ -368,9 +377,8 @@ function openShareChooser(plans, title) {
     if (!way) return;
     mask.remove();
     if (way === 'image') { openSharePanel(arr); return; }
-    if (way !== 'link') return;
-    const link = window.PQTextLink ? PQTextLink.planLink(arr) : '';
-    if (!link) return toast('链接生成失败', '', true);
+    if (way !== 'link' || !window.PQTextLink) return;
+    const link = PQTextLink.planLink(arr);
     try {
       await api.clipboardWrite(link);
       toast('链接已复制', '发到微信，对方粘贴即可预览导入', false);
@@ -392,6 +400,7 @@ async function handleTextLinkPayload(payload) {
     );
     if (!yes) return;
     if (!d.uid) return toast('匹配码缺少对方 ID', '让对方重新生成一次', true);
+    /* 先过社交身份模块的门禁（防自匹配 / 伪造场景），再由中继落库 */
     const SID = window.PQSocialId;
     const mine = (state && state.profile && state.profile.socialId) || '';
     const check = SID ? SID.validateBond({ k: 'bond', u: d.uid, a: d.alias, c: d.code, v: d.via }, mine) : { ok: true, uid: d.uid, alias: d.alias, via: d.via };
@@ -400,6 +409,7 @@ async function handleTextLinkPayload(payload) {
       let r;
       if (typeof api.friendBondCode === 'function') {
         r = await api.friendBondCode({ k: 'bond', u: d.uid, a: d.alias, c: d.code, v: d.via });
+        /* 网页/安卓端中继未接：本地校验已过，退回直接的 friendBond */
         if (r && r.ok === false && /电脑版/.test(r.message || '')) r = await api.friendBond({ uid: check.uid, alias: check.alias, via: check.via });
       } else {
         r = await api.friendBond({ uid: check.uid, alias: check.alias, via: check.via });
@@ -1839,12 +1849,12 @@ function renderPlans() {
   `;
 
   $('#add-plan') && ($('#add-plan').onclick = () => openPlanForm());
+  $('#empty-add2') && ($('#empty-add2').onclick = () => openPlanForm());
   $('#share-plan-links') && ($('#share-plan-links').onclick = async () => {
     const picked = await pickPlansDialog('分享计划 · 选择计划', 'link');
     if (picked) openShareChooser(pickedToPlans(picked), `${picked.length} 项计划`);
   });
   $('#paste-plan-link') && ($('#paste-plan-link').onclick = () => planFilePasteLink());
-  $('#empty-add2') && ($('#empty-add2').onclick = () => openPlanForm());
 
   $$('[data-toggle]').forEach((el) => {
     el.onclick = async () => {
@@ -1863,7 +1873,7 @@ function renderPlans() {
   $$('[data-edit]').forEach((el) => {
     el.onclick = () => openPlanForm(state.plans.find((p) => p.id === el.dataset.edit));
   });
-  $('[data-shareplan]').forEach((el) => {
+  $$('[data-shareplan]').forEach((el) => {
     el.onclick = () => {
       const p = state.plans.find((x) => x.id === el.dataset.shareplan);
       if (p) openShareChooser([p], p.title);
@@ -3290,6 +3300,7 @@ function bindStudyView(room) {
     };
     const r = await api.profileUpdate(patch);
     if (r && r.ok === false) return toast('没存成', r.message || '', true);
+    /* 同步回内存，界面立刻显示新 ID */
     if (r && r.socialId && state && state.profile) state.profile.socialId = r.socialId;
     if (r && 'bio' in r && state && state.profile) state.profile.bio = r.bio;
     toast('身份已保存', '军团 / 自习房 / 海报里现在显示这个 ID');
@@ -4450,7 +4461,7 @@ function aciCompanionPanelHTML() {
 
       <div class="set-row" style="align-items:flex-start">
         <div class="set-info">
-          <div class="st">导出阿刺</div>
+          <div class="st">${uiIcon('pqc', 'ui-ico')} 导出阿刺</div>
           <div class="sd">.pqc（PlanQuest Companion）是能搬家 / 导入的完整数据；.html 是双击就能聊的离线快照；人格和配置是纯文本，方便给别人看。旧版 .pqpet 也能导入。</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;max-width:330px">
@@ -4620,12 +4631,22 @@ function bindAciCompanionPanel() {
         if (!r.ok) return say(r.error || '这个文件打不开。');
         if (!r.verify) return say('签名不对，不敢让它进门。');
         const s = (r.payload && r.payload.snapshot) || {};
+        /* 灵魂对账：数据没变，味道可能变了。版本不符时明确警告，不静默吞掉。 */
+        let soulWarn = '';
+        try {
+          const rec = S.reconcilePersona(r.header || r.payload || r);
+          if (rec && rec.status !== 'match') soulWarn = '\n\n灵魂对账：' + rec.message;
+        } catch (_) {}
+        const memoryDepth = (window.PQPetMemory && r.payload && r.payload.memory)
+          ? window.PQPetMemory.depthLabel(r.payload.memory) : '';
         const companion = {
           skin: s.skinId || 'cactus', skinName: s.skinName || '阿刺', name: s.name || '阿刺',
           from: (r.header && r.header.from) || '刺友',
           memory: { combo: s.streak || 0, level: s.level || 0, note: s.line || '' },
         };
-        const yes = await confirmDialog('导入并覆盖本命？', '按规矩一个用户只有一只活跃战友。现有本命会进纪念馆，不会被删。');
+        const yes = await confirmDialog('导入并覆盖本命？',
+          '按规矩一个用户只有一只活跃战友。现有本命会进纪念馆，不会被删。'
+          + (memoryDepth ? '\n记忆深度：' + memoryDepth + '。' : '') + soulWarn);
         if (!yes) return say('没导入。它继续陪你挨骂。');
         const op = await companionOp('activate', { companion }, { reason: '导入覆盖' });
         say(op && op.ok ? op.message : ((op && op.message) || '导入失败。'));
@@ -5679,7 +5700,7 @@ function bindRoomEvents() {
     }
   });
 
-  /* 自习房成员「结缘」：同房即结缘关系，点击发匹配码 */
+  /* 自习房成员「结缘」：同房即结缘关系，点击发匹配码（走门禁 via=room） */
   document.addEventListener('click', (e) => {
     const btn = e.target && e.target.closest ? e.target.closest('[data-bond-uid]') : null;
     if (!btn) return;
@@ -6723,9 +6744,16 @@ function renderContractProjectCard(c) {
         <div class="goal-info">
           <div class="goal-title">${esc(c.title)} ${c.expired ? '<span class="cp-tag">已到期</span>' : `<span class="cp-tag live">第 ${c.dayIndex}/${c.days} 天</span>`}</div>
           <div class="sd">${c.start} ~ ${c.endDate} · 每日契约金上限 ¥${c.stake} · 今日 ${c.todayDone}/${c.todayCount}${c.noTaskToday ? '（今日无任务，不计契约金）' : (c.todayOwe ? ` · 今日契约金 ¥${c.todayOwe}` : ' · 今日已全做完，不计契约金')} · 累计契约金 ¥${c.oweTotal}${c.oweUnpaid ? `（未交 ¥${c.oweUnpaid}）` : ''}</div>
+          <div class="sd">${c.scope === 'internal'
+            ? `契约对象：${esc(c.partner?.alias || '')} · 邀请${c.invite?.status === 'accepted' ? '已生效，每天发送进度报告' : '待确认'}`
+            : '与其他人契约 · 可导出任意一天的进度报告'}</div>
           <div class="bar" style="height:8px;margin-top:8px"><div class="bar-fill" style="width:${c.progressPct}%"></div></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn small ghost" data-cpreport="${c.id}" title="导出任意一天的进度报告">进度报告</button>${
+            c.scope === 'internal' && c.invite?.status !== 'accepted'
+              ? `<button class="btn small ghost" data-cpresend="${c.id}" title="重新向对方发出契约邀请">重发邀请</button>` : ''
+          }
           <button class="btn small" data-cpadd="${c.id}">＋ 添加契约任务</button>${
             c.expired
               ? `<button class="icon-btn del" data-cpdel="${c.id}" title="删除项目（含其全部子任务）">✕</button>`
@@ -6753,6 +6781,16 @@ function renderContractProjectCard(c) {
 }
 
 function bindContractProjectActions() {
+  $$('[data-cpreport]').forEach((btn) => {
+    btn.onclick = () => openContractReportModal(btn.dataset.cpreport);
+  });
+  $$('[data-cpresend]').forEach((btn) => {
+    btn.onclick = async () => {
+      const r = await api.contractInvite({ projectId: btn.dataset.cpresend });
+      if (!r || r.ok === false) return toast(r?.message || '邀请失败', '', true);
+      toast('邀请已重发', r.message || '');
+    };
+  });
   $$('[data-cpadd]').forEach((btn) => {
     btn.onclick = () => {
       const c = (state.contractProjects || []).find((x) => x.id === btn.dataset.cpadd);
@@ -6784,25 +6822,65 @@ function bindContractProjectActions() {
   });
 }
 
-function openContractProjectForm() {
+async function openContractProjectForm(preset) {
+  const pre = preset || {};
+  /* 内部契约名单：好友区搭子 + 军团成员，去重；纯前端不搜陌生人 */
+  const people = [];
+  const seen = {};
+  Object.keys((friendCache && friendCache.friends) || {}).forEach((uid) => {
+    const f = friendCache.friends[uid];
+    if (!f || seen[uid]) return;
+    seen[uid] = 1;
+    people.push({ uid, alias: f.alias || '搭子', source: 'friend' });
+  });
+  try {
+    const ls = await api.legionStatus();
+    if (ls && ls.inLegion) {
+      (ls.members || []).forEach((m) => {
+        if (!m || m.self || !m.uid || seen[m.uid]) return;
+        seen[m.uid] = 1;
+        people.push({ uid: m.uid, alias: m.alias || '军团成员', source: 'legion' });
+      });
+    }
+  } catch (_) {}
+  const scope = pre.partner ? 'internal' : 'other';
+  const partnerOptions = people.map((p) => {
+    const tag = p.source === 'legion' ? '军团' : '好友';
+    const sel = pre.partner && pre.partner.uid === p.uid ? ' selected' : '';
+    return `<option value="${esc(p.uid)}" data-source="${p.source}" data-alias="${esc(p.alias)}"${sel}>${esc(p.alias)} · ${tag}</option>`;
+  }).join('');
+
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `
-    <div class="modal" style="max-width:440px">
+    <div class="modal" style="max-width:480px">
       <h3>新建契约项目</h3>
       <div class="form-col">
+        <div class="form-row">
+          <label class="form-label" style="flex:0 0 118px">契约对象</label>
+          <select class="select" id="cp-scope">
+            <option value="internal"${scope === 'internal' ? ' selected' : ''}>与好友 / 军团内部人员契约</option>
+            <option value="other"${scope === 'other' ? ' selected' : ''}>与其他人契约</option>
+          </select>
+        </div>
+        <div id="cp-internal-box" style="display:${scope === 'internal' ? 'block' : 'none'}">
+          <select class="select" id="cp-partner">${partnerOptions || '<option value="">暂无好友或军团成员</option>'}</select>
+          <div class="cp-hint">选中后发出契约邀请；对方确认后，每天自动向他发送当天进度报告。</div>
+        </div>
+        <div id="cp-other-box" style="display:${scope === 'other' ? 'block' : 'none'}">
+          <div class="cp-hint">不指定内部人员。项目卡片里可以随时导出任意一天的进度报告，自己发给对方。</div>
+          <input class="input" id="cp-witness" maxlength="20" placeholder="见证人（可选）：写下他的名字，或留空"/>
+        </div>
         <input class="input" id="cp-title" maxlength="40" placeholder="项目名称，如：考研复习冲刺"/>
         <div class="form-row">
           <input class="input" id="cp-stake" type="number" min="1" max="9999" value="10" title="每天未全部完成时的应扣金额" style="flex:0 0 110px"/>
           <select class="select" id="cp-days">${[7, 14, 21, 30, 60, 100, 180, 365].map((d) => `<option value="${d}" ${d === 30 ? 'selected' : ''}>时长 ${d} 天</option>`).join('')}
           </select>
         </div>
-        <input class="input" id="cp-witness" maxlength="20" placeholder="见证人（可选）：写下他的名字，或留空"/>
         <div class="cp-hint">项目从今天开始，持续所选天数。子任务会出现在「今日」（金边），
-        每天没全部完成就按完成度扣钱（最高 ¥<span id="cp-stake-v">10</span>/天），第二天在「今日」顶部显示昨日应扣。
+        每天没全部完成就按完成度扣钱（最高 ¥<span id="cp-stake-v">10</span>/天）。
         <b>项目与子任务到期前都不可删除</b>；创建任务不扣里程。
-        <br/>拆成每天能做完的一小步，比只写一个远大目标更容易坚持——这也是这里要求你先建子任务、再建项目的原因。
-        <br/>见证人只存在你自己的设备上，不会联网、不会通知对方；你可以把生成的那段话自己发给他。</div>
+        <br/>拆成每天能做完的一小步，比只写一个远大目标更容易坚持。</div>
       </div>
       <div class="modal-btns">
         <button class="btn ghost" id="cp-cancel">取消</button>
@@ -6812,22 +6890,83 @@ function openContractProjectForm() {
   document.body.appendChild(mask);
   $('#cp-cancel', mask).onclick = () => mask.remove();
   $('#cp-stake', mask).oninput = (e) => ($('#cp-stake-v', mask).textContent = e.target.value || '10');
+  $('#cp-scope', mask).onchange = (e) => {
+    const internal = e.target.value === 'internal';
+    $('#cp-internal-box', mask).style.display = internal ? 'block' : 'none';
+    $('#cp-other-box', mask).style.display = internal ? 'none' : 'block';
+  };
   $('#cp-ok', mask).onclick = async () => {
-    const witnessName = $('#cp-witness', mask).value.trim();
+    const sc = $('#cp-scope', mask).value;
+    let partner = null;
+    if (sc === 'internal') {
+      const sel = $('#cp-partner', mask);
+      if (!sel.value) return toast('先选一个好友或军团成员', '', true);
+      const opt = sel.selectedOptions[0];
+      partner = { uid: sel.value, alias: opt.dataset.alias || opt.textContent, source: opt.dataset.source || 'friend' };
+    }
+    const witnessName = sc === 'other' ? ($('#cp-witness', mask).value.trim()) : '';
     const r = await api.contractProjectAdd({
       title: $('#cp-title', mask).value.trim(),
       stake: Number($('#cp-stake', mask).value),
       days: Number($('#cp-days', mask).value),
+      scope: sc,
+      partner,
     });
     if (!r.ok) return toast(r.message || '创建失败', '', true);
-    // 见证人：只写本地记录，不联网、不推送
-    if (witnessName && r.project && r.project.id) {
-      await api.witnessSet({ projectId: r.project.id, name: witnessName });
-    }
+    if (partner && r.project) await api.contractInvite({ projectId: r.project.id, ...partner });
+    if (witnessName && r.project && r.project.id) await api.witnessSet({ projectId: r.project.id, name: witnessName });
     mask.remove();
-    toast('契约项目已创建', '去项目卡片里添加子任务吧');
+    toast('契约项目已创建', partner ? '邀请已发出，对方确认后每天发送进度报告' : '可在项目卡片导出任意一天的进度报告');
   };
   setTimeout(() => $('#cp-title', mask).focus(), 50);
+}
+
+/* 点头像后的动作菜单：好友区 / 军团区共用 */
+function openPersonMenu(person) {
+  if (!person || !person.uid) return;
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="max-width:340px">
+    <h3>${esc(person.alias || '对方')}</h3>
+    <div class="sd">ID ${esc(String(person.uid).slice(0, 12))} · ${person.source === 'legion' ? '军团成员' : '好友'}</div>
+    <div class="form-col" style="margin-top:12px">
+      <button class="btn" id="pm-contract">邀请 TA 契约</button>
+      <button class="btn ghost" id="pm-close">关闭</button>
+    </div>
+  </div>`;
+  document.body.appendChild(mask);
+  mask.querySelector('#pm-close').onclick = () => mask.remove();
+  mask.addEventListener('click', (e) => { if (e.target === mask) mask.remove(); });
+  mask.querySelector('#pm-contract').onclick = () => {
+    mask.remove();
+    openContractProjectForm({ partner: { uid: person.uid, alias: person.alias, source: person.source } });
+  };
+}
+
+/* 导出契约进度报告：内部契约每天发的就是这份文本，其他人契约可任意挑一天 */
+async function openContractReportModal(projectId) {
+  const today = new Date().toISOString().slice(0, 10);
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="max-width:480px">
+    <h3>导出进度报告</h3>
+    <div class="form-row"><label class="form-label">日期</label><input type="date" class="input" id="cr-date" value="${today}"/></div>
+    <textarea class="input" id="cr-text" rows="10" style="width:100%;resize:vertical" readonly></textarea>
+    <div class="modal-btns"><button class="btn ghost" id="cr-close">关闭</button><button class="btn" id="cr-copy">复制报告</button></div>
+  </div>`;
+  document.body.appendChild(mask);
+  const area = mask.querySelector('#cr-text');
+  const load = async () => {
+    const r = await api.contractReport({ projectId, date: mask.querySelector('#cr-date').value || today });
+    area.value = r && r.ok ? r.text : (r && r.message) || '读取失败';
+  };
+  mask.querySelector('#cr-date').onchange = load;
+  mask.querySelector('#cr-close').onclick = () => mask.remove();
+  mask.querySelector('#cr-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(area.value); toast('报告已复制', '发给对方即可'); }
+    catch (_) { area.select(); toast('请手动复制', '已选中文本', true); }
+  };
+  await load();
 }
 
 function renderGoalCard(g) {
@@ -7132,10 +7271,34 @@ function renderSettings() {
         </div>
         <div class="switch ${s.repeatRemind ? 'on' : ''}" data-set="repeatRemind"></div>
       </div>
+      ${
+        !IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported()
+          ? `
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">浏览器系统通知 <span style="color:var(--accent-2);font-size:11px">（网页版）</span></div>
+          <div class="sd">到点在系统里弹通知，带「完成打卡 / 稍后」按钮。需保持本页面打开（或装成 PWA 挂着），浏览器关掉后无法后台提醒。首次开启会请求通知权限。</div>
+        </div>
+        <div class="switch ${window.PQWebNotify.enabled() ? 'on' : ''}" id="web-notify-switch"></div>
+      </div>`
+          : ''
+      }
+      ${
+        !IS_DESKTOP && !IS_NATIVE && window.PQPWAInstall && !window.PQPWAInstall.isInstalled()
+          ? `
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">安装到桌面 <span style="color:var(--accent-2);font-size:11px">（PWA）</span></div>
+          <div class="sd">装到桌面后像一个独立应用：单独窗口、可固定任务栏/开始菜单、开机挂着就能收到提醒。不占多少空间。</div>
+        </div>
+        <button class="btn small" id="pwa-install" title="把网页版 PWA 装到桌面">安装</button>
+      </div>`
+          : ''
+      }
       <div class="set-row">
         <div class="set-info">
           <div class="st">测试提醒</div>
-          <div class="sd">立即弹出一个打卡提醒窗口，看看效果。</div>
+          <div class="sd">${!IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported() ? '立即发一条系统通知，看看效果。' : '立即弹出一个打卡提醒窗口，看看效果。'}</div>
         </div>
         <button class="btn small" id="test-remind">测试</button>
       </div>
@@ -7296,6 +7459,18 @@ function renderSettings() {
           <button class="btn small" id="planfile-new">新建</button>
           <button class="btn small" id="planfile-import">导入</button>
           <button class="btn small ghost" id="planfile-export">导出</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">${uiIcon('pqme', 'ui-ico')} 自适应数据（.pqme）</div>
+          <div class="sd">你的画像与 learned_params：时长校准系数、风险权重、阈值、工作时段。只管「人」，和管「事」的 .pqplan 单向分开。随计划一起云同步，也可单独导出/导入（完整档案 / 只搬参数）；报错时只附这个文件，不带任务内容。</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn small" id="me-export" title="导出完整档案或只导参数">导出</button>
+          <button class="btn small" id="me-import">导入</button>
+          <button class="btn small ghost" id="me-export-all" title="一次导出 .pqme + .pqplan 两份文件">导出全部</button>
+          <button class="btn small ghost" id="me-bugreport" title="只导出参数与设置，不含任务，便于报 bug">报错包</button>
         </div>
       </div>
       <div class="set-row">
@@ -7530,7 +7705,36 @@ function renderSettings() {
       renderSettings();
     };
   }
+  const pwaInstall = $('#pwa-install');
+  if (pwaInstall) pwaInstall.onclick = async () => {
+    const P = window.PQPWAInstall;
+    if (!P) return toast('暂不支持', '用 Chrome 或 Edge 打开本页再装', true);
+    const r = await P.prompt();
+    toast(r.ok ? '安装成功' : '安装提示', r.message, !r.ok);
+  };
+  const webNotifySwitch = $('#web-notify-switch');
+  if (webNotifySwitch) {
+    webNotifySwitch.onclick = async () => {
+      const W = window.PQWebNotify;
+      if (!W) return;
+      if (W.enabled()) {
+        W.disable();
+        webNotifySwitch.classList.remove('on');
+        toast('已关闭浏览器通知', '到点不再弹系统通知', true);
+      } else {
+        const r = await W.enable();
+        if (!r.ok) { toast(r.message, '', true); return; }
+        webNotifySwitch.classList.add('on');
+        toast('已开启浏览器通知', '保持页面打开，到点会弹系统通知', true);
+      }
+    };
+  }
   $('#test-remind').onclick = async () => {
+    if (!IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported()) {
+      const r = await window.PQWebNotify.test();
+      if (!r.ok) toast(r.message, '', true);
+      return;
+    }
     const r = await api.testReminder();
     if (!r.ok) toast(r.message, '', true);
   };
@@ -7604,6 +7808,14 @@ function renderSettings() {
   if (pfNew) pfNew.onclick = () => planFileNew();
   if (pfExport) pfExport.onclick = () => planFileExport();
   if (pfImport) pfImport.onclick = () => planFileImport();
+  const meExport = $('#me-export');
+  const meImport = $('#me-import');
+  const meExportAll = $('#me-export-all');
+  const meBug = $('#me-bugreport');
+  if (meExport) meExport.onclick = () => meExportDialog();
+  if (meImport) meImport.onclick = () => meImportFile();
+  if (meExportAll) meExportAll.onclick = () => meExportAllFiles();
+  if (meBug) meBug.onclick = () => meBugReportFile();
   const shareSetBtn = $('#open-share-set');
   if (shareSetBtn) shareSetBtn.onclick = () => openShareChooser(state.todayPlans || [], '今日进度');
   bindShopPanel();
@@ -7739,6 +7951,55 @@ async function planFileExport() {
   if (!r) return;
   if (r.ok) toast(pick === 'meta' ? '军团元数据已导出' : withLegion ? '计划文件已导出（含军团元数据）' : '计划文件已导出', r.path || '');
   else if (!r.canceled) toast('导出失败', (r && r.message) || '', true);
+}
+
+/* ================= .pqme 自适应数据：导出 / 导入 / 与计划一起备份 ================= */
+
+async function meExportDialog() {
+  const v = await chooseDialog(
+    '导出自适应数据（.pqme）',
+    '完整档案：画像 + 参数 + 设置，换设备时先导这个。\n只导参数：不带身份，适合把学到的时长校准系数搬到新账号。\n报错包：同样只含参数与设置，不带任务内容，贴给开发者排查用。',
+    [{ label: '完整档案' }, { label: '只导参数' }, { label: '取消', ghost: true }]
+  );
+  if (v < 0 || v === 2) return;
+  const r = await api.meExport(v === 1 ? 'params_only' : 'user_profile');
+  if (!r || r.canceled) return;
+  toast(r.ok ? (v === 1 ? '参数已导出' : '自适应档案已导出') : '导出失败', r.ok ? (r.path || '') : ((r && r.message) || ''), !r.ok);
+}
+
+async function meExportAllFiles() {
+  let legionMeta = null;
+  try { if (window.PQLegion && typeof PQLegion.exportMeta === 'function') legionMeta = PQLegion.exportMeta(); } catch (_) {}
+  const r = await api.meExportAll(legionMeta);
+  if (!r || r.canceled) return;
+  toast(r.ok ? '已一起导出两份文件' : '导出失败', r.ok ? ((r.me || '') + ' + ' + (r.plan || '')) : ((r && r.message) || ''), !r.ok);
+}
+
+async function meBugReportFile() {
+  const r = await api.meBugReport();
+  if (!r || r.canceled) return;
+  toast(r.ok ? '报错包已导出（不含任务）' : '导出失败', r.ok ? (r.path || '') : ((r && r.message) || ''), !r.ok);
+}
+
+async function meImportFile() {
+  if (typeof api.mePick !== 'function') { toast('当前平台不支持导入 .pqme', '', true); return; }
+  const picked = await api.mePick();
+  if (!picked || picked.canceled) return;
+  if (!picked.ok) { toast('读取失败', (picked && picked.message) || '', true); return; }
+
+  const ins = picked.inspect || { scenario: 'B', warnings: [], ownerMatches: null };
+  const name = (ins.scenario === 'A' ? '完整档案' : '参数包') + ' · ' + (picked.source || '.pqme');
+  const warnText = (ins.warnings || []).length ? '\n\n' + ins.warnings.map((w) => '· ' + w).join('\n') : '';
+  const v = await chooseDialog(
+    '导入自适应数据',
+    '文件：' + name + warnText + '\n\n合并：只覆盖文件里出现的字段；覆盖：整段替换本机画像/参数。任务与打卡记录都不动。',
+    [{ label: '合并导入' }, { label: '覆盖导入' }, { label: '取消', ghost: true }]
+  );
+  if (v < 0 || v === 2) return;
+  const r = await api.meApply({ envelope: picked.envelope, mode: v === 1 ? 'replace' : 'merge' });
+  if (!r || !r.ok) { toast('导入失败', (r && r.message) || '', true); return; }
+  toast('自适应数据已导入', (ins.warnings || []).length ? '注意：' + ins.warnings[0] : '', false);
+  try { state = await api.getState(); renderSettings(); } catch (_) {}
 }
 
 /* ================= .pqplan 覆盖：阿刺审讯 / 编辑不应用 / 扣刺播报 / 翻旧账 =================
@@ -10653,6 +10914,7 @@ function govRosterRows(cache) {
       const hostMark = c.self && c.self.isHost && isMe ? '<span class="lg-chip warm">团长</span>' : '';
       return `<div class="lg-row" data-uid="${esc(m.uid)}">
         <div class="lg-row-main">
+          ${isMe ? '' : `<button class="pq-person-avatar" data-person-uid="${esc(m.uid)}" data-person-alias="${esc(m.alias || '成员')}" data-person-source="legion" title="点头像：邀请契约">${esc((m.alias || '成').slice(0, 1))}</button>`}
           <b>${esc(m.alias || '成员')}</b>${isMe ? ' <span class="sd">（我）</span>' : ''} ${hostMark} ${govRoleChip(roleId)}
           <div class="lg-row-sub">${govTierChip(m.credit)} ${govStarChip(m.credit)} ${m.online === false ? '<span class="sd">离线</span>' : ''}</div>
         </div>
@@ -10983,7 +11245,17 @@ function bindGovControls() {
       await refreshGov();
     };
 
-  /* 成员目录上的两个动作：点名 / 邀进房间 */
+  /* 成员目录上的动作：点头像邀请契约 / 点名 / 邀进房间 */
+  document.querySelectorAll('[data-person-uid]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      openPersonMenu({
+        uid: b.getAttribute('data-person-uid'),
+        alias: b.getAttribute('data-person-alias'),
+        source: b.getAttribute('data-person-source') || 'legion',
+      });
+    };
+  });
   document.querySelectorAll('[data-gvat]').forEach((b) => {
     b.onclick = () => mentionInChannel(b.getAttribute('data-alias'));
   });
@@ -11350,7 +11622,9 @@ function bindLegionPanel(L) {
 let friendCache = null;
 let friendChatUid = '';
 
-/* 生成结缘匹配码：走 api 门禁（先在自习房/军团结缘才给码），复制到剪贴板或弹窗展示。 */
+/* 生成结缘匹配码：走 api 门禁（先在自习房/军团结缘才给码），复制到剪贴板或弹窗展示。
+   ctx: { via:'room'|'legion'|'contract'|'gate', roomMate, legionMate }
+   房间/军团成员条上的「结缘」按钮也调这个函数，带明确的 via。 */
 async function makeBondCode(ctx) {
   let r;
   try { r = await api.friendMkcode(ctx || {}); }
@@ -11423,6 +11697,8 @@ function friendPactHTML(f, myRate) {
   </div>`;
 }
 
+/* 高颗粒度晒单：出操率恒列；其余字段按「我的公开设置」决定要不要画进名片。
+   开关落 profile.share，改完即时生效。 */
 function socialShareSwitchHTML() {
   const SID = window.PQSocialId;
   if (!SID) return '';
@@ -11501,23 +11777,27 @@ function friendRankHTML() {
   const R = window.PQFriend;
   if (!R || !friendCache) return '';
   const all = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
+  /* 排行榜只列真实搭子——不把自己塞进去，避免「我（我）」看着像自己匹配自己 */
   const rows = all.filter((r) => !r.isMe).map((r, i) => ({ ...r, rank: i + 1 }));
   const head = socialCardEditorHTML() + socialShareSwitchHTML() + myShareCardHTML();
   if (!rows.length) return head + '<div class="sd">还没有搭子，暂时没有可排的榜。去下面「结缘」认识人。</div>';
+  /* 已选择公开的额外字段：好友若有上报就显示，没有就留空（绝不编造数据） */
   const SID = window.PQSocialId;
   const share = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
   const extraKeys = SID ? SID.SHARE_FIELDS.filter((f) => !f.always && share[f.key]) : [];
+  const extraHead = extraKeys.map((f) => `<span class="fb-rank-extra">${esc(f.label)}</span>`).join('');
   const medal = (r) => (`${r.rank}.`);
   return head + rows
     .map(
       (r) => `<div class="fb-rank-row${r.isMe ? ' me' : ''}">
         <span class="fb-rank-medal">${medal(r)}</span>
+        ${r.isMe ? '' : `<button class="pq-person-avatar" data-person-uid="${esc(r.uid || r.id || '')}" data-person-alias="${esc(r.alias)}" data-person-source="friend" title="点头像：邀请契约">${esc(r.alias.slice(0, 1))}</button>`}
         <span class="fb-rank-name">${esc(r.alias)}${r.isMe ? '（我）' : ''} ${friendTierBadge(r.tier)}</span>
         <span class="fb-rank-bar"><i style="width:${r.rate}%"></i></span>
         <span class="fb-rank-rate">${r.rate}%</span>
       </div>`
     )
-    .join('') + (extraKeys.length ? `<div class="fb-rank-extra-note">已公开字段（${esc(extraKeys.map((f) => f.label).join(' / '))}）：仅在对方也分享时显示，本地不编造。</div>` : '');
+    .join('') + (extraHead ? `<div class="fb-rank-extra-note">已公开字段列（${extraHead ? esc(extraKeys.map((f) => f.label).join(' / ')) : ''}）：仅在对方也分享时显示，本地不编造。</div>` : '');
 }
 
 function renderFriends() {
@@ -11540,6 +11820,7 @@ function renderFriends() {
       const pr = Number(x.peerRate) || 0;
       return `<div class="fb-row${uid === chatUid ? ' active' : ''}" data-fbuid="${esc(uid)}">
         <div class="fb-row-main">
+          <button class="pq-person-avatar" data-person-uid="${esc(uid)}" data-person-alias="${esc(x.alias || '搭子')}" data-person-source="friend" title="点头像：邀请契约">${esc((x.alias || '搭').slice(0, 1))}</button>
           <b>${esc(x.alias || '搭子')}</b> ${friendTierBadge(Number(x.tier) || 1)}
           <span class="sd">${esc(friendViaText(x.via))} · 对方完成率 ${pr}%</span>
         </div>
@@ -11661,7 +11942,7 @@ function bindFriendControls() {
 
   const mkcode = $('#fb-mkcode');
   if (mkcode) mkcode.onclick = async () => {
-    /* 匹配码必须建立在真实结缘关系上 */
+    /* 匹配码必须建立在真实结缘关系上：优先房间，其次军团，否则挡回去 */
     const ctx = { via: '', roomMate: false, legionMate: false };
     try {
       const room = state && state.room;
@@ -11669,26 +11950,6 @@ function bindFriendControls() {
       else if (window.PQLegion && PQLegion.info && PQLegion.info().inLegion) { ctx.via = 'legion'; ctx.legionMate = true; }
     } catch (_) {}
     await makeBondCode(ctx);
-    return;
-  };
-  const _mkcodeOld = async () => {
-    const uid = String((friendCache && friendCache.me && friendCache.me.uid) || (state && state.room && state.room.myId) || '').slice(0, 40);
-    const alias = String((state && state.profile && state.profile.name) || (friendCache && friendCache.me && friendCache.me.alias) || '我').slice(0, 12);
-    if (!uid) return toast('还没有你的 ID', '先进一次双人自习房或建军团拿到 ID 再来', true);
-    const code = 'PQ-' + Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
-    const text = window.PQTextLink && PQTextLink.bondLink({ uid, alias, code, via: 'room' });
-    if (!text) return toast('生成失败', '文本链接模块没加载', true);
-    let copied = false;
-    try { await navigator.clipboard.writeText(text); copied = true; } catch (_) {}
-    if (copied) return toast('匹配码已复制', `${code} · 发给对方，TA 在软件里粘贴即可结缘`, false);
-    const mask = document.createElement('div');
-    mask.className = 'modal-mask';
-    mask.innerHTML = '<div class="modal" style="width:460px"><h3>结缘匹配码</h3>' +
-      '<div class="sd" style="margin-bottom:8px">复制下面这段发给对方，TA 在 PlanQuest 里粘贴即可结缘。</div>' +
-      '<textarea class="input" rows="3" style="width:100%" readonly>' + esc(text) + '</textarea>' +
-      '<div class="form-foot"><button class="btn" data-mc="close">知道了</button></div></div>';
-    mask.addEventListener('click', (e) => { if (e.target.closest('[data-mc="close"]') || e.target === mask) mask.remove(); });
-    ($('#modal-root') || document.body).appendChild(mask);
   };
 
   const gateNew = $('#fb-gate-new');
@@ -11736,6 +11997,16 @@ function bindFriendControls() {
       if (e.target.closest('button')) return;
       friendChatUid = row.getAttribute('data-fbuid') || '';
       renderFriends();
+    };
+  });
+  document.querySelectorAll('[data-person-uid]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      openPersonMenu({
+        uid: b.getAttribute('data-person-uid'),
+        alias: b.getAttribute('data-person-alias'),
+        source: b.getAttribute('data-person-source') || 'friend',
+      });
     };
   });
   document.querySelectorAll('[data-fbrate]').forEach((b) => {
@@ -11819,19 +12090,6 @@ function bindFriendControls() {
       await friendRefresh();
     };
 
-  $('#view [data-share]').forEach((chip) => {
-    chip.onclick = async () => {
-      if (chip.hasAttribute('data-locked')) return;
-      const key = chip.getAttribute('data-share');
-      const SID = window.PQSocialId;
-      const cur = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
-      const next = { ...cur, [key]: !cur[key] };
-      const r = await api.profileUpdate({ share: next });
-      if (r && r.ok === false) return toast('没存成', r.message || '', true);
-      if (state && state.profile) state.profile.share = SID ? SID.normalizeShare(next) : next;
-      renderFriends();
-    };
-  });
   /* 好友区社交名片：头像 / ID / 简介 / 图片，就地保存 */
   const cardSave = $('#pq-scard-save');
   if (cardSave) cardSave.onclick = async () => {
@@ -11901,6 +12159,20 @@ function bindFriendControls() {
     pqCardDraftImg = null;
     renderFriends();
   };
+  /* 高颗粒度晒单开关：逐项切换，落 profile.share */
+  $$('#view [data-share]').forEach((chip) => {
+    chip.onclick = async () => {
+      if (chip.hasAttribute('data-locked')) return;
+      const key = chip.getAttribute('data-share');
+      const SID = window.PQSocialId;
+      const cur = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
+      const next = { ...cur, [key]: !cur[key] };
+      const r = await api.profileUpdate({ share: next });
+      if (r && r.ok === false) return toast('没存成', r.message || '', true);
+      if (state && state.profile) state.profile.share = SID ? SID.normalizeShare(next) : next;
+      renderFriends();
+    };
+  });
 }
 
 /* ---------------- 阿刺的动手能力：桥接 ----------------
@@ -12436,6 +12708,10 @@ async function boot() {
   api.onQuitWarn((payload) => showQuitWarn(payload));  bindRoomEvents();
   installGhostGuard(); // 隐形遮挡守卫：空浮层不吃鼠标 + 滚轮总能带着页面走
   api.onToast((t) => toast(t.msg, t.sub || '', true));
+  window.addEventListener('pq-web-notify-hint', (e) => {
+    const d = (e && e.detail) || {};
+    toast(d.msg || '', d.sub || '', true);
+  });
   initMsgCenter();
   // 调试：?view=study 直接进入指定视图
   const qv = new URLSearchParams(location.search).get('view');

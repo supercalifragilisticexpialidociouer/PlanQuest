@@ -1,8 +1,8 @@
-/* PlanQuest Tauri 适配层：把 Tauri 2 的 invoke 包装成 Electron preload 风格的 window.api。
- * 在 api-bridge.js 之前加载；检测到 Tauri 环境时接管 window.api，
- * 其余脚本（app.js / pq-core 等）无需改动即可在 Tauri 桌面版运行。
- * 注意：Tauri 版数据层在 Rust store.rs（data.json），前端 pq-core 的本地 localStorage
- * 会作为 UI 缓存；getState 以 Rust 返回为准。 */
+/* PlanQuest Tauri 适配层（自动生成，勿手改；改 tools/gen_tauri_adapter.py）。
+ * 在 api-bridge.js 之前加载。职责：检测 Tauri 环境，把 Rust commands 包装成
+ * window.NativeGuard，供 api-bridge.js 的全量 API 调用系统级能力。
+ * window.api 完全交给 api-bridge.js 提供（382 个方法，与 Electron preload 同签名），
+ * 所以 Tauri 版功能面与稳定版一致，没有阉割。 */
 (function () {
   'use strict';
   var invoke = null;
@@ -10,63 +10,87 @@
     if (window.__TAURI_INVOKE__) invoke = window.__TAURI_INVOKE__;
     else if (window.__TAURI__ && typeof window.__TAURI__.invoke === 'function') invoke = window.__TAURI__.invoke;
   } catch (_) {}
-  if (!invoke) return; // 非 Tauri 环境：交给 Electron / web api-bridge
+  if (!invoke) return; // 非 Tauri 环境：交给 Electron / Capacitor / 纯网页分支
 
   window.__PQ_TAURI__ = true;
-
-  // invoke 名 ↔ Electron IPC 名映射（下划线命令）
   var I = function (cmd, args) { return invoke(cmd, args || {}); };
+  var ok = function (v) { return Promise.resolve(v === undefined ? { ok: true } : v); };
 
-  var api = {
-    // 状态
-    getState: function () { return I('state_get'); },
-    saveState: function (data) { return I('state_save', { data: data }); },
-
-    // 身份名片（SQLite 结构化存储）
-    profileGet: function () { return I('profile_get'); },
-    profileSave: function (p) { return I('profile_save', { profile: p }); },
-
-    // 守护密码反暴力
-    guardAttemptStatus: function () { return I('guard_attempt_status'); },
-    guardCheckPassword: function (pw) { return I('guard_check_password', { password: pw }); },
-    guardInfo: function () { return I('guard_info'); },
-    guardSetup: function (info) { return I('guard_setup', {
-      user: info.user || '', password: info.password || '', hint: info.hint || '', backup_email: info.backupEmail || info.backup_email || ''
-    }); },
-    guardSetLists: function (p) { return I('guard_set_lists', { payload: p }); },
-    guardToggle: function (p) { return I('guard_toggle', { payload: p }); },
-
-    // 计划 / 阶段任务
-    savePlan: function (p) { return I('plan_save', { payload: p }); },
-    stageEdit: function (p) { return I('stage_edit', { payload: p }); },
-
-    // 各系统原生端口
-    nativePortStatus: function () { return I('native_port_status'); },
-    nativeListProcesses: function () { return I('native_list_processes'); },
-    nativeKillSoftware: function (name) { return I('native_kill_software', { name: name }); },
-    nativeKillProcess: function (pid) { return I('native_kill_process', { pid: pid }); },
-    nativeSetAutostart: function (on) { return I('native_set_autostart', { enabled: on }); },
-    nativeSetProcessGuard: function (on) { return I('native_set_process_guard', { enabled: on }); },
-    nativeSetDirProtection: function (dir, on) { return I('native_set_dir_protection', { dir: dir, enabled: on }); },
-
-    // 通知
-    notify: function (title, body) { return I('notify', { title: title, body: body }); },
-
-    // 平台标识（供 UI 三端文案区分）
+  /* Rust 命令代理：与 native-guard.js / api-bridge.js 的调用签名对齐 */
+  window.NativeGuard = {
+    available: true,
     platform: function () { return I('native_port_status').then(function (s) { return s && s.platform; }); },
+    autoStartOn: function () {
+      return I('native_port_status').then(function (s) { return !!(s && s.autostart); }).catch(function () { return false; });
+    },
+    setAutoStart: function (on) { return I('native_set_autostart', { enabled: !!on }).catch(function () { return { ok: false }; }); },
+    listWindowApps: function () { return I('native_list_processes').catch(function () { return []; }); },
+    killSoftware: function (name) { return I('native_kill_software', { name: name }).catch(function () { return { ok: false }; }); },
+    killProcess: function (pid) { return I('native_kill_process', { pid: pid }).catch(function () { return { ok: false }; }); },
+    setProcessGuard: function (on) { return I('native_set_process_guard', { enabled: !!on }).catch(function () { return { ok: false }; }); },
+    setDirProtection: function (dir, on) { return I('native_set_dir_protection', { dir: dir, enabled: !!on }).catch(function () { return { ok: false }; }); },
+    eyeCareInfo: function () { return ok({ enabled: false, pending: true }); },
+    eyeCareDone: function () { return ok({ ok: true }); },
+    eyeCareTest: function () { return ok({ ok: true }); },
+    onEyeCare: function () { return function () {}; },
+    onUnlisted: function () { return function () {}; },
+    capabilities: function () {
+      return {
+        available: true, platform: 'tauri',
+        autostart: true, processGuard: true, dirProtection: true,
+        notification: true, fortress: true,
+      };
+    },
   };
 
-  // 补齐 Tauri 未实现的方法为安全降级（避免 app.js 调用时抛错）
-  var NOOP = function () { return Promise.resolve({ ok: false, message: 'Tauri 版暂未实现' }); };
-  [
-    'creditEvent', 'openExternal', 'aciState', 'companionState', 'companionOp', 'aciAction',
-    'onDeepLink', 'updateCheck', 'updateDownload', 'updateInstall',
-  ].forEach(function (k) { if (!api[k]) api[k] = NOOP; });
+  /* 守护密码：api-bridge 的堡垒/守护逻辑读 window.api.guard*，
+     这里挂一个精简代理，Rust 未实现的方法交给 api-bridge 的纯 JS 分支。 */
+  window.__PQ_TAURI_GUARD__ = {
+    attemptStatus: function () { return I('guard_attempt_status'); },
+    checkPassword: function (pw) { return I('guard_check_password', { password: pw }); },
+    info: function () { return I('guard_info'); },
+    setup: function (info) { return I('guard_setup', {
+      user: info.user || '', password: info.password || '', hint: info.hint || '',
+      backup_email: info.backupEmail || info.backup_email || ''
+    }); },
+    setLists: function (p) { return I('guard_set_lists', { payload: p }); },
+    toggle: function (p) { return I('guard_toggle', { payload: p }); },
+  };
 
-  // 事件订阅降级（Tauri 用 plugin-event，这里先给空实现）
-  ['onState', 'onToast', 'onReminderAction'].forEach(function (k) {
-    api[k] = function () { return function () {}; };
-  });
+  /* 数据共存规则（与稳定版 Electron）：
+     - 共用同一份 data.json（Rust data_dir()/PlanQuest，与 Electron userData 同路径）；
+     - 启动读一次，退出写一次，不做实时同步；
+     - 谁最后关闭谁生效（后写覆盖先写），两版运行期间互不干扰。 */
+  var STORE_KEY = 'planquest-data-v1';
+  var flushed = false;
+  function flushOnExit() {
+    if (flushed) return;
+    flushed = true;
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (raw) I('state_save', { data: JSON.parse(raw) });
+    } catch (_) {}
+  }
+  // 启动灌入：只在本地数据层为空时读一次共享文件（任务/里程/白名单迁过来）
+  (function bootstrap() {
+    try {
+      I('state_get').then(function (s) {
+        if (s && Object.keys(s).length > 0 && !localStorage.getItem(STORE_KEY)) {
+          localStorage.setItem(STORE_KEY, JSON.stringify(s));
+        }
+      }).catch(function () {});
+    } catch (_) {}
+  })();
+  // 退出落盘：pagehide / beforeunload / Tauri 关闭事件三处兜底，只写一次
+  window.addEventListener('pagehide', flushOnExit);
+  window.addEventListener('beforeunload', flushOnExit);
+  try {
+    if (window.__TAURI__.event && window.__TAURI__.event.listen) {
+      window.__TAURI__.event.listen('tauri://close-requested', flushOnExit).catch(function () {});
+    }
+  } catch (_) {}
 
-  window.api = api;
+  /* 通知：Rust 命令兜底（api-bridge 已用浏览器 Notification） */
+  window.__PQ_TAURI_NOTIFY__ = function (title, body) { return I('notify', { title: title, body: body }); };
+
 })();

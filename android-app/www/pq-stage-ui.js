@@ -281,7 +281,7 @@
       + '  </div>'
       + '  <div class="st-layout">'
       + '    <div class="st-left">' + panelHtml(s) + '</div>'
-      + '    <div class="st-right">' + calendarHtml(s) + '  <div class="st-timeline-wrap"><div class="st-timeline-head"><b>时间线</b><span class="sd"> · 横轴天 / 纵轴 24 小时 · 点色块看详情</span></div><canvas id="st-timeline" height="300"></canvas></div></div>'
+      + '    <div class="st-right">' + calendarHtml(s) + '  <div class="st-timeline-wrap"><div class="st-timeline-head"><b>时间线</b><span class="sd"> · 横轴天 / 纵轴 24 小时 · 滚轮向两侧滑动 · 点色块看详情</span></div><div class="st-timeline-scroll" id="st-timeline-scroll"><div class="st-timeline-inner" id="st-timeline-inner"><canvas id="st-timeline" height="300"></canvas></div></div></div></div>'
       + '  </div>'
       + '</div>';
     bind();
@@ -327,47 +327,78 @@
       + '      <button class="btn small ghost" data-md="setend">设为终止时间 · ' + esc(multi ? keys[keys.length-1] : keys[0]) + '</button>'
       + '      <span class="st-range-cur">' + (dr.start ? (esc(dr.start) + ' → ' + esc(dr.end || dr.start)) : '（未设起止）') + '</span>'
       + '    </div>'
-      + '    <div class="form-hint">勾选任务后点「批量编辑」可统一改奖励 / 状态 / 起止日期；每日任务与阶段任务列在一起，改每日只花里程、只影响当天。</div>'
+      + '    <div class="form-hint">阶段任务：勾选后「批量编辑」统一改奖励 / 状态 / 起止日期。每日任务：与阶段任务列在一起，勾选后可跨天批量改开始/结束时间或清空，按每条所在天扣里程，只影响勾选的那些天。</div>'
       + '    <div class="st-md-list" id="st-md-list">' + listHtml
       /* 每日任务并入同一列表：作为最后一组合并在 st-md-list 内，不再独立区块 */
       + '      <div class="st-md-day st-md-daily-merged" id="st-md-daily">'
-      + '        <div class="st-md-day-h">每日任务 · ' + esc(keys[0]) + (multi ? '（仅单日可操作）' : '') + '</div>'
-      + '        <div id="st-md-daily-list" class="st-md-daily-list">' + (multi ? '请选单日操作每日任务' : '读取中…') + '</div>'
-      + (multi ? '' : '        <div class="st-md-daily-ctrl"><input type="time" class="input" id="st-md-daily-start" placeholder="统一开始" /><input type="time" class="input" id="st-md-daily-end" placeholder="统一结束" /></div>')
+      + '        <div class="st-md-day-h">每日任务 · ' + esc(multi ? (keys[0] + ' 至 ' + keys[keys.length - 1]) : keys[0]) + (multi ? '（可跨天批量）' : '') + '</div>'
+      + '        <div id="st-md-daily-list" class="st-md-daily-list">读取中…</div>'
+      + '        <div class="st-md-daily-ctrl"><input type="time" class="input" id="st-md-daily-start" placeholder="统一开始" /><input type="time" class="input" id="st-md-daily-end" placeholder="统一结束" /></div>'
       + '      </div>'
       + '    </div>'
       + '    <div class="form-foot">'
       + '      <button class="btn ghost" data-md="close">关闭</button>'
       + '      <button class="btn ghost" data-md="batch">批量编辑</button>'
       + '      <button class="btn ghost" data-md="clear"' + (tasks.length ? '' : ' disabled') + '>清空' + (multi ? '区间' : '当日') + '</button>'
-      + (multi ? '' : '      <button class="btn ghost" data-md="dailyclear">清空当日每日（花里程）</button>')
-      + (multi ? '' : '      <button class="btn ghost" data-md="dailybatch">批量改每日（花里程）</button>')
+      + '      <button class="btn ghost" data-md="dailyclear">清空' + (multi ? '区间' : '当日') + '每日（花里程）</button>'
+      + '      <button class="btn ghost" data-md="dailybatch">批量改每日' + (multi ? '（跨天）' : '') + '（花里程）</button>'
       + '      <button class="btn" data-md="add">＋ 新建阶段任务</button>'
       + '    </div>'
       + '  </div>'
       + '</div>';
   }
 
-  /* 单日弹窗里的「当日每日任务」：本地同步取数，并与阶段任务合并到同一列表。
-     勾选后可清空 / 批量改，均只影响当天。 */
-  function loadDailyIntoModal(date, node) {
+  /* 单日 / 多日弹窗里的「每日任务」：逐日取数，按日期分组列在同一列表里。
+     勾选可跨天批量改 / 清空；每条仍只作用于它自己那一天（按日期收费）。 */
+  function loadDailyIntoModal(keys, node) {
     var box = node.querySelector('#st-md-daily-list'); if (!box) return;
-    dvCall('dailyOverview', date).then(function (r) {
+    var dates = Array.isArray(keys) ? keys : [keys];
+    Promise.all(dates.map(function (date) {
+      return dvCall('dailyOverview', date).then(function (r) {
+        return (r && r.ok) ? (r.tasks || []).map(function (t) { return Object.assign({}, t, { pqDate: date }); }) : [];
+      }).catch(function () { return []; });
+    })).then(function (groups) {
       if (!document.contains(node)) return;
-      if (!r || !r.ok) { box.textContent = '读取失败'; return; }
-      var tasks = r.tasks || [];
+      var tasks = [];
+      groups.forEach(function (g) { tasks = tasks.concat(g); });
       node._dailyTasks = tasks;
-      /* 合并显示：把每日任务项直接插进阶段任务列表的同一分组里（带「每日」小标记），
-         若主列表原本显示「还没有任务」占位，则移除它。 */
       var mainList = node.querySelector('.st-md-list');
-      var empty = mainList && mainList.querySelector('.empty');
-      if (tasks.length && empty) empty.remove();
-      box.innerHTML = tasks.length ? tasks.map(function (t) {
-        return '<label class="st-md-task st-md-pick"><input type="checkbox" class="st-pick-daily" value="' + esc(t.id) + '"' + (t.locked ? ' disabled' : '') + ' /> '
-          + '<span>' + esc(t.title) + '</span>'
-          + '<small>' + esc(t.time || '') + ' · ' + (t.locked ? '契约锁定' : '每日任务') + '</small></label>';
+      var empty = mainList && mainList.querySelector('.empty:not(.st-md-daily-merged)');
+      if (tasks.length && empty && empty.parentNode === mainList) empty.remove();
+      box.innerHTML = tasks.length ? dates.map(function (date) {
+        var rows = tasks.filter(function (t) { return t.pqDate === date; });
+        if (!rows.length) return '';
+        return '<div class="st-md-daily-day"><span class="sd">' + esc(date) + '</span>'
+          + rows.map(function (t) {
+            return '<label class="st-md-task st-md-pick"><input type="checkbox" class="st-pick-daily" value="' + esc(date + '|' + t.id) + '"' + (t.locked ? ' disabled' : '') + ' /> '
+              + '<span>' + esc(t.title) + '</span>'
+              + '<small>' + esc(t.time || '') + ' · ' + (t.locked ? '契约锁定' : '每日任务') + '</small></label>';
+          }).join('') + '</div>';
       }).join('') : '';
     }).catch(function () { if (box) box.textContent = '读取失败'; });
+  }
+
+  function pickedDaily(node) {
+    var vals = Array.prototype.slice.call(node.querySelectorAll('.st-pick-daily:checked')).map(function (c) { return c.value; });
+    return (node._dailyTasks || []).filter(function (t) {
+      return vals.indexOf(t.pqDate + '|' + t.id) >= 0 && !t.locked;
+    });
+  }
+
+  function handleDailyResults(results, msg, node, keys) {
+    var failed = results.filter(function (r) { return !r || r.ok === false; });
+    if (failed.length) {
+      toast('部分日期没改成', (failed[0] && (failed[0].reason || failed[0].message)) || '', true);
+      return;
+    }
+    var cost = results.reduce(function (s, r) { return s + (r && (r.deduction || r.deducted) || 0); }, 0);
+    if (node) node.remove();
+    toast(msg, '花 ' + cost + ' 里程 · 只影响所选 ' + keys.length + ' 天');
+    results.forEach(function (r) {
+      if (r && r.transition === 'escalate') aciSay('milesNegative');
+      if (r && r.transition === 'restore') aciSay('milesRecovered');
+    });
+    refresh();
   }
 
   function handleDailyResult(r, msg, node, date) {
@@ -386,7 +417,7 @@
     mask.innerHTML = dayModalHtml(keys, s);
     var node = mask.firstElementChild;
     document.getElementById('modal-root').appendChild(node);
-    if (keys.length === 1) loadDailyIntoModal(keys[0], node);
+    loadDailyIntoModal(keys, node);
     node.addEventListener('click', function (e) {
       var el = e.target.closest('[data-md]');
       var act = el && el.dataset.md;
@@ -397,20 +428,23 @@
       if (act === 'clear') { node.remove(); doClear(keys); return; }
       if (act === 'dailyclear') {
         var all = (node._dailyTasks || []).filter(function (t) { return !t.locked; });
-        if (!all.length) { toast('这一天没有可清空的每日任务', '', true); return; }
+        if (!all.length) { toast('所选日期没有可清空的每日任务', '', true); return; }
         var cost = all.length * 10;
-        var desc = '确定清空 ' + keys[0] + ' 的 ' + all.length + ' 个每日任务吗？\n共花 ' + cost + ' 里程，只影响这一天。\n当前里程：' + s.points;
-        Promise.resolve(ctx.confirmDialog ? ctx.confirmDialog('当日每日任务清空', desc) : true).then(function (yes) {
+        var desc = '确定清空所选 ' + keys.length + ' 天的 ' + all.length + ' 个每日任务吗？\n共花 ' + cost + ' 里程，只影响这些天。\n当前里程：' + s.points;
+        Promise.resolve(ctx.confirmDialog ? ctx.confirmDialog('每日任务清空', desc) : true).then(function (yes) {
           if (!yes) return;
-          return Promise.resolve(dvCall('dailyClear', { date: keys[0], tasks: all })).then(function (r) {
-            handleDailyResult(r, '已清空当日每日任务', node, keys[0]);
+          return Promise.all(keys.map(function (date) {
+            var dayTasks = all.filter(function (t) { return t.pqDate === date; });
+            if (!dayTasks.length) return { ok: true, deduction: 0 };
+            return dvCall('dailyClear', { date: date, tasks: dayTasks });
+          })).then(function (rs) {
+            handleDailyResults(rs, '已清空所选日期的每日任务', node, keys);
           });
         });
         return;
       }
       if (act === 'dailybatch') {
-        var dids = Array.prototype.slice.call(node.querySelectorAll('.st-pick-daily:checked')).map(function (c) { return c.value; });
-        var picked = (node._dailyTasks || []).filter(function (t) { return dids.indexOf(t.id) >= 0 && !t.locked; });
+        var picked = pickedDaily(node);
         if (!picked.length) { toast('先勾选要改的每日任务', '', true); return; }
         var dpatch = {};
         var sv = node.querySelector('#st-md-daily-start').value;
@@ -418,8 +452,12 @@
         if (sv) dpatch.time = sv;
         if (ev) dpatch.endTime = ev;
         if (!Object.keys(dpatch).length) { toast('至少填开始或结束时间', '', true); return; }
-        Promise.resolve(dvCall('dailyBatch', { date: keys[0], tasks: picked, patch: dpatch })).then(function (r) {
-          handleDailyResult(r, '已批量改当日每日任务', node, keys[0]);
+        var byDate = {};
+        picked.forEach(function (t) { (byDate[t.pqDate] || (byDate[t.pqDate] = [])).push(t); });
+        Promise.all(Object.keys(byDate).map(function (date) {
+          return dvCall('dailyBatch', { date: date, tasks: byDate[date], patch: dpatch });
+        })).then(function (rs) {
+          handleDailyResults(rs, '已跨天批量修改每日任务', node, Object.keys(byDate));
         });
         return;
       }
@@ -720,22 +758,36 @@
    * 纯 Canvas 绘制 + 坐标反查命中，绝不逐条 div 摆。五端统一 Web 技术渲染。
    * 同时负责热度图的每日任务统计缓存：dailyOverview 是 async，缓存后同步渲染。 */
   var TL = (typeof window !== 'undefined' && window.PQTimeline) || null;
-  var tlRects = [], tlDays = [], tlHover = '';
+  var tlRects = [], tlDays = [], tlHover = '', tlColW = 0;
 
+  /* 时间线区间：不再只画 7/14 天，横向可滚 —— 周视图铺 21 天（三周），
+   * 月视图铺满整月。列宽固定，多出来的天数靠滚轮/触控横移查看。 */
   function timelineDays() {
-    var grid = ui.viewMode === 'week' ? weekGrid(ui.anchor) : monthGrid(ui.anchor);
-    var cells = grid.cells.filter(function (c) { return c.inMonth; });
-    if (ui.viewMode === 'month') cells = cells.slice(0, 14); // 月视图只画前 14 天，避免太挤
-    return cells.map(function (c) {
-      var dow = new Date(c.key + 'T00:00:00').getDay();
-      return { key: c.key, dow: dow, isToday: c.key === today(), label: c.dom + '日' + '日一二三四五六'[dow] };
-    });
+    var start = '', count = 0;
+    if (ui.viewMode === 'week') {
+      var p = T.dateKeyOf(ui.anchor).split('-');
+      var dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      dt.setDate(dt.getDate() - dt.getDay());
+      start = T.dateKeyOf(dt); count = 21;
+    } else {
+      var cells = monthGrid(ui.anchor).cells.filter(function (c) { return c.inMonth; });
+      start = cells.length ? cells[0].key : T.dateKeyOf(ui.anchor);
+      count = cells.length || 30;
+    }
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var key = T.shiftDate(start, i);
+      var dow = new Date(key + 'T00:00:00').getDay();
+      out.push({ key: key, dom: Number(key.slice(8, 10)), dow: dow, isToday: key === today(),
+        label: Number(key.slice(8, 10)) + '日' + '日一二三四五六'[dow] });
+    }
+    return out;
   }
 
   /* 每日任务统计异步缓存：只拉没拉过的日期，避免每次 paint 都全量请求 */
   function refreshDaily() {
-    var keys = (ui.viewMode === 'week' ? weekGrid(ui.anchor) : monthGrid(ui.anchor)).cells
-      .filter(function (c) { return c.inMonth; }).map(function (c) { return c.key; });
+    // 覆盖时间线的全部天数（周视图 21 天 / 月视图整月），否则横移过去会缺每日任务
+    var keys = timelineDays().map(function (d) { return d.key; });
     if (!ui._dailyStat) ui._dailyStat = {};
     var todo = keys.filter(function (k) { return !ui._dailyStat[k]; });
     if (!todo.length) { paintDailyMarks(); return; }
@@ -780,16 +832,24 @@
   function drawTimeline() {
     if (!TL) return;
     var cv = q('#st-timeline'); if (!cv) return;
-    var w = cv.clientWidth || cv.parentElement.clientWidth || 700;
+    var sc = q('#st-timeline-scroll'), inner = q('#st-timeline-inner');
+    var w = (sc && sc.clientWidth) || cv.clientWidth || cv.parentElement.clientWidth || 700;
+    var h = 300;
     var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-    cv.width = Math.round(w * dpr); cv.height = Math.round(300 * dpr);
-    cv.style.width = w + 'px'; cv.style.height = '300px';
-    var ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.scale(dpr, dpr);
     tlDays = timelineDays();
-    var L = TL.layout(w, 300, tlDays.length);
+    // 列宽固定：时间线整体拉长，靠横向滚动查看；左侧小时栏由 draw 固定绘制
+    var colW = TL.MIN_COL_W;
+    tlColW = colW;
+    if (inner) inner.style.width = (TL.LABEL_W + colW * tlDays.length) + 'px';
+    var off = sc ? sc.scrollLeft : 0;
+    var L = TL.layout(w, h, tlDays.length, { colW: colW, offsetX: off });
     var blocks = TL.buildBlocks(tlDays, timelineTasks(), {});
     tlRects = TL.blockRects(blocks, L).map(function (r) {
-      return Object.assign(r, { id: (r.raw && r.raw.pqDate ? r.raw.pqDate + '|' : '') + r.id });
+      return Object.assign(r, { id: r.kind + '|' + r.id + '|' + r.dayIndex + '|' + r.startMin });
     });
     var theme = (typeof window !== 'undefined' && window.__pqTheme) ? window.__pqTheme() : null;
     TL.draw(ctx, L, tlDays, tlRects, tlHover, theme);
@@ -823,18 +883,35 @@
     return { x: cx, y: cy };
   }
 
-  function openTimelineBlock(blk) {
+  function openTimelineBlock(blk, px) {
     var t = blk.raw || {};
+    var isStage = blk.kind === 'stage';
+    /* 连成一条的色块按「点在哪天」决定当日任务对象；每日任务仍只改那一天。 */
+    var clickedKey = '';
+    if (px != null && tlColW > 0) {
+      var idx = Math.floor((px - TL.LABEL_W + (ui._tlScroll || 0)) / tlColW);
+      if (idx >= 0 && idx < tlDays.length) clickedKey = tlDays[idx].key;
+    }
+    var dayKeys = blk.dayKeys || [];
+    if (!isStage && clickedKey && dayKeys.indexOf(clickedKey) >= 0) {
+      var found = (ui._dailyCache || []).find(function (x) {
+        return x.pqDate === clickedKey && String(x.id) === String(t.id);
+      });
+      if (found) t = found;
+    }
+    var day = isStage
+      ? ((t.pqDate) || (tlDays[blk.dayIndex] ? tlDays[blk.dayIndex].key : (t.startDate || '')))
+      : ((clickedKey && dayKeys.indexOf(clickedKey) >= 0) ? clickedKey : (dayKeys[0] || t.pqDate || ''));
     var start = t.time || '09:00';
     var end = t.endTime || TL.minToHm(TL.hmToMin(start, 540) + 60);
-    var isStage = blk.kind === 'stage';
-    var day = (t.pqDate) || (tlDays[blk.dayIndex] ? tlDays[blk.dayIndex].key : (t.startDate || ''));
+    var spanTxt = blk.spanDays > 1 ? '<div><span>覆盖</span><b>同一任务连续 ' + blk.spanDays + ' 天</b></div>' : '';
     var mask = document.createElement('div'); mask.className = 'modal-mask';
     mask.innerHTML = '<div class="modal" style="width:460px"><h3>计划详情 · ' + esc(isStage ? '阶段任务' : '每日任务') + '</h3>' +
       '<div class="tl-detail"><div><span>名称</span><b>' + esc(t.title || '') + '</b></div>' +
       '<div><span>开始时间</span><b>' + esc(start) + '</b></div>' +
       '<div><span>结束时间</span><b>' + esc(end) + '</b></div>' +
       '<div><span>日期</span><b>' + esc(day) + '</b></div>' +
+      spanTxt +
       '<div><span>里程</span><b>+' + (Number(t.points || t.reward) || 10) + '</b></div>' +
       (t.desc ? '<div><span>备注</span><b>' + esc(t.desc) + '</b></div>' : '') + '</div>' +
       '<div class="form-row" style="margin-top:10px"><label class="form-label">改开始时间</label><input type="time" class="input" id="tl-edit-start" value="' + esc(start) + '" /></div>' +
@@ -843,7 +920,7 @@
       '<div class="form-foot"><button class="btn ghost" id="tl-close">关闭</button>' +
       '<button class="btn ghost" id="tl-del">删除（花里程）</button>' +
       '<button class="btn" id="tl-save">保存修改（花里程）</button></div>' +
-      '<div class="sd" style="margin-top:8px">' + (isStage ? '阶段任务改动作用于整条任务的起止日期。' : '每日任务改动只影响 ' + esc(day) + ' 这一天，不动全局循环计划。') + '</div></div>';
+      '<div class="sd" style="margin-top:8px">' + (isStage ? '阶段任务改动作用于整条任务的起止日期。' : '每日循环计划算一整个任务，色块连成一条；改动只影响你点的 ' + esc(day) + ' 这一天，不动全局循环计划。') + '</div></div>';
     $('#modal-root').appendChild(mask);
     mask.querySelector('#tl-close').onclick = function () { mask.remove(); };
     mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove(); });
@@ -878,6 +955,21 @@
 
   function bindTimeline() {
     var cv = q('#st-timeline'); if (!cv || !TL) return;
+    var sc = q('#st-timeline-scroll');
+    if (sc) {
+      if (ui._tlScroll == null) ui._tlScroll = 0;
+      sc.scrollLeft = ui._tlScroll;
+      sc.onscroll = function () { ui._tlScroll = sc.scrollLeft; drawTimeline(); };
+      // 滚轮上下滚 → 时间线向两侧横移；触控板横向增量也照常生效
+      sc.onwheel = function (e) {
+        var d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (!d) return;
+        e.preventDefault();
+        var max = Math.max(0, sc.scrollWidth - sc.clientWidth);
+        sc.scrollLeft = Math.max(0, Math.min(max, sc.scrollLeft + d));
+        ui._tlScroll = sc.scrollLeft;
+      };
+    }
     cv.onmousemove = function (e) {
       var p = tlPos(e); if (!p) return;
       var hit = TL.hitTest(tlRects, p.x, p.y);
@@ -888,7 +980,7 @@
     cv.onclick = function (e) {
       var p = tlPos(e); if (!p) return;
       var hit = TL.hitTest(tlRects, p.x, p.y);
-      if (hit) openTimelineBlock(hit);
+      if (hit) openTimelineBlock(hit, p.x);
     };
     refreshTimeline();
   }

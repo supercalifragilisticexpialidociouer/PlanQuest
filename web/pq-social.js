@@ -342,6 +342,8 @@
     return {
       exportedAt: new Date().toISOString(),
       appVersion: root.__PQ_VERSION__ || VERSION,
+      /* 灵魂版本：导入时用它对账，防止「同样数据、不同代码」导致阿刺变味 */
+      persona_version: (root.PQPetMemory && root.PQPetMemory.PERSONA_VERSION) || 'persona-v1',
       skin: s.skinId || 'cactus',
       displayName: '阿刺-' + s.skinName,
       description: s.name + ' · ' + s.skinName + ' · 连击 ' + s.streak + ' 天',
@@ -359,11 +361,22 @@
   function petPayload(snap) {
     var s = snap || cached || normalize(null);
     var d = localData();
+    var M = root.PQPetMemory;
+    var personality = personalityData(s.skinId);
+    /* 四层记忆：浅认名 / 中记偏好 / 深接语境 / 极深延续风格。
+     * 从 personality 里的 persona 段推导，随 .pqc 一起走；版本绑在 persona_version 上。 */
+    var memory = M ? M.fromSnapshot(s, d, {
+      persona: personality.persona && personality.persona.raw ? personality.persona.raw : null,
+      moodRules: personality.moodRules,
+      voiceHint: personality.voiceHint,
+      lineStyle: '带刺、记仇、偶尔背锅',
+    }) : null;
     return {
       snapshot: s,
       data: d,
       history: (readStored() || {}).history || [],
-      personality: personalityData(s.skinId),
+      personality: personality,
+      memory: memory,
     };
   }
 
@@ -373,12 +386,24 @@
     var skins = (skinMod && skinMod.SKINS) || null;
     var skin = null;
     if (skins && skins.length) for (var i = 0; i < skins.length; i++) if (skins[i].id === id) skin = skins[i];
+    var pv = (root.PQPetMemory && root.PQPetMemory.PERSONA_VERSION) || 'persona-v1';
+    var moodRules = { idle:50, happy:82, angry:24, smirk:60, sideeye:44, disappointed:18 };
+    var voiceHint = (skinMod && skinMod.voiceHint && skinMod.voiceHint(id)) || '';
     return {
       kind: 'aci-personality',
       app: 'PlanQuest',
+      persona_version: pv,
       skin: skin || { id: id, name: (cached && cached.skinName) || SKIN_LABEL[id] || id },
-      moodRules: { idle:50, happy:82, angry:24, smirk:60, sideeye:44, disappointed:18 },
-      voiceHint: (skinMod && skinMod.voiceHint && skinMod.voiceHint(id)) || '',
+      moodRules: moodRules,
+      voiceHint: voiceHint,
+      /* 极深层的「解释器输入」：语义由 persona_version 锁定。改 prompt/毒舌解释必须升版本。 */
+      persona: {
+        voiceHint: voiceHint,
+        moodRules: moodRules,
+        roastIntensity: 0.8,
+        lineStyle: '带刺、记仇、偶尔背锅',
+        _version: pv,
+      },
       note: '人格参数只读，改了也不认——阿刺的脾气由它自己定。',
     };
   }
@@ -1009,6 +1034,15 @@
     exportPet: exportPet,
     exportStory: exportStory,
     exportPersonality: exportPersonality,
+    /* 灵魂对账：导入 .pqc 时检查 persona_version，防止同数据不同代码导致变味 */
+    reconcilePersona: function (incoming, strict) {
+      var M = root.PQPetMemory;
+      if (!M) return { ok: true, status: 'unknown', message: '对账模块没加载，跳过版本检查。' };
+      var ver = (incoming && incoming.persona_version)
+        || (incoming && incoming.payload && incoming.payload.personality && incoming.payload.personality.persona_version)
+        || (incoming && incoming.header && incoming.header.persona_version);
+      return M.reconcile({ persona_version: ver }, M.PERSONA_VERSION, { strict: !!strict });
+    },
     giftPet: giftPet,
     giftEgg: giftEgg,
     downloadCard: downloadCard,

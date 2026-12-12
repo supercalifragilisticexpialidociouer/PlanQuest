@@ -430,6 +430,15 @@ var __pqBridge = (() => {
       const st = (typeof window !== 'undefined' && window.PQPressure) || null;
       return st ? st.planToday(tasks || [], ctx || {}) : { tasks: [], g: 0 };
     },
+    /* v5.8 更迭算法：L0–L5 智能排表草案（不写入，供按钮版 / 对话版共用） */
+    planDraft: async (tasks, ctx) => {
+      const S = (typeof window !== 'undefined' && window.PQScheduler) || null;
+      return S ? S.planDraft(tasks || [], ctx || {}) : { ok: false, reason: '排期引擎未加载' };
+    },
+    scheduleDraft: async (tasks, ctx) => {
+      const S = (typeof window !== 'undefined' && window.PQScheduler) || null;
+      return S ? S.planDraft(tasks || [], ctx || {}) : { ok: false, reason: '排期引擎未加载' };
+    },
     adaptiveUndo: async (table, id) => {
       const A = (typeof window !== 'undefined' && window.PQAdaptive) || null;
       if (!A) return { ok: false };
@@ -762,6 +771,9 @@ var __pqBridge = (() => {
     contractProjectAdd: async (p) => { const r = contractProjectAdd(p); refresh(); return r; },
     contractProjectDelete: async (id) => { const r = contractProjectDelete(id); refresh(); return r; },
     contractProjectPay: async (p) => { const r = contractProjectPay(p || {}); refresh(); return r; },
+    contractInvite: async (p) => { const r = contractInvite(p || {}); refresh(); return r; },
+    contractInviteAccept: async (p) => { const r = contractInviteAccept(p || {}); refresh(); return r; },
+    contractReport: async (p) => contractReport(p || {}),
 
     /* 小结 / 复盘 */
     diarySave: async (p) => { const r = diarySave(p || {}); refresh(); return r; },
@@ -842,6 +854,78 @@ var __pqBridge = (() => {
 
     /* 同步码（跨设备迁移，纯本地） */
     syncCode: async () => { try { return { ok: true, code: encodeSyncCode() }; } catch (e) { return { ok: false, message: e.message }; } },
+
+    /* ===== .pqme 自适应数据（身份证 + 大脑）：导出 / 导入 / 与计划一起备份 ===== */
+    meExport: async (kind) => {
+      try {
+        const k = kind === 'params_only' ? 'params_only' : 'user_profile';
+        const r = meBuild(k);
+        if (!r.ok) return r;
+        const M = window.PQMe;
+        const name = M.fileName(k);
+        return await saveText(name, 'application/json', JSON.stringify(r.envelope, null, 2));
+      } catch (e) { return { ok: false, message: e.message }; }
+    },
+    mePick: () => new Promise(async (resolve) => {
+      const n = nat();
+      if (n) {
+        try {
+          const r = await n.pickFile({ mime: '*/*' });
+          if (r && r.ok) {
+            const parsed = window.PQMe ? window.PQMe.parse(r.text) : { ok: false, message: '模块没加载' };
+            resolve(parsed.ok ? { ...parsed, source: r.name, inspect: meInspect(parsed) } : parsed);
+            return;
+          }
+          if (r && r.cancelled) { resolve({ ok: false, cancelled: true }); return; }
+        } catch (e) {}
+      }
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.pqme,application/json';
+      inp.onchange = async () => {
+        const f = inp.files && inp.files[0];
+        if (!f) return resolve({ ok: false });
+        try {
+          const parsed = window.PQMe.parse(await f.text());
+          resolve(parsed.ok ? { ...parsed, source: f.name, inspect: meInspect(parsed) } : parsed);
+        } catch (e) { resolve({ ok: false, message: '文件读取失败：' + e.message }); }
+      };
+      inp.click();
+    }),
+    meApply: async ({ envelope, mode }) => {
+      try {
+        const M = window.PQMe;
+        if (!M) return { ok: false, message: '模块没加载' };
+        const parsed = M.parse(JSON.stringify(envelope));
+        if (!parsed.ok) return parsed;
+        const r = meApply(parsed, { mode: mode === 'replace' ? 'replace' : 'merge' });
+        refresh();
+        return r;
+      } catch (e) { return { ok: false, message: e.message }; }
+    },
+    meExportAll: async (legion) => {
+      /* 一次操作导出两份文件：.pqme（人）+ .pqplan（事）。
+       * 浏览器没有通用 zip 依赖，顺序触发两次下载，用户感知为一次「导出全部」。 */
+      try {
+        const now = new Date().toISOString();
+        const M = window.PQMe;
+        const meEnv = M.build(data, { kind: 'user_profile', now: now });
+        const meName = M.fileName('user_profile', now);
+        const planEnv = await planFileEnvelope('all', legion || null);
+        const planName = 'PlanQuest计划-' + dateKey() + '.pqplan';
+        const a = await saveText(meName, 'application/json', JSON.stringify(meEnv, null, 2));
+        const b = await saveText(planName, 'application/json', JSON.stringify(planEnv, null, 2));
+        return { ok: !!(a && a.ok) && !!(b && b.ok), me: meName, plan: planName, message: '自适应数据 + 计划文件已一起导出' };
+      } catch (e) { return { ok: false, message: e.message }; }
+    },
+    meBugReport: async () => {
+      try {
+        const r = meBugReport();
+        if (!r.ok) return r;
+        return await saveText(r.name, 'application/json', JSON.stringify(r.env, null, 2));
+      } catch (e) { return { ok: false, message: e.message }; }
+    },
+
     syncImport: async (text, mode) => { const r = importData(text, mode); refresh(); return r; },
 
     /* 计划文件（.pqplan）：导出下载 / 文件选择导入 / 应用 */
