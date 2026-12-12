@@ -439,6 +439,11 @@ var __pqBridge = (() => {
     stageCopy: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.copy(id) : { ok: false }; refresh(); return r; },
     stageMove: async (id, date) => { const r = window.PQCoreStage ? window.PQCoreStage.move(id, date) : { ok: false }; refresh(); return r; },
     stageStats: async (date) => (window.PQCoreStage ? window.PQCoreStage.stats(date) : { total: 0 }),
+    dailyOverview: async (date) => (window.PQCoreStage ? window.PQCoreStage.dailyOverview(date) : { ok: false }),
+    dailyEdit: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyEdit(p) : { ok: false }; refresh(); return r; },
+    dailyDelete: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyDelete(p) : { ok: false }; refresh(); return r; },
+    dailyClear: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyClear(p) : { ok: false }; refresh(); return r; },
+    dailyBatch: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyBatch(p) : { ok: false }; refresh(); return r; },
     stageGroup: async () => (window.PQCoreStage ? window.PQCoreStage.group() : {}),
     stageHeat: async (date) => (window.PQCoreStage ? window.PQCoreStage.heat(date) : { level: 0 }),
     togglePlan: async (a, b) => {

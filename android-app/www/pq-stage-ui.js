@@ -103,10 +103,12 @@
       var cls = 'st-cell lv' + lvl + (c.inMonth ? '' : ' out') + (stat.net < 0 ? ' debt' : '');
       if (c.key === today()) cls += ' today';
       if (ui.selected.indexOf(c.key) !== -1) cls += ' selected';
-      var tip = c.key + ' · ' + stat.total + ' 个任务 · 收 ' + stat.earned + ' / 耗 ' + stat.spent + ' / 净 ' + stat.net;
-      return '<button class="' + cls + '" data-day="' + c.key + '" title="' + esc(tip) + '" data-tip="' + esc(tip) + '">'
+      var dstat = ui._dailyStat && ui._dailyStat[c.key];
+      var tip = c.key + ' · 阶段 ' + stat.total + ' 个' + (dstat ? ' · 每日 ' + dstat.total + '（完成 ' + dstat.done + '）' : '') + ' · 收 ' + stat.earned + ' / 耗 ' + stat.spent + ' / 净 ' + stat.net;
+      return '<button class="' + cls + '" data-day="' + c.key + '" title="' + esc(tip) + '" data-tip="' + esc(tip) + '" data-tip-base="' + esc(c.key + ' · 阶段 ' + stat.total + ' 个') + '" data-earn="' + stat.earned + '" data-spent="' + stat.spent + '" data-net="' + stat.net + '">'
         + '<span class="st-cell-d">' + c.dom + '</span>'
         + (stat.total ? '<span class="st-cell-n">' + stat.total + '</span>' : '')
+        + (dstat && dstat.total ? '<span class="st-cell-daily">' + dstat.done + '/' + dstat.total + '</span>' : '')
         + '</button>';
     }).join('');
     var title = ui.viewMode === 'week'
@@ -265,10 +267,12 @@
       + '  </div>'
       + '  <div class="st-layout">'
       + '    <div class="st-left">' + panelHtml(s) + '</div>'
-      + '    <div class="st-right">' + calendarHtml(s) + '</div>'
+      + '    <div class="st-right">' + calendarHtml(s) + '  <div class="st-timeline-wrap"><div class="st-timeline-head"><b>时间线</b><span class="sd"> · 横轴天 / 纵轴 24 小时 · 点色块看详情</span></div><canvas id="st-timeline" height="300"></canvas></div></div>'
       + '  </div>'
       + '</div>';
     bind();
+    bindTimeline();
+    refreshDaily();
   }
 
   /* ---------------- 模块三：单日 / 多日弹窗 ----------------
@@ -311,14 +315,47 @@
       + '    </div>'
       + '    <div class="form-hint">勾选任务后点「批量编辑」可统一改奖励 / 状态 / 起止日期。</div>'
       + '    <div class="st-md-list">' + listHtml + '</div>'
+      + '    <div class="st-md-daily" id="st-md-daily">'
+      + '      <div class="st-md-day-h">当日每日任务' + (multi ? '（仅单日可操作）' : ' · ' + esc(keys[0])) + '</div>'
+      + '      <div id="st-md-daily-list" class="st-md-daily-list">' + (multi ? '请选单日操作每日任务' : '读取中…') + '</div>'
+      + (multi ? '' : '      <div class="st-md-daily-ctrl"><input type="time" class="input" id="st-md-daily-start" placeholder="统一开始" /><input type="time" class="input" id="st-md-daily-end" placeholder="统一结束" /></div>')
+      + '    </div>'
       + '    <div class="form-foot">'
       + '      <button class="btn ghost" data-md="close">关闭</button>'
       + '      <button class="btn ghost" data-md="batch">批量编辑</button>'
       + '      <button class="btn ghost" data-md="clear"' + (tasks.length ? '' : ' disabled') + '>清空' + (multi ? '区间' : '当日') + '</button>'
+      + (multi ? '' : '      <button class="btn ghost" data-md="dailyclear">清空当日每日（花里程）</button>')
+      + (multi ? '' : '      <button class="btn ghost" data-md="dailybatch">批量改每日（花里程）</button>')
       + '      <button class="btn" data-md="add">＋ 新建阶段任务</button>'
       + '    </div>'
       + '  </div>'
       + '</div>';
+  }
+
+  /* 单日弹窗里的「当日每日任务」：异步拉取，勾选后可清空 / 批量改，均只影响当天 */
+  function loadDailyIntoModal(date, node) {
+    if (!api() || !api().dailyOverview) return;
+    var box = node.querySelector('#st-md-daily-list'); if (!box) return;
+    Promise.resolve(api().dailyOverview(date)).then(function (r) {
+      if (!document.contains(node)) return;
+      if (!r || !r.ok) { box.textContent = '读取失败'; return; }
+      var tasks = r.tasks || [];
+      node._dailyTasks = tasks;
+      box.innerHTML = tasks.length ? tasks.map(function (t) {
+        return '<label class="st-md-task st-md-pick"><input type="checkbox" class="st-pick-daily" value="' + esc(t.id) + '"' + (t.locked ? ' disabled' : '') + ' /> '
+          + '<span>' + esc(t.title) + '</span>'
+          + '<small>' + esc(t.time || '') + ' · ' + (t.locked ? '契约锁定' : '当日任务') + '</small></label>';
+      }).join('') : '<div class="sd">这一天没有每日任务。</div>';
+    }).catch(function () { if (box) box.textContent = '读取失败'; });
+  }
+
+  function handleDailyResult(r, msg, node, date) {
+    if (!r || r.ok === false) { toast('操作失败', (r && (r.reason || r.message)) || '', true); return; }
+    if (node) node.remove();
+    toast(msg, '花 ' + (r.deduction || 0) + ' 里程 · 只影响 ' + date);
+    if (r.transition === 'escalate') aciSay('milesNegative');
+    if (r.transition === 'restore') aciSay('milesRecovered');
+    refresh();
   }
 
   function openDayModal(keys, range) {
@@ -328,6 +365,7 @@
     mask.innerHTML = dayModalHtml(keys, s);
     var node = mask.firstElementChild;
     document.getElementById('modal-root').appendChild(node);
+    if (keys.length === 1) loadDailyIntoModal(keys[0], node);
     node.addEventListener('click', function (e) {
       var el = e.target.closest('[data-md]');
       var act = el && el.dataset.md;
@@ -336,6 +374,34 @@
       if (act === 'setend') { ui.draftRange = ui.draftRange || {}; ui.draftRange.end = keys[keys.length - 1]; ui.draftRange.start = ui.draftRange.start || keys[0]; node.remove(); openDayModal(keys, ui.draftRange); return; }
       if (act === 'add') { var dr = ui.draftRange; node.remove(); openEditor(null, keys[0], dr || { start: keys[0], end: keys[keys.length - 1] }); return; }
       if (act === 'clear') { node.remove(); doClear(keys); return; }
+      if (act === 'dailyclear') {
+        var all = (node._dailyTasks || []).filter(function (t) { return !t.locked; });
+        if (!all.length) { toast('这一天没有可清空的每日任务', '', true); return; }
+        var cost = all.length * 10;
+        var desc = '确定清空 ' + keys[0] + ' 的 ' + all.length + ' 个每日任务吗？\n共花 ' + cost + ' 里程，只影响这一天。\n当前里程：' + s.points;
+        Promise.resolve(ctx.confirmDialog ? ctx.confirmDialog('当日每日任务清空', desc) : true).then(function (yes) {
+          if (!yes) return;
+          return Promise.resolve(api().dailyClear({ date: keys[0], tasks: all })).then(function (r) {
+            handleDailyResult(r, '已清空当日每日任务', node, keys[0]);
+          });
+        });
+        return;
+      }
+      if (act === 'dailybatch') {
+        var dids = Array.prototype.slice.call(node.querySelectorAll('.st-pick-daily:checked')).map(function (c) { return c.value; });
+        var picked = (node._dailyTasks || []).filter(function (t) { return dids.indexOf(t.id) >= 0 && !t.locked; });
+        if (!picked.length) { toast('先勾选要改的每日任务', '', true); return; }
+        var dpatch = {};
+        var sv = node.querySelector('#st-md-daily-start').value;
+        var ev = node.querySelector('#st-md-daily-end').value;
+        if (sv) dpatch.time = sv;
+        if (ev) dpatch.endTime = ev;
+        if (!Object.keys(dpatch).length) { toast('至少填开始或结束时间', '', true); return; }
+        Promise.resolve(api().dailyBatch({ date: keys[0], tasks: picked, patch: dpatch })).then(function (r) {
+          handleDailyResult(r, '已批量改当日每日任务', node, keys[0]);
+        });
+        return;
+      }
       if (act === 'batch') {
         var ids = Array.prototype.slice.call(node.querySelectorAll('.st-pick-task:checked')).map(function (c) { return c.value; });
         if (!ids.length) { toast('先勾选要改的任务', '', true); return; }
@@ -629,6 +695,185 @@
   }
 
   /* ---------------- 事件绑定 ---------------- */
+  /* ---------------- 模块六：Canvas 时间线（横轴天 / 纵轴24h）----------------
+   * 纯 Canvas 绘制 + 坐标反查命中，绝不逐条 div 摆。五端统一 Web 技术渲染。
+   * 同时负责热度图的每日任务统计缓存：dailyOverview 是 async，缓存后同步渲染。 */
+  var TL = (typeof window !== 'undefined' && window.PQTimeline) || null;
+  var tlRects = [], tlDays = [], tlHover = '';
+
+  function timelineDays() {
+    var grid = ui.viewMode === 'week' ? weekGrid(ui.anchor) : monthGrid(ui.anchor);
+    var cells = grid.cells.filter(function (c) { return c.inMonth; });
+    if (ui.viewMode === 'month') cells = cells.slice(0, 14); // 月视图只画前 14 天，避免太挤
+    return cells.map(function (c) {
+      var dow = new Date(c.key + 'T00:00:00').getDay();
+      return { key: c.key, dow: dow, isToday: c.key === today(), label: c.dom + '日' + '日一二三四五六'[dow] };
+    });
+  }
+
+  /* 每日任务统计异步缓存：只拉没拉过的日期，避免每次 paint 都全量请求 */
+  function refreshDaily() {
+    if (!api() || !api().dailyOverview) return;
+    var keys = (ui.viewMode === 'week' ? weekGrid(ui.anchor) : monthGrid(ui.anchor)).cells
+      .filter(function (c) { return c.inMonth; }).map(function (c) { return c.key; });
+    if (!ui._dailyStat) ui._dailyStat = {};
+    var todo = keys.filter(function (k) { return !ui._dailyStat[k]; });
+    if (!todo.length) { paintDailyMarks(); return; }
+    Promise.all(todo.map(function (k) {
+      return Promise.resolve(api().dailyOverview(k)).then(function (r) { return r && r.ok ? r.stat : null; }).catch(function () { return null; });
+    })).then(function (stats) {
+      stats.forEach(function (st, i) { if (st) ui._dailyStat[todo[i]] = st; });
+      paintDailyMarks();
+    });
+  }
+
+  function paintDailyMarks() {
+    qa('[data-day]').forEach(function (cell) {
+      var k = cell.dataset.day;
+      var dstat = ui._dailyStat && ui._dailyStat[k];
+      var old = cell.querySelector('.st-cell-daily');
+      if (old) old.remove();
+      if (dstat && dstat.total) {
+        var mark = document.createElement('span');
+        mark.className = 'st-cell-daily';
+        mark.textContent = dstat.done + '/' + dstat.total;
+        cell.appendChild(mark);
+      }
+      var base = cell.dataset.tipBase || k;
+      var more = dstat ? ' · 每日 ' + dstat.total + '（完成 ' + dstat.done + '）' : '';
+      var tip = base + more + ' · 收 ' + (cell.dataset.earn || 0) + ' / 耗 ' + (cell.dataset.spent || 0) + ' / 净 ' + (cell.dataset.net || 0);
+      cell.title = tip; cell.dataset.tip = tip;
+    });
+  }
+
+  function timelineTasks() {
+    var s = taskState();
+    var stage = (s.tasks || []).map(function (t) {
+      return Object.assign({}, t, { kind: 'stage', time: t.time || '09:00', endTime: t.endTime || '' });
+    });
+    var daily = (ui._dailyCache || []).map(function (t) {
+      return Object.assign({}, t, { kind: 'daily', date: t.pqDate || '', endTime: t.endTime || '' });
+    });
+    return stage.concat(daily);
+  }
+
+  function drawTimeline() {
+    if (!TL) return;
+    var cv = q('#st-timeline'); if (!cv) return;
+    var w = cv.clientWidth || cv.parentElement.clientWidth || 700;
+    var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(300 * dpr);
+    cv.style.width = w + 'px'; cv.style.height = '300px';
+    var ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    tlDays = timelineDays();
+    var L = TL.layout(w, 300, tlDays.length);
+    var blocks = TL.buildBlocks(tlDays, timelineTasks(), {});
+    tlRects = TL.blockRects(blocks, L).map(function (r) {
+      return Object.assign(r, { id: (r.raw && r.raw.pqDate ? r.raw.pqDate + '|' : '') + r.id });
+    });
+    var theme = (typeof window !== 'undefined' && window.__pqTheme) ? window.__pqTheme() : null;
+    TL.draw(ctx, L, tlDays, tlRects, tlHover, theme);
+  }
+
+  function refreshTimeline() {
+    var days = timelineDays(); tlDays = days;
+    if (!api() || !api().dailyOverview) { drawTimeline(); return; }
+    Promise.all(days.map(function (d) {
+      return Promise.resolve(api().dailyOverview(d.key)).then(function (r) { return r && r.ok ? r : null; }).catch(function () { return null; });
+    })).then(function (list) {
+      var seen = {}, out = [];
+      list.forEach(function (r, i) {
+        if (!r) return;
+        (r.tasks || []).forEach(function (t) {
+          var uid = days[i].key + '|' + t.id;
+          if (seen[uid]) return;
+          seen[uid] = 1;
+          out.push(Object.assign({}, t, { pqDate: days[i].key }));
+        });
+      });
+      ui._dailyCache = out;
+      drawTimeline();
+    });
+  }
+
+  function tlPos(e) {
+    var cv = q('#st-timeline'); if (!cv) return null;
+    var r = cv.getBoundingClientRect();
+    var cx = (e.touches && e.touches[0] ? e.touches[0].clientX : e.clientX) - r.left;
+    var cy = (e.touches && e.touches[0] ? e.touches[0].clientY : e.clientY) - r.top;
+    return { x: cx, y: cy };
+  }
+
+  function openTimelineBlock(blk) {
+    var t = blk.raw || {};
+    var start = t.time || '09:00';
+    var end = t.endTime || TL.minToHm(TL.hmToMin(start, 540) + 60);
+    var isStage = blk.kind === 'stage';
+    var day = (t.pqDate) || (tlDays[blk.dayIndex] ? tlDays[blk.dayIndex].key : (t.startDate || ''));
+    var mask = document.createElement('div'); mask.className = 'modal-mask';
+    mask.innerHTML = '<div class="modal" style="width:460px"><h3>计划详情 · ' + esc(isStage ? '阶段任务' : '每日任务') + '</h3>' +
+      '<div class="tl-detail"><div><span>名称</span><b>' + esc(t.title || '') + '</b></div>' +
+      '<div><span>开始时间</span><b>' + esc(start) + '</b></div>' +
+      '<div><span>结束时间</span><b>' + esc(end) + '</b></div>' +
+      '<div><span>日期</span><b>' + esc(day) + '</b></div>' +
+      '<div><span>里程</span><b>+' + (Number(t.points || t.reward) || 10) + '</b></div>' +
+      (t.desc ? '<div><span>备注</span><b>' + esc(t.desc) + '</b></div>' : '') + '</div>' +
+      '<div class="form-row" style="margin-top:10px"><label class="form-label">改开始时间</label><input type="time" class="input" id="tl-edit-start" value="' + esc(start) + '" /></div>' +
+      '<div class="form-row"><label class="form-label">改结束时间</label><input type="time" class="input" id="tl-edit-end" value="' + esc(end) + '" /></div>' +
+      (isStage ? '<div class="form-row"><label class="form-label">守护密码（阶段任务改需验证）</label><input type="password" class="input" id="tl-pw" /></div>' : '') +
+      '<div class="form-foot"><button class="btn ghost" id="tl-close">关闭</button>' +
+      '<button class="btn ghost" id="tl-del">删除（花里程）</button>' +
+      '<button class="btn" id="tl-save">保存修改（花里程）</button></div>' +
+      '<div class="sd" style="margin-top:8px">' + (isStage ? '阶段任务改动作用于整条任务的起止日期。' : '每日任务改动只影响 ' + esc(day) + ' 这一天，不动全局循环计划。') + '</div></div>';
+    $('#modal-root').appendChild(mask);
+    mask.querySelector('#tl-close').onclick = function () { mask.remove(); };
+    mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove(); });
+    mask.querySelector('#tl-save').onclick = async function () {
+      var patch = { time: mask.querySelector('#tl-edit-start').value, endTime: mask.querySelector('#tl-edit-end').value };
+      var r;
+      if (isStage) {
+        r = await api().stageEdit({ id: t.id, time: patch.time, endTime: patch.endTime, password: mask.querySelector('#tl-pw').value });
+      } else {
+        r = await api().dailyEdit({ date: day, task: { id: t.id, fromPlan: !!t.fromPlan, locked: !!t.locked }, patch: patch });
+      }
+      if (r && r.needPassword) { toast('需要守护密码', r.reason || '', true); return; }
+      mask.remove();
+      if (r && r.ok === false) return toast('没存成', r.reason || r.message || '', true);
+      toast('已改', '花 ' + (r && (r.deduction || r.deducted) || 10) + ' 里程');
+      if (ui._dailyStat) delete ui._dailyStat[day];
+      ui._dailyCache = null;
+      if (ctx && ctx.refresh) ctx.refresh();
+      refreshTimeline(); refreshDaily();
+    };
+    mask.querySelector('#tl-del').onclick = async function () {
+      var r = isStage ? await api().stageDelete(t.id) : await api().dailyDelete({ date: day, task: { id: t.id, fromPlan: !!t.fromPlan, locked: !!t.locked } });
+      mask.remove();
+      if (r && r.ok === false) return toast('没删成', r.reason || r.message || '', true);
+      toast('已删', '花 ' + (r && (r.deduction || r.deducted) || 10) + ' 里程');
+      if (ui._dailyStat) delete ui._dailyStat[day];
+      ui._dailyCache = null;
+      if (ctx && ctx.refresh) ctx.refresh();
+      refreshTimeline(); refreshDaily();
+    };
+  }
+
+  function bindTimeline() {
+    var cv = q('#st-timeline'); if (!cv || !TL) return;
+    cv.onmousemove = function (e) {
+      var p = tlPos(e); if (!p) return;
+      var hit = TL.hitTest(tlRects, p.x, p.y);
+      var id = hit ? hit.id : '';
+      if (id !== tlHover) { tlHover = id; drawTimeline(); }
+      cv.style.cursor = hit ? 'pointer' : 'default';
+    };
+    cv.onclick = function (e) {
+      var p = tlPos(e); if (!p) return;
+      var hit = TL.hitTest(tlRects, p.x, p.y);
+      if (hit) openTimelineBlock(hit);
+    };
+    refreshTimeline();
+  }
+
   function bind() {
     // 跳转导航
     qa('[data-nav]').forEach(function (btn) {

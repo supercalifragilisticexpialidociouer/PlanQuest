@@ -192,6 +192,12 @@
       color: str(payload && payload.color != null ? payload.color : b.color) || 'indigo',
       when: (payload && payload.when === 'boot') || b.when === 'boot' ? 'boot' : 'time',
       time: str(payload && payload.time != null ? payload.time : b.time) || '09:00',
+      /* 结束时间（时间线矩形块用）：留空时按开始时间 + 默认 1 小时显示。
+         开始 > 结束视为跨天，时间线上按到当日 24:00 截断。 */
+      endTime: (function () {
+        var e = str(payload && payload.endTime != null ? payload.endTime : b.endTime);
+        return /^\d{1,2}:\d{2}$/.test(e) ? e : '';
+      })(),
       days: Array.isArray(payload && payload.days) ? payload.days.map(num).filter((d) => d >= 0 && d <= 6).slice(0, 7)
         : (Array.isArray(b.days) ? b.days.slice() : []),
       needConfirm: !!(payload && payload.needConfirm != null ? payload.needConfirm : b.needConfirm),

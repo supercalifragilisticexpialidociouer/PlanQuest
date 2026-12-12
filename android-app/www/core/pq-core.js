@@ -117,6 +117,7 @@ function defaultData() {
     /* 阶段任务（一次性、绑定日期）+ 里程变负联动快照 */
     stageTasks: [],
     stageEscalation: null,
+    dailyOverrides: {},   // 每日任务「当日覆盖」：{ [dateKey]: {removed,edits,added} }，只影响当天
     log: {}, fired: {}, snooze: {}, bonus: {}, pomodoro: {}, focus: {}, mits: {},
     guardian: { user: '', salt: '', hash: '', whitelist: [], graylist: [], blacklist: [], enabled: false, allowUntil: 0, enforceLevel: 3 },
     reminderStrikes: {},
@@ -164,6 +165,7 @@ function normalize(d) {
   /* 阶段任务已由写入侧规范化，这里只做数组兜底（pq-stage-tasks.js 加载晚于本文件） */
   out.stageTasks = Array.isArray(d?.stageTasks) ? d.stageTasks.slice() : [];
   out.stageEscalation = d?.stageEscalation && typeof d.stageEscalation === 'object' ? d.stageEscalation : null;
+  out.dailyOverrides = d?.dailyOverrides && typeof d.dailyOverrides === 'object' ? d.dailyOverrides : {};
   for (const k of ['log', 'fired', 'snooze', 'bonus', 'pomodoro', 'focus', 'mits', 'reminderStrikes', 'diary', 'reviews', 'makeups', 'lastRemind', 'grayRedeem'])
     out[k] = d?.[k] && typeof d[k] === 'object' ? d[k] : {};
   out.guardian = { ...base.guardian, ...(d?.guardian && typeof d.guardian === 'object' ? d.guardian : {}) };
@@ -488,6 +490,7 @@ function snapshot() {
     guard: guardian.publicInfo(),
     stageTasks: data.stageTasks || [],
     stageEscalation: data.stageEscalation || null,
+    dailyOverrides: data.dailyOverrides || {},
     overwrite: PO() ? PO().publicState(data.overwrite, Date.now()) : data.overwrite,
     sin: PK() ? PK().publicSin(data.sin, Date.now(), skinNow()) : data.sin,
     penalty: (() => {
@@ -1201,7 +1204,7 @@ function filterDataByScope(src, scope) {
     out.plans = [];
     out.contractProjects = [];
     out.log = {};
-    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation']) delete out[k];
+    for (const k of ['fired', 'snooze', 'bonus', 'mits', 'diary', 'reviews', 'makeups', 'grayRedeem', 'guardian', 'shop', 'profile', 'goals', 'pomodoro', 'focus', 'lastRemind', 'reminderStrikes', 'settings', 'overwrite', 'sin', 'stageTasks', 'stageEscalation', 'dailyOverrides']) delete out[k];
     return out;
   }
   if (scope === 'stage') {
@@ -2085,6 +2088,15 @@ window.PQCoreGuardForgot = {
 };
 
 /* ---------------- 阶段任务（Web / 安卓同源，与桌面主进程规则一致） ---------------- */
+function dateKeyOfInput(v) {
+  const s = String(v == null ? '' : v).trim();
+  const m = /^(d{4})-(d{2})-(d{2})$/.exec(s);
+  return m ? s : dateKey();
+}
+function dvNormalize(ov) {
+  const dv = (typeof window !== 'undefined' && window.PQDailyView) || (typeof PQDailyView !== 'undefined' ? PQDailyView : null);
+  return dv ? dv.normalize(ov) : (ov || {});
+}
 window.PQCoreStage = (function () {
   function ST() { return (typeof window !== 'undefined' && window.PQStageTasks) || null; }
   /* 统一结算：扣里程 + 负分联动（灰升黑/强制关，转正降回灰）+ 落盘 */
@@ -2238,6 +2250,47 @@ window.PQCoreStage = (function () {
     },
     stats: function (date) { const st = ST(); return st ? st.dateStats(data.stageTasks, date) : { total: 0 }; },
     group: function () { const st = ST(); return st ? st.groupByDate(data.stageTasks) : {}; },
+    /* ---- 每日任务当日视图 + 里程操作（只影响当天，不动全局 plans） ---- */
+    _dv: function () { return (typeof window !== 'undefined' && window.PQDailyView) || (typeof PQDailyView !== 'undefined' ? PQDailyView : null); },
+    dailyOverview: function (date) {
+      const dv = this._dv(); if (!dv) return { ok: false, reason: '每日任务视图模块没加载' };
+      const key = date || dateKey();
+      const tasks = dv.projectDay(key, data.plans, data.log, (data.dailyOverrides || {})[key], data.contractProjects);
+      const stat = dv.dayDailyStats(key, data.plans, data.log, (data.dailyOverrides || {})[key], data.contractProjects);
+      return { ok: true, date: key, tasks: tasks, stat: stat, points: Number(data.profile.points) || 0 };
+    },
+    _dailyCommit: function (date, r) {
+      if (!r.ok) return r;
+      data.dailyOverrides = data.dailyOverrides || {};
+      data.dailyOverrides[date] = dvNormalize(r.override);
+      const tr = apply(r.deduction, 0);
+      return { ok: true, deduction: r.deduction, points: tr.after, reason: r.reason, transition: tr.mode, count: r.count };
+    },
+    dailyEdit: function (p) {
+      const dv = this._dv(); if (!dv) return { ok: false, reason: '模块没加载' };
+      const date = dateKeyOfInput(p && p.date);
+      const ov = (data.dailyOverrides || {})[date];
+      const r = dv.editTask(ov, p && p.task, p && p.patch);
+      return this._dailyCommit(date, r);
+    },
+    dailyDelete: function (p) {
+      const dv = this._dv(); if (!dv) return { ok: false, reason: '模块没加载' };
+      const date = dateKeyOfInput(p && p.date);
+      const r = dv.deleteTask((data.dailyOverrides || {})[date], p && p.task);
+      return this._dailyCommit(date, r);
+    },
+    dailyClear: function (p) {
+      const dv = this._dv(); if (!dv) return { ok: false, reason: '模块没加载' };
+      const date = dateKeyOfInput(p && p.date);
+      const r = dv.clearTasks((data.dailyOverrides || {})[date], (p && p.tasks) || []);
+      return this._dailyCommit(date, r);
+    },
+    dailyBatch: function (p) {
+      const dv = this._dv(); if (!dv) return { ok: false, reason: '模块没加载' };
+      const date = dateKeyOfInput(p && p.date);
+      const r = dv.batchEdit((data.dailyOverrides || {})[date], (p && p.tasks) || [], (p && p.patch) || {});
+      return this._dailyCommit(date, r);
+    },
     heat: function (date) {
       const st = ST();
       if (!st) return { date: date, total: 0, level: 0, net: 0 };

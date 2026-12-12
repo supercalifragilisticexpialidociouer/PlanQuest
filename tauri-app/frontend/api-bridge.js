@@ -439,6 +439,11 @@ var __pqBridge = (() => {
     stageCopy: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.copy(id) : { ok: false }; refresh(); return r; },
     stageMove: async (id, date) => { const r = window.PQCoreStage ? window.PQCoreStage.move(id, date) : { ok: false }; refresh(); return r; },
     stageStats: async (date) => (window.PQCoreStage ? window.PQCoreStage.stats(date) : { total: 0 }),
+    dailyOverview: async (date) => (window.PQCoreStage ? window.PQCoreStage.dailyOverview(date) : { ok: false }),
+    dailyEdit: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyEdit(p) : { ok: false }; refresh(); return r; },
+    dailyDelete: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyDelete(p) : { ok: false }; refresh(); return r; },
+    dailyClear: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyClear(p) : { ok: false }; refresh(); return r; },
+    dailyBatch: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyBatch(p) : { ok: false }; refresh(); return r; },
     stageGroup: async () => (window.PQCoreStage ? window.PQCoreStage.group() : {}),
     stageHeat: async (date) => (window.PQCoreStage ? window.PQCoreStage.heat(date) : { level: 0 }),
     togglePlan: async (a, b) => {
@@ -511,14 +516,6 @@ var __pqBridge = (() => {
       if ('bio' in (patch || {})) data.profile.bio = SID ? SID.normBio(patch.bio) : String(patch.bio || '').slice(0, 80);
       if ('share' in (patch || {})) data.profile.share = SID ? SID.normalizeShare(patch.share) : (patch.share || {});
       saveNow(); refresh();
-      // Tauri：把名片同步写进 Rust 侧 SQLite 表（只存本地；失败不影响 localStorage 主流程）
-      try {
-        var inv = window.__TAURI_INVOKE__ || (window.__TAURI__ && window.__TAURI__.invoke);
-        if (inv) inv('profile_save', { profile: {
-          name: data.profile.name, avatar: data.profile.avatar, gender: data.profile.gender,
-          birthday: data.profile.birthday, province: data.profile.province, city: data.profile.city,
-        } }).catch(function () {});
-      } catch (e) {}
       return { ok: true, socialId: data.profile.socialId, bio: data.profile.bio, share: { ...data.profile.share } };
     },
 

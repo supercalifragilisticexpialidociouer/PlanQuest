@@ -439,6 +439,11 @@ var __pqBridge = (() => {
     stageCopy: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.copy(id) : { ok: false }; refresh(); return r; },
     stageMove: async (id, date) => { const r = window.PQCoreStage ? window.PQCoreStage.move(id, date) : { ok: false }; refresh(); return r; },
     stageStats: async (date) => (window.PQCoreStage ? window.PQCoreStage.stats(date) : { total: 0 }),
+    dailyOverview: async (date) => (window.PQCoreStage ? window.PQCoreStage.dailyOverview(date) : { ok: false }),
+    dailyEdit: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyEdit(p) : { ok: false }; refresh(); return r; },
+    dailyDelete: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyDelete(p) : { ok: false }; refresh(); return r; },
+    dailyClear: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyClear(p) : { ok: false }; refresh(); return r; },
+    dailyBatch: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyBatch(p) : { ok: false }; refresh(); return r; },
     stageGroup: async () => (window.PQCoreStage ? window.PQCoreStage.group() : {}),
     stageHeat: async (date) => (window.PQCoreStage ? window.PQCoreStage.heat(date) : { level: 0 }),
     togglePlan: async (a, b) => {
@@ -502,9 +507,31 @@ var __pqBridge = (() => {
       if (patch && 'birthday' in patch) { const b = String(patch.birthday || '').trim(); data.profile.birthday = /^\d{4}-\d{2}-\d{2}$/.test(b) ? b : ''; }
       if (patch && 'province' in patch) data.profile.province = String(patch.province || '').slice(0, 20);
       if (patch && 'city' in patch) data.profile.city = String(patch.city || '').slice(0, 20);
+      const SID = window.PQSocialId;
+      if (SID && 'socialId' in (patch || {})) {
+        const id = SID.normId(patch.socialId);
+        if (!id) return { ok: false, message: `ID 至少 ${SID.ID_MIN} 个字` };
+        data.profile.socialId = id;
+      }
+      if ('bio' in (patch || {})) data.profile.bio = SID ? SID.normBio(patch.bio) : String(patch.bio || '').slice(0, 80);
+      if ('share' in (patch || {})) data.profile.share = SID ? SID.normalizeShare(patch.share) : (patch.share || {});
       saveNow(); refresh();
-      return { ok: true };
+      return { ok: true, socialId: data.profile.socialId, bio: data.profile.bio, share: { ...data.profile.share } };
     },
+
+    /* 结缘匹配码：网页/安卓端同样要「先结缘才给码」；好友功能本身依赖桌面中继，
+       这里只做门禁判断 + 本地生成，粘贴结缘仍提示走中继。 */
+    friendMkcode: async (ctx) => {
+      const SID = window.PQSocialId;
+      const gate = SID ? SID.canMakeCode(ctx || {}) : { ok: false, reason: '社交身份模块未加载' };
+      if (!gate.ok) return { ok: false, message: gate.reason };
+      const uid = (SID && SID.normId(data.profile.socialId)) || '';
+      if (!uid) return { ok: false, message: '还没有你的社交 ID，去设置页设一个' };
+      const alias = String(data.profile.name || '我').slice(0, 12);
+      const code = 'PQ-' + Math.random().toString(36).slice(2, 6).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+      return { ok: true, uid, alias, code, via: gate.via };
+    },
+    friendBondCode: async () => ({ ok: false, message: '粘贴匹配码结缘要在电脑版完成' }),
 
     /* 守护 */
     guardInfo: async () => guardian.publicInfo(),
@@ -513,10 +540,10 @@ var __pqBridge = (() => {
     guardAttemptStatus: async () => (typeof guardian.attemptStatus === 'function' ? guardian.attemptStatus() : { locked: false, remainMs: 0, attemptsLeft: 3 }),
     guardSetup: (info) => guardSetup(info || {}),
     guardSetLists: (p) => guardSetLists(p || {}),
-    /* 违规处置等级 L1~L4（全局函数来自 core/pq-core.js） */
+    /* 违规处置等级 L1~L4：L1 提醒 / L2 遮挡 / L3 回桌面 / L4 加摩擦 */
     guardSetEnforceLevel: (p) => (typeof guardSetEnforceLevel === 'function' ? guardSetEnforceLevel(p || {}) : { ok: false }),
     guardEnforceInfo: async () => (window.NativeGuard && typeof window.NativeGuard.enforceInfo === 'function'
-      ? await window.NativeGuard.enforceInfo() : { level: (typeof guardian !== 'undefined' && guardian && guardian.publicInfo ? (guardian.publicInfo().enforceLevel || 3) : 3), deviceAdmin: false }),
+      ? await window.NativeGuard.enforceInfo() : { level: (guardian.publicInfo().enforceLevel || 3), deviceAdmin: false }),
     /* 忘记守护密码：三重保险（网页端验证码在软件内显示，不发信） */
     guardForgotInfo: async () => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.info() : { hasHint: false, hasRecovery: false, cooldownMs: 0, meltdown: {}, archive: [] }),
     guardForgotAttempt: async (pw) => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.attempt(pw) : { ok: false }),
@@ -1433,7 +1460,17 @@ var __pqBridge = (() => {
       return new Uint8Array(await res.arrayBuffer());
     },
     /* 好友 / 身份 / 联机语音 / 认知：需要中继服务或桌面端背书，手机端先给明确答复不报错 */
-    friendState: async () => ({ ok: false, friends: {}, requests: [], message: '好友功能要走中继服务，手机版暂未接入' }),
+    friendState: async () => {
+      const SID = window.PQSocialId;
+      const me = {
+        uid: (SID && SID.normId(data.profile.socialId)) || '',
+        socialId: (SID && SID.normId(data.profile.socialId)) || '',
+        alias: String(data.profile.name || '我'),
+        bio: String(data.profile.bio || ''),
+        share: SID ? SID.normalizeShare(data.profile.share) : (data.profile.share || {}),
+      };
+      return { ok: false, friends: {}, requests: [], rates: { my: 0 }, limits: { RATE_GATE: 50 }, me, message: '好友列表要在电脑版查看' };
+    },
     friendSend: async () => ({ ok: false, message: '好友私聊要走中继服务，手机版暂未接入' }),
     friendMsgs: async () => ({ ok: false, msgs: [] }),
     friendPactSet: async () => ({ ok: false, message: '对赌契约要在电脑端发起' }),
@@ -1556,6 +1593,8 @@ function bindFortressGuardAdapter() {
       window.PQFortress.setGuardAdapter({
         hasPassword: () => guardian.hasPassword(),
         verify: (pw) => guardian.verify(pw),
+        verifyGuarded: (pw) => guardian.verifyGuarded(pw),
+        verifyGuarded: (pw) => guardian.verifyGuarded(pw),
       });
     }
   } catch (_) {}
