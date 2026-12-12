@@ -1928,10 +1928,26 @@ function rulesPushArchive(line) {
   list.push({ at: Date.now(), line: String(line).slice(0, 200) });
   if (list.length > 100) list.splice(0, list.length - 100);
 }
+/* 军团集体规则：从军团状态里读选中的规则包，展开后并入个人规则一起求值。
+   军团规则与个人规则共用 ctx / lastFired / 仲裁，但 id 带 lg_ 前缀互不覆盖。 */
+function legionCollectiveRules() {
+  try {
+    if (typeof localStorage === 'undefined' || typeof window === 'undefined') return [];
+    const LG = window.PQLegionRules;
+    const raw = localStorage.getItem('pq-legion-v1');
+    if (!raw || !LG || typeof LG.expand !== 'function') return [];
+    const st = JSON.parse(raw);
+    if (!st || (!st.rulePack && !(st.customRules && st.customRules.length))) return [];
+    return LG.expand({ packId: st.rulePack, customRules: st.customRules });
+  } catch (e) { return []; }
+}
 function rulesTick() {
-  if (typeof PQRules === 'undefined' || !data.rules || !data.rules.enabled || !data.rules.list.length) return null;
+  if (typeof PQRules === 'undefined' || !data.rules ) return null;
+  const collective = data.rules.enabled ? legionCollectiveRules() : [];
+  const allRules = (data.rules.enabled ? data.rules.list : []).concat(collective);
+  if (!allRules.length) return null;
   const now = Date.now();
-  const res = PQRules.evalRules(data.rules.list, rulesCtxNow(), now, data.rules.lastFired);
+  const res = PQRules.evalRules(allRules, rulesCtxNow(), now, data.rules.lastFired);
   for (const hit of res.fired) {
     data.rules.lastFired[hit.rule.id] = now;
     const a = hit.action;

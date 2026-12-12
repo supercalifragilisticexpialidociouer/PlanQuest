@@ -556,6 +556,7 @@ function showProfileStep(SET, done) {
       birthday: (mask.querySelector('#pq-setup-birth') || {}).value || '',
       province: (mask.querySelector('#pq-setup-prov') || {}).value || '',
       city: (mask.querySelector('#pq-setup-city') || {}).value || '',
+      socialId: (mask.querySelector('#pq-setup-sid') || {}).value || '',
     };
   }
   /* 预览卡实时算（头像/欢迎语/标签），但阿刺不边填边说话——填完再发消息 */
@@ -609,6 +610,21 @@ function showProfileStep(SET, done) {
     paintPreview();
   };
   if (citySel) citySel.onchange = paintPreview;
+  /* 首启 ID：换一个随机 + 输入时阿刺 reaction（填完点保存才真正落库） */
+  const sidEl = mask.querySelector('#pq-setup-sid');
+  const reroll = mask.querySelector('#pq-setup-sid-reroll');
+  if (reroll && sidEl) reroll.onclick = () => {
+    sidEl.value = SET.genSocialId ? SET.genSocialId() : ('PQ-' + Math.random().toString(36).slice(2, 8).toUpperCase());
+    paintPreview();
+    try { showGreetCard({ tag: '阿刺', text: SET.getAciReaction('socialId', sidEl.value, values()).text }); } catch (_) {}
+  };
+  if (sidEl) sidEl.addEventListener('input', () => {
+    paintPreview();
+    clearTimeout(sidEl.__pqReactT);
+    sidEl.__pqReactT = setTimeout(() => {
+      try { showGreetCard({ tag: '阿刺', text: SET.getAciReaction('socialId', sidEl.value, values()).text }); } catch (_) {}
+    }, 700);
+  });
   paintPreview();
 }
 
@@ -626,6 +642,82 @@ function showGreetCard(g, carry) {
   requestAnimationFrame(() => mask.classList.add('in'));
   setTimeout(() => mask.classList.remove('in'), 6200);
   setTimeout(() => { try { mask.remove(); } catch (_) {} }, 7000);
+}
+
+/* 修改名片和 ID：弹窗就地编辑 头像 / 昵称 / ID / 简介，保存走 api.profileUpdate。
+   与好友区那套卡片编辑器字段一致，但独立绑定，避免依赖 #view 的渲染上下文。 */
+function openCardEditor() {
+  const p = (state && state.profile) || {};
+  const SID = window.PQSocialId;
+  const presets = (typeof AVATARS !== 'undefined' && AVATARS) || ['我', '刺', '韧', '锐', '静', '野', '稳', '光', '风', '山', '海', '星'];
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  let draftImg = p.avatarImg || '';
+  mask.innerHTML = '<div class="modal" style="width:460px"><h3>修改名片和 ID</h3>' +
+    '<div class="pq-card-edit-avatar" id="pq-ce-avatar">' + (draftImg ? '<img src="' + esc(draftImg) + '" alt="头像" />' : esc(p.avatar || '我')) + '</div>' +
+    '<div class="pq-card-edit-faces" id="pq-ce-faces">' + presets.map((a) =>
+      '<button type="button" class="pq-scard-face' + (!draftImg && a === (p.avatar || '我') ? ' sel' : '') + '" data-v="' + esc(a) + '">' + esc(a) + '</button>').join('') +
+    '<label class="pq-scard-face upload" title="上传自定义头像（自动压缩，只存本机）">＋<input type="file" id="pq-ce-file" accept="image/*" hidden /></label></div>' +
+    '<div class="pq-card-edit-fields">' +
+    '<label>昵称 <input class="input" id="pq-ce-name" maxlength="12" value="' + esc(p.name || '我') + '" /></label>' +
+    '<label>ID <input class="input" id="pq-ce-id" maxlength="16" value="' + esc(p.socialId || '') + '" placeholder="2~16 字" /></div>' +
+    '<label class="pq-card-edit-bio">简介 <input class="input" id="pq-ce-bio" maxlength="80" value="' + esc(p.bio || '') + '" placeholder="一句话介绍自己（选填）" /></label>' +
+    '<div class="btn-row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" id="pq-ce-cancel">取消</button><button class="btn" id="pq-ce-save">保存</button></div>' +
+    '<div class="sd" style="margin-top:8px">ID 是别人加你 / 军团 / 海报里看到的名字；图片压到 96×96 只存本机，不上传。</div></div>';
+  $('#modal-root').appendChild(mask);
+  const av = mask.querySelector('#pq-ce-avatar');
+  mask.querySelectorAll('#pq-ce-faces .pq-scard-face[data-v]').forEach((b) => {
+    b.onclick = () => {
+      mask.querySelectorAll('#pq-ce-faces .pq-scard-face').forEach((x) => x.classList.remove('sel'));
+      b.classList.add('sel'); draftImg = '';
+      if (av) av.textContent = b.dataset.v;
+    };
+  });
+  const file = mask.querySelector('#pq-ce-file');
+  if (file) file.onchange = () => {
+    const f = file.files && file.files[0];
+    if (!f || !/^image\//.test(f.type)) return toast('这张不是图片', '', true);
+    const rd = new FileReader();
+    rd.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const c = document.createElement('canvas'); c.width = c.height = 96;
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 96, 96);
+        const side = Math.min(im.width, im.height);
+        g.drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, 0, 0, 96, 96);
+        draftImg = c.toDataURL('image/jpeg', 0.72);
+        if (av) av.innerHTML = '<img src="' + draftImg + '" alt="头像" />';
+        mask.querySelectorAll('#pq-ce-faces .pq-scard-face').forEach((x) => x.classList.remove('sel'));
+      };
+      im.src = rd.result;
+    };
+    rd.readAsDataURL(f);
+  };
+  mask.querySelector('#pq-ce-cancel').onclick = () => mask.remove();
+  mask.addEventListener('click', (e) => { if (e.target === mask) mask.remove(); });
+  mask.querySelector('#pq-ce-save').onclick = async () => {
+    const patch = {
+      name: mask.querySelector('#pq-ce-name').value.trim() || '我',
+      bio: mask.querySelector('#pq-ce-bio').value.trim(),
+    };
+    const sid = SID && SID.normId ? SID.normId(mask.querySelector('#pq-ce-id').value) : mask.querySelector('#pq-ce-id').value.trim();
+    if (sid) patch.socialId = sid;
+    const faceSel = mask.querySelector('#pq-ce-faces .pq-scard-face.sel[data-v]');
+    if (faceSel && !draftImg) patch.avatar = faceSel.dataset.v;
+    if (draftImg) patch.avatarImg = draftImg;
+    const r = await api.profileUpdate(patch);
+    if (r && r.ok === false) return toast('没存成', r.message || '', true);
+    if (state && state.profile) {
+      state.profile.name = patch.name;
+      state.profile.bio = patch.bio;
+      if (patch.socialId) state.profile.socialId = patch.socialId;
+      if (patch.avatar) state.profile.avatar = patch.avatar;
+      if (patch.avatarImg) state.profile.avatarImg = patch.avatarImg;
+    }
+    mask.remove();
+    toast('名片和 ID 已保存', '军团 / 自习房 / 海报里现在显示它');
+    try { render(false); } catch (_) {}
+  };
 }
 
 /* 退出前置：算清账再让你走 */
@@ -2899,15 +2991,15 @@ function renderStudy() {
         <div class="avatar-row" id="avatar-row">${AVATARS.map((a) => `<button class="emoji-opt ${a === (p.avatar || '') ? 'sel' : ''}" data-v="${a}">${a}</button>`).join('')}
         </div>
       </div>
-      <div class="pq-social-id">
-        <div class="pq-sid-title">我的社交身份 <span class="sd">· 军团 / 自习房 / 海报里显示这个名字，加好友也用它</span></div>
-        <div class="pq-sid-row">
-          <label>ID</label>
-          <input class="input" id="pq-sid-id" maxlength="16" value="${esc(p.socialId || '')}" placeholder="2~16 字，可自己设置" />
-          <label>简介</label>
-          <input class="input" id="pq-sid-bio" maxlength="80" value="${esc(p.bio || '')}" placeholder="一句话介绍自己（选填）" />
+      <div class="pq-social-id pq-mycard-brief">
+        <div class="pq-sid-title">我的名片和 ID <span class="sd">· 军团 / 自习房 / 海报里显示它，加好友也用它</span></div>
+        <div class="pq-mycard-line">
+          <span class="pq-mycard-avatar">${esc(p.avatarImg ? '图' : (p.avatar || '我'))}</span>
+          <span class="pq-mycard-name">${esc(p.name || '我')}</span>
+          <span class="pq-mycard-id">${esc(p.socialId || '未设置')}</span>
+          <button type="button" class="btn small" id="pq-mycard-edit">修改名片和 ID</button>
         </div>
-        <div class="pq-sid-note">ID 就是你的社交名片；不填会自动生成一个。别人要和你在自习房/军团结缘后才能拿到你的匹配码。</div>
+        <div class="pq-sid-note">${p.bio ? esc(p.bio) : '一句话简介还没填，点右边补上。'} 首启填名片时就要定 ID；想改随时点「修改名片和 ID」。</div>
       </div>${
         roomJoined
           ? `
@@ -3133,10 +3225,7 @@ function bindStudyView(room) {
     const patch = {
       name: $('#id-name').value.trim() || '我',
       avatar: $('#avatar-row .sel')?.dataset.v || '',
-      bio: $('#pq-sid-bio') ? $('#pq-sid-bio').value.trim() : '',
     };
-    const sid = $('#pq-sid-id') ? $('#pq-sid-id').value.trim() : '';
-    if (sid) patch.socialId = sid;
     const r = await api.profileUpdate(patch);
     if (r && r.ok === false) return toast('没存成', r.message || '', true);
     /* 同步回内存，界面立刻显示新 ID */
@@ -3144,9 +3233,10 @@ function bindStudyView(room) {
     if (r && 'bio' in r && state && state.profile) state.profile.bio = r.bio;
     toast('身份已保存', '军团 / 自习房 / 海报里现在显示这个 ID');
   });
-  $$('#avatar-row .emoji-opt').forEach((b) => {
+  $('#pq-mycard-edit') && ($('#pq-mycard-edit').onclick = () => openCardEditor());
+  $('#avatar-row .emoji-opt').forEach((b) => {
     b.onclick = () => {
-      $$('#avatar-row .sel').forEach((x) => x.classList.remove('sel'));
+      $('#avatar-row .sel').forEach((x) => x.classList.remove('sel'));
       b.classList.add('sel');
       $('#id-avatar').textContent = b.dataset.v;
     };
@@ -8952,7 +9042,9 @@ function renderLegion() {
         <div class="lg-actions">
           <button class="btn" id="lg-create-lan" ${disabled}>创建军团</button>
           <button class="btn ghost" id="lg-join-lan" ${disabled}>用军团码加入</button>
+          <button class="btn ghost" id="lg-auto-match" ${disabled}>自动匹配军团</button>
         </div>
+        <div id="lg-match-result"></div>
 
         <div class="lg-form-t" style="margin-top:18px">不同网络（异地）</div>
         <div class="lg-actions">
@@ -9069,7 +9161,7 @@ function renderLegion() {
     <div class="panel" id="lg-gov">
       <h3>团内治理</h3>
       <div class="sd">正在读成员目录…</div>
-    </div>${lgChatHTML()}
+    </div>${lgRulesPanelHTML()}${lgChatHTML()}
 
     <div class="panel">
       <h3>军团士气</h3>${
@@ -9227,6 +9319,63 @@ function lgLogTime(at) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/* 军团自动匹配：用 v5.3 KNN（PQAdaptive.matchLegion）按习惯向量推荐军团。
+   数据全在本地：从 profile / 统计构造向量，画像库是内置常量，不联网不上传。 */
+function legionMatchStats() {
+  const p = (state && state.profile) || {};
+  const now = Date.now();
+  let activeHour = Number(p.activeHour);
+  if (!isFinite(activeHour) || activeHour < 0 || activeHour > 23) activeHour = 21;
+  return {
+    streak: p.streak || 0,
+    totalDone: p.totalDone || 0,
+    perfectDays: p.perfectDays || 0,
+    pomodoros: p.pomodoros || 0,
+    todayDue: (state && state.todayPlans || []).length,
+    todayDone: (state && state.todayPlans || []).filter((x) => x.status === 'done').length,
+    postponeRate: Number(p.postponeRate) || 0,
+    lastActiveAt: p.lastActiveAt || p.lastCheckinAt || now - 3600e3,
+    activeHour,
+  };
+}
+function renderLegionMatchResult(r) {
+  const box = $('#lg-match-result');
+  if (!box) return;
+  if (!r || r.status === 'unavailable' || !r.legion) {
+    box.innerHTML = '<div class="lg-match-none">' + esc((r && r.reason) || '数据还不够，先用军团码加入吧。') + '</div>';
+    return;
+  }
+  const tag = r.status === 'confirmed' ? '很匹配' : r.status === 'observing' ? '有点像' : '仅供参考';
+  box.innerHTML = '<div class="lg-match-card">' +
+    '<div class="lg-match-h">KNN 推荐 · ' + esc(tag) + '（把握 ' + Math.round((r.confidence || 0) * 100) + '%）</div>' +
+    '<div class="lg-match-name">' + esc(r.legion.name) + '</div>' +
+    '<div class="lg-match-desc">' + esc(r.legion.desc) + '</div>' +
+    '<div class="lg-actions"><button class="btn small" id="lg-match-join">按推荐加入</button>' +
+    '<button class="btn small ghost" id="lg-match-other">看看其他军团</button></div>' +
+    '<div class="lg-note">按你的习惯向量在内置军团画像库里匹配出来的，数据不上传；加入后自动套用「' + esc(r.legion.rulePack ? (window.PQLegionRules && PQLegionRules.getPack(r.legion.rulePack) || {}).name || r.legion.rulePack : '默认') + '」集体规则。</div>' +
+    '</div>';
+  const join = box.querySelector('#lg-match-join');
+  if (join) join.onclick = async () => {
+    const alias = (state && state.profile && state.profile.name) || '';
+    const res = await PQLegion.create({ net: 'lan', alias: alias, autoPack: r.rulePack });
+    if (res && res.ok) {
+      if (res.rulePack && PQLegion.setRulePack) {
+        try { PQLegion.setRulePack({ packId: res.rulePack, customRules: [] }); } catch (_) {}
+      }
+      toast('已按推荐建团', r.legion.name + ' · 军团码见同步面板');
+      render(false);
+    } else {
+      toast('没建成', (res && res.message) || '', true);
+    }
+  };
+  const other = box.querySelector('#lg-match-other');
+  if (other) other.onclick = () => {
+    const M = window.PQLegionMatch;
+    if (!M) return;
+    box.innerHTML = '<div class="lg-match-list">' + M.profiles().map((p) =>
+      '<div class="lg-rule-line"><b>' + esc(p.name) + '</b><span>' + esc(p.desc) + '</span></div>').join('') + '</div>';
+  };
+}
 function bindLegionIntro() {
   const show = (id) => {
     const f = document.getElementById(id);
@@ -9241,6 +9390,13 @@ function bindLegionIntro() {
     const b = document.getElementById(id);
     if (b) b.onclick = fn;
   };
+
+  on('lg-auto-match', () => {
+    const M = window.PQLegionMatch;
+    if (!M) return toast('匹配模块没加载', '', true);
+    const r = M.autoMatch(legionMatchStats());
+    renderLegionMatchResult(r);
+  });
 
   on('lg-create-lan', () => {
     const alias = prompt('你的昵称（留空 = 匿名成员）', '');
@@ -10960,8 +11116,60 @@ function bindGovControls() {
   }
 }
 
+/* 军团集体规则：像规则集市一样选包，团长选一个包全团共用。
+   规则本体走 PQLegionRules（标准 PQRules 规则），不执行用户代码。 */
+function lgRulesPanelHTML() {
+  const LR = window.PQLegionRules;
+  if (!LR) return '';
+  const L = window.PQLegion ? PQLegion.info() : {};
+  const packs = LR.list();
+  const cur = L.rulePack || '';
+  const opts = ['<option value="">不启用（各管各的）</option>'].concat(
+    packs.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === cur ? ' selected' : '') + '>' + esc(p.name) + '</option>')
+  ).join('');
+  const isHost = L.role === 'host';
+  const preview = cur ? LR.preview(cur) : [];
+  const previewHTML = preview.length
+    ? '<div class="lg-rules-preview">' + preview.map((r) => '<div class="lg-rule-line"><b>' + esc(r.name) + '</b><span>' + esc(r.message) + '</span></div>').join('') + '</div>'
+    : '';
+  const pack = cur ? LR.getPack(cur) : null;
+  return '<div class="panel lg-rules-panel">' +
+    '<h3>军团集体规则 <span class="sd">· 规则集市式，选一个包全团共用</span></h3>' +
+    '<div class="set-row"><div class="set-info"><div class="st">规则包</div>' +
+    '<div class="sd">' + (pack ? esc(pack.desc) : '像规则集市那样挑一套；启用后阿刺按同一套规则盯全团。') + '</div></div>' +
+    (isHost
+      ? '<select class="select" id="lg-rule-pack">' + opts + '</select>'
+      : '<span class="lg-chip">' + (pack ? esc(pack.name) : '团长尚未设置') + '</span>') +
+    '</div>' +
+    previewHTML +
+    (isHost ? '<div class="lg-actions"><button class="btn small" id="lg-rule-save">保存集体规则</button></div>' : '') +
+    '<div class="lg-note">集体规则只调阿刺说什么、什么时候催，不碰名单 / 守护等级 / 强制模式。成员随军团同步收到规则包；个人关掉规则集市则都不打扰。</div>' +
+    '</div>';
+}
+function bindLegionRules(L) {
+  const sel = $('#lg-rule-pack');
+  if (!sel) return; // 非团长或未加载模块
+  const previewBox = $('.lg-rules-preview');
+  const refreshPreview = () => {
+    const LR = window.PQLegionRules;
+    if (!LR || !previewBox) return;
+    const pv = sel.value ? LR.preview(sel.value) : [];
+    previewBox.innerHTML = pv.map((r) => '<div class="lg-rule-line"><b>' + esc(r.name) + '</b><span>' + esc(r.message) + '</span></div>').join('');
+  };
+  sel.onchange = refreshPreview;
+  const save = $('#lg-rule-save');
+  if (save) save.onclick = async () => {
+    const r = PQLegion.setRulePack({ packId: sel.value, customRules: [] });
+    if (!r.ok) return toast('没存成', r.message || '', true);
+    const pack = window.PQLegionRules && sel.value ? PQLegionRules.getPack(sel.value) : null;
+    toast('集体规则已保存', pack ? pack.name + ' · 全团共用' : '已关闭');
+    render(false);
+  };
+}
+
 function bindLegionPanel(L) {
   refreshGov();
+  bindLegionRules(L);
   const sel = $('#lg-interval');
   if (sel)
     sel.onchange = () => {

@@ -38,6 +38,8 @@ window.PQLegion = (function () {
     pendingJoin: false, // 异地成员：已生成回执码，等房主粘贴后连上
     mutedLocal: false, // 本机熔断：关掉自动化挑战奖励
     you: '', // 个人位置：只回给本人（top/upper/mid/lower/only），不公开他人
+    rulePack: '', // 军团集体规则包 id（考研军团 / 早起军团等），全员共用同一套阿刺反应
+    customRules: [], // 团长可选的自定义集体规则（走 PQRules 白名单清洗）
   };
 
   let st = { ...DEF };
@@ -86,7 +88,7 @@ window.PQLegion = (function () {
   /* ---------- .pqplan 军团元数据：换设备接着打 ----------
    * 只带身份字段（军团码/代号/uid/连接参数/节奏），绝不带打卡明细与聚合概况。
    * 异地连接的配对是一次性的，换设备后仍需重新配对一次。 */
-  const META_KEYS = ['joined', 'role', 'net', 'code', 'alias', 'uid', 'ip', 'port', 'intervalH', 'createdAt', 'paused', 'mutedLocal'];
+  const META_KEYS = ['joined', 'role', 'net', 'code', 'alias', 'uid', 'ip', 'port', 'intervalH', 'createdAt', 'paused', 'mutedLocal', 'rulePack', 'customRules'];
   function exportMeta() {
     if (!st.joined) return null;
     const out = {};
@@ -663,7 +665,24 @@ window.PQLegion = (function () {
       err: st.err || '',
       agg: st.agg || null,
       createdAt: st.createdAt || 0,
+      rulePack: st.rulePack || '',
+      customRules: Array.isArray(st.customRules) ? st.customRules : [],
     };
+  }
+
+  /* 军团集体规则：团长选包 + 自定义规则；清洗后落盘并通知。
+     只有团长（host）能改，成员端随军团元数据同步接收。 */
+  function setRulePack(sel) {
+    if (st.role !== 'host') return { ok: false, reason: '只有团长能改集体规则' };
+    const LR = window.PQLegionRules;
+    const clean = LR && typeof LR.cleanSelection === 'function'
+      ? LR.cleanSelection(sel)
+      : { packId: String((sel && sel.packId) || '').slice(0, 24), customRules: [] };
+    st.rulePack = clean.packId;
+    st.customRules = clean.customRules;
+    save();
+    notify();
+    return { ok: true, rulePack: st.rulePack, customRules: st.customRules };
   }
 
   /* 模糊措辞：只给档位与措辞，不出现百分比、不点名 */
@@ -731,6 +750,7 @@ window.PQLegion = (function () {
     setMuted,
     heatOf,
     mutedNow,
+    setRulePack,
     onChange,
     info,
     build,

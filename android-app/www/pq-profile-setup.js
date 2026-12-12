@@ -2,7 +2,8 @@
  *
  * 口径（用户定稿）：
  *   - 昵称选填（默认「战友」）、性别选填（男/女/保密，默认保密）、生日选填（算年龄/星座）、
- *     地区选填（省+市，按时区预填）；底部「稍后设置」直接进主页。
+ *     地区选填（省+市，按时区预填）；**社交 ID 在首启名片就要填**（预生成一个，可改/可换一个），
+ *     它是军团 / 自习房 / 海报 / 加好友用的名字；底部「稍后设置」直接进主页。
  *   - 右侧 30% 预览区：getAciPreview(profile) 纯前端算头像/欢迎语/标签，不发请求。
  *   - 每改一项，阿刺给一句反应 getAciReaction(field, value, profile)，气泡 2.6s 自动消失、排队不重叠。
  *   - 分寸：毒舌但不人身攻击，用户看了会笑一下而不是想卸载；每个字段一句就够。
@@ -18,6 +19,20 @@
 
   var GENDERS = ['保密', '男', '女'];
   var DEFAULT_NICK = '战友';
+
+  /* 社交 ID：与 pq-social-id.js 同口径（2~16 字，默认 PQ- 前缀 6 位）。
+     这里自带一份，让首启名片在不依赖社交模块时也能预填/校验。 */
+  var ID_SALT = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function genSocialId() {
+    var out = '';
+    for (var i = 0; i < 6; i++) out += ID_SALT.charAt(Math.floor(Math.random() * ID_SALT.length));
+    return 'PQ-' + out;
+  }
+  function normSocialId(v) {
+    var s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 16);
+    s = s.replace(/\s+/g, ' ');
+    return s.length >= 2 ? s : '';
+  }
 
   /* 中国大陆省份 + 主要城市；选填，纯前端常量，不联网。 */
   var REGIONS = {
@@ -188,12 +203,12 @@
       fortress: fortressOf(p),
       zodiac: z,
       lowEnergyFrom: lowEnergyFrom(),
-      tags: [
+      tags: (p.socialId ? ['ID ' + p.socialId] : []).concat([
         '推测身份：' + identityOf(p),
         '语气：' + toneOf(p.gender) + (p.gender === '保密' ? '（阿刺本体）' : ''),
         '堡垒默认：' + fortressOf(p),
         '作息基准：' + lowEnergyFrom() + ' 后低能量',
-      ],
+      ]),
     };
   }
 
@@ -255,8 +270,16 @@
     return { text: '好地方，别给它丢脸。', duration: 2600 };
   }
 
+  function handleSocialId(v) {
+    var s = normSocialId(v);
+    if (!s) return { text: '这 ID 太短，别人搜不到你。', duration: 2600 };
+    var plain = s.replace(/^PQ-/, '');
+    if (/^PQ-/.test(s) && plain.length === 6) return { text: '行，「' + s + '」记下了，加好友就报这个。', duration: 2800 };
+    return { text: '「' + s + '」挺好记，军团 / 海报里就这么写你。', duration: 2800 };
+  }
+
   /* getAciReaction(changedField, newValue, profile) —— 每字段一句，纯逻辑。
-   * changedField: nickname | gender | birthday | region
+   * changedField: nickname | gender | birthday | region | socialId
    * region 时 newValue 传 { province, city }。 */
   function getAciReaction(changedField, newValue, profile) {
     switch (changedField) {
@@ -264,6 +287,7 @@
       case 'gender': return handleGender(newValue);
       case 'birthday': return handleBirthday(newValue, profile && profile.birthday);
       case 'region': return handleRegion(newValue && newValue.province, newValue && newValue.city);
+      case 'socialId': return handleSocialId(newValue);
       default: return { text: '嗯。', duration: 2200 };
     }
   }
@@ -276,13 +300,17 @@
     var birthday = /^\d{4}-\d{2}-\d{2}$/.test(String(v.birthday || '').trim()) ? String(v.birthday).trim() : '';
     var province = Object.prototype.hasOwnProperty.call(REGIONS, v.province) ? v.province : '';
     var city = province && REGIONS[province].indexOf(v.city) >= 0 ? v.city : '';
-    return { nickname: nick, gender: gender, birthday: birthday, province: province, city: city };
+    var socialId = normSocialId(v.socialId);
+    return { nickname: nick, gender: gender, birthday: birthday, province: province, city: city, socialId: socialId };
   }
 
-  /* 表单 → profile.patch（字段落 profile，和现有 profileUpdate 白名单一致） */
+  /* 表单 → profile.patch（字段落 profile，和现有 profileUpdate 白名单一致）
+   * socialId 在首启就要落库；空值不写（由调用方决定是否补生成）。 */
   function toProfilePatch(v) {
     var p = normalize(v);
-    return { name: p.nickname, gender: p.gender, birthday: p.birthday, province: p.province, city: p.city };
+    var patch = { name: p.nickname, gender: p.gender, birthday: p.birthday, province: p.province, city: p.city };
+    if (p.socialId) patch.socialId = p.socialId;
+    return patch;
   }
 
   /* ---------------- DOM 层 ---------------- */
@@ -302,6 +330,7 @@
     var birthday = /^\d{4}-\d{2}-\d{2}$/.test(String(p.birthday || '')) ? p.birthday : '';
     var province = p.province || g.province || '';
     var city = p.city || g.city || '';
+    var socialId = normSocialId(p.socialId) || genSocialId();
     var provOpts = ['<option value="">省份 / 地区（选填）</option>'].concat(
       Object.keys(REGIONS).map(function (k) {
         return '<option value="' + esc(k) + '"' + (k === province ? ' selected' : '') + '>' + esc(k) + '</option>';
@@ -312,13 +341,17 @@
         return '<option value="' + esc(c) + '"' + (c === city ? ' selected' : '') + '>' + esc(c) + '</option>';
       })
     ).join('');
-    var preview = getAciPreview({ nickname: nick, gender: gender, birthday: birthday, province: province, city: city });
+    var preview = getAciPreview({ nickname: nick, gender: gender, birthday: birthday, province: province, city: city, socialId: socialId });
     return '' +
       '<div class="modal-mask pq-setup-mask" data-close="1">' +
       '<div class="modal pq-setup-card" role="dialog" aria-modal="true" aria-label="设置身份名片">' +
       '<div class="pq-setup-form">' +
       '<h3>第二步 · 填张名片</h3>' +
-      '<p class="sd" style="margin:6px 0 14px">都选填，不想填直接点「稍后设置」。阿刺在右边看着你填。</p>' +
+      '<p class="sd" style="margin:6px 0 14px">除了 ID，其余都选填；ID 用来加好友、军团、自习房和海报。不想填直接点「稍后设置」。阿刺在右边看着你填。</p>' +
+      '<div class="pq-setup-row"><label>ID</label>' +
+      '<input class="input" id="pq-setup-sid" maxlength="16" value="' + esc(socialId) + '" placeholder="2~16 字，如 PQ-XXXXXX" />' +
+      '<button type="button" class="btn ghost pq-setup-sid-reroll" title="换一个随机 ID">换一个</button>' +
+      '<span class="sd">这串就是你的社交名片，之后在好友区也能改。</span></div>' +
       '<div class="pq-setup-row"><label>昵称</label>' +
       '<input class="input" id="pq-setup-nick" maxlength="12" value="' + esc(nick) + '" placeholder="战友" /></div>' +
       '<div class="pq-setup-row"><label>性别</label>' +
@@ -353,12 +386,13 @@
 
   function applyToState(state, patch) {
     if (!state || !state.profile) return;
-    var keys = ['name', 'gender', 'birthday', 'province', 'city'];
+    var keys = ['name', 'gender', 'birthday', 'province', 'city', 'socialId'];
     keys.forEach(function (k) { if (k in patch) state.profile[k] = patch[k]; });
   }
 
   return {
     GENDERS: GENDERS, DEFAULT_NICK: DEFAULT_NICK, REGIONS: REGIONS,
+    genSocialId: genSocialId, normSocialId: normSocialId,
     guessRegion: guessRegion, zodiac: zodiac, age: age, ageBand: ageBand,
     regionTier: regionTier, toneOf: toneOf, identityOf: identityOf, fortressOf: fortressOf,
     lowEnergyFrom: lowEnergyFrom, avatarSvg: avatarSvg,
