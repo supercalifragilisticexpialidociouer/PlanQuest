@@ -40,6 +40,7 @@ window.PQLegion = (function () {
     you: '', // 个人位置：只回给本人（top/upper/mid/lower/only），不公开他人
     rulePack: '', // 军团集体规则包 id（考研军团 / 早起军团等），全员共用同一套阿刺反应
     customRules: [], // 团长可选的自定义集体规则（走 PQRules 白名单清洗）
+    gate: null, // 入团门槛：{enabled,minAttendance,requirePlan,windowDays}，仅团长可改
   };
 
   let st = { ...DEF };
@@ -88,7 +89,7 @@ window.PQLegion = (function () {
   /* ---------- .pqplan 军团元数据：换设备接着打 ----------
    * 只带身份字段（军团码/代号/uid/连接参数/节奏），绝不带打卡明细与聚合概况。
    * 异地连接的配对是一次性的，换设备后仍需重新配对一次。 */
-  const META_KEYS = ['joined', 'role', 'net', 'code', 'alias', 'uid', 'ip', 'port', 'intervalH', 'createdAt', 'paused', 'mutedLocal', 'rulePack', 'customRules'];
+  const META_KEYS = ['joined', 'role', 'net', 'code', 'alias', 'uid', 'ip', 'port', 'intervalH', 'createdAt', 'paused', 'mutedLocal', 'rulePack', 'customRules', 'gate'];
   function exportMeta() {
     if (!st.joined) return null;
     const out = {};
@@ -667,6 +668,7 @@ window.PQLegion = (function () {
       createdAt: st.createdAt || 0,
       rulePack: st.rulePack || '',
       customRules: Array.isArray(st.customRules) ? st.customRules : [],
+      gate: st.gate || null,
     };
   }
 
@@ -683,6 +685,22 @@ window.PQLegion = (function () {
     save();
     notify();
     return { ok: true, rulePack: st.rulePack, customRules: st.customRules };
+  }
+
+  /* 入团门槛：只有团长能改；用 PQLegionGate 纯逻辑清洗后落盘，随元数据同步。 */
+  function setGate(cfg) {
+    if (st.role !== 'host') return { ok: false, reason: '只有团长能设入团门槛' };
+    const G = window.PQLegionGate;
+    const gate = G && typeof G.normalize === 'function' ? G.normalize(cfg) : {
+      enabled: !!(cfg && cfg.enabled),
+      minAttendance: Math.max(0, Math.min(100, Math.round(Number(cfg && cfg.minAttendance) || 0))),
+      requirePlan: !!(cfg && cfg.requirePlan),
+      windowDays: Math.max(7, Math.min(180, Math.round(Number(cfg && cfg.windowDays) || 30))),
+    };
+    st.gate = gate;
+    save();
+    notify();
+    return { ok: true, gate: st.gate };
   }
 
   /* 模糊措辞：只给档位与措辞，不出现百分比、不点名 */
@@ -751,6 +769,7 @@ window.PQLegion = (function () {
     heatOf,
     mutedNow,
     setRulePack,
+    setGate,
     onChange,
     info,
     build,

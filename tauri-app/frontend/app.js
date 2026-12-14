@@ -9482,7 +9482,8 @@ function renderLegion() {
     <div class="panel" id="lg-gov">
       <h3>团内治理</h3>
       <div class="sd">正在读成员目录…</div>
-    </div>${lgRulesPanelHTML()}${lgChatHTML()}
+    </div>${lgRulesPanelHTML()}
+    ${lgGatePanelHTML()}${lgChatHTML()}
 
     <div class="panel">
       <h3>军团士气</h3>${
@@ -10212,9 +10213,9 @@ async function forwardToRoom(what, send) {
         if (!N) return toast('这台设备没有异地通道', '', true);
         const r = await N.invite();
         if (!r || !r.ok) return toast('拿不到邀请码', (r && r.message) || '', true);
-        link = lib.buildLink('legion', { net: 'p2p', code: L.code, invite: r.text });
+        link = lib.buildLink('legion', { net: 'p2p', code: L.code, invite: r.text, gate: L.gate || null });
       } else {
-        link = lib.buildLink('legion', { net: 'lan', ip: L.ip, port: L.port, code: L.code });
+        link = lib.buildLink('legion', { net: 'lan', ip: L.ip, port: L.port, code: L.code, gate: L.gate || null });
       }
       if (!link) return toast('生成链接失败', '', true);
       const r = await send('军团在这儿：' + link);
@@ -10341,6 +10342,20 @@ async function joinLegionFromLink(raw, L) {
     if (String(me.code || '') === String(link.code || '')) return toast('这就是你现在的军团', '');
     return toast('你已经在军团里了', '先在军团页退出当前军团，再点这条链接', true);
   }
+  /* 入团门槛校验：团长随链接带来的规则，申请人本地自证（不上传打卡明细）。
+        出操率从本机 log 近 N 天算，计划从本机计划列表证。 */
+  if (link.gate && window.PQLegionGate && PQLegionGate.isEnabled(link.gate)) {
+    const G = PQLegionGate;
+    const stt = (typeof state !== 'undefined' && state) || {};
+    const gateR = G.check({
+      log: stt.log || {},
+      plans: stt.plans || stt.todayPlans || [],
+    }, link.gate);
+    if (!gateR.ok) {
+      toast('没达到入团门槛', gateR.reasons.join('；'), true);
+      return false;
+    }
+  }
   if (link.net === 'p2p') {
     if (!link.invite) return toast('链接里没有邀请码', '让团长重新转发一次', true);
     const r = await PQLegion.joinP2P({ invite: link.invite, alias: (state.profile && state.profile.name) || '' });
@@ -10427,9 +10442,9 @@ async function forwardToChannel(C, L, what) {
         if (!N) return toast('这台设备没有异地通道', '', true);
         const r = await N.invite();
         if (!r || !r.ok) return toast('拿不到邀请码', (r && r.message) || '', true);
-        link = lib.buildLink('legion', { net: 'p2p', code: L.code, invite: r.text });
+        link = lib.buildLink('legion', { net: 'p2p', code: L.code, invite: r.text, gate: L.gate || null });
       } else {
-        link = lib.buildLink('legion', { net: 'lan', ip: L.ip, port: L.port, code: L.code });
+        link = lib.buildLink('legion', { net: 'lan', ip: L.ip, port: L.port, code: L.code, gate: L.gate || null });
       }
       if (!link) return toast('生成链接失败', '', true);
       const r = await C.send('军团在这儿：' + link);
@@ -11451,6 +11466,60 @@ function bindGovControls() {
 
 /* 军团集体规则：像规则集市一样选包，团长选一个包全团共用。
    规则本体走 PQLegionRules（标准 PQRules 规则），不执行用户代码。 */
+/* 军团入团门槛：团长设「出操率 ≥ X%」/「必须提交过计划」，随邀请链接带给申请人。 */
+function lgGatePanelHTML() {
+  const G = window.PQLegionGate;
+  if (!G) return '';
+  const L = window.PQLegion ? PQLegion.info() : {};
+  const isHost = L.role === 'host';
+  const g = G.normalize(L.gate || G.DEFAULTS);
+  const desc = G.describe(L.gate);
+  return '<div class="panel lg-gate-panel">' +
+    '<h3>入团门槛 <span class="sd">· 团长设置，新成员加入时自证</span></h3>' +
+    '<div class="set-row"><div class="set-info"><div class="st">当前门槛</div>' +
+    '<div class="sd">' + esc(desc) + '。门槛随邀请链接发出，申请人本机核对出操率与计划，不上传隐私明细。</div></div>' +
+    (isHost
+      ? '<span class="lg-chip">' + esc(desc) + '</span>'
+      : '<span class="lg-chip">' + esc(desc) + '</span>') +
+    '</div>' +
+    (isHost
+      ? '<div class="set-row"><div class="set-info"><div class="st">出操率要求（%）</div>' +
+        '<div class="sd">近 N 天里有打卡的天数占比。0 表示不设这项。</div></div>' +
+        '<input class="input" id="lg-gate-att" type="number" min="0" max="100" style="max-width:90px" value="' + g.minAttendance + '" /></div>' +
+        '<div class="set-row"><div class="set-info"><div class="st">统计窗口（天）</div>' +
+        '<div class="sd">出操率按多少天统计，7~180 天。</div></div>' +
+        '<input class="input" id="lg-gate-days" type="number" min="7" max="180" style="max-width:90px" value="' + g.windowDays + '" /></div>' +
+        '<div class="set-row"><div class="set-info"><div class="st">必须提交过计划</div>' +
+        '<div class="sd">打开后，没有任何计划记录的人不能加入。</div></div>' +
+        '<div class="switch ' + (g.requirePlan ? 'on' : '') + '" id="lg-gate-plan"></div></div>' +
+        '<div class="set-row"><div class="set-info"><div class="st">启用门槛</div>' +
+        '<div class="sd">关闭后新成员随时可加入，已有设置保留。</div></div>' +
+        '<div class="switch ' + (g.enabled ? 'on' : '') + '" id="lg-gate-on"></div></div>' +
+        '<div class="lg-actions"><button class="btn small" id="lg-gate-save">保存入团门槛</button></div>'
+      : '') +
+    '</div>';
+}
+function bindLegionGate(L) {
+  const save = $('#lg-gate-save');
+  if (!save) return; // 非团长
+  const toggle = (el) => { if (el) el.onclick = () => el.classList.toggle('on'); };
+  toggle($('#lg-gate-plan'));
+  toggle($('#lg-gate-on'));
+  save.onclick = () => {
+    const G = window.PQLegionGate;
+    const cfg = {
+      enabled: !!($('#lg-gate-on') && $('#lg-gate-on').classList.contains('on')),
+      minAttendance: Number(($('#lg-gate-att') || {}).value) || 0,
+      windowDays: Number(($('#lg-gate-days') || {}).value) || 30,
+      requirePlan: !!($('#lg-gate-plan') && $('#lg-gate-plan').classList.contains('on')),
+    };
+    const r = PQLegion.setGate(cfg);
+    if (!r || !r.ok) return toast('没存成', (r && r.reason) || '', true);
+    toast('入团门槛已保存', G ? G.describe(r.gate) : '');
+    render(false);
+  };
+}
+
 function lgRulesPanelHTML() {
   const LR = window.PQLegionRules;
   if (!LR) return '';
@@ -11503,6 +11572,7 @@ function bindLegionRules(L) {
 function bindLegionPanel(L) {
   refreshGov();
   bindLegionRules(L);
+  bindLegionGate(L);
   const sel = $('#lg-interval');
   if (sel)
     sel.onchange = () => {
@@ -12668,11 +12738,16 @@ function installGhostGuard() {
 }
 
 async function boot() {
-  await api.shopInit(); // 首次使用预置默认商城商品
-  state = await api.getState();
-  await refreshIdentity();
-  await refreshCognition();
-  render();
+  /* 容错：任一步抛错都不能让整页停摆——否则 applyTheme/render 不执行，
+     文字回退黑色（data-theme 缺失）+ 按钮事件没绑定，看起来像"页面坏了"。
+     先兜底主题与 state，再逐步 try，最后无论如何都 render 一次。 */
+  try { applyTheme(); } catch (_) {}
+  try { await api.shopInit(); } catch (_) { /* 商城预置失败不影响主流程 */ }
+  try { state = await api.getState(); } catch (_) { if (!state) state = {}; }
+  try { applyTheme(); } catch (_) {}
+  try { await refreshIdentity(); } catch (_) {}
+  try { await refreshCognition(); } catch (_) {}
+  try { render(); } catch (_) {};
   /* 身份系统的两个入场时机：
    *   没写过誓言 → 强制抛锚（可写一个字，跳过要付心理成本）
    *   写过但今天还没见过 → 让阿刺先开口，而不是让用户盯着一屏空任务 */

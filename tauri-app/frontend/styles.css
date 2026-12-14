@@ -7,6 +7,15 @@
 :root {
   --radius: 16px;
   --font: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+  /* 兜底文字色：data-theme 缺失时不能回退成黑字（深底上等于文字消失）。
+     [data-theme] 里的定义会覆盖这些默认值。 */
+  --text: #f2f1ff;
+  --text-2: #c3c7ea;
+  --text-3: #9aa0cc;
+  --border: rgba(255, 255, 255, 0.09);
+  --panel-solid: #171a2e;
+  --amber: #ffb454;
+  --accent: #2dd4bf;
 }
 
 #app[data-theme='dark'] {
@@ -2999,8 +3008,8 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 
 
 /* ===== 顶栏减法 + 提示条铁红 + 今日三件事高亮 + 任务池 ===== */
-.nudge-banner{background:rgba(178,59,46,.08);border:1px solid rgba(178,59,46,.28);border-left:3px solid #b23b2e;color:#c0392b;font-size:13px}
-.nudge-banner.weekend-banner{background:rgba(178,59,46,.08);border-left-color:#b23b2e;color:#c0392b}
+.nudge-banner{padding:10px 16px;border-radius:12px;background:rgba(178,59,46,.12);border:1px solid rgba(255,120,100,.5);border-left:3px solid #e0523f;color:#ff8f7a;font-size:13px;margin-bottom:16px}
+.nudge-banner.weekend-banner{background:rgba(178,59,46,.12);border-left-color:#e0523f;color:#ff8f7a}
 .hero-core .hero-line{font-size:13.5px;color:var(--text-3)}
 .hero-core .hero-sub{font-size:13px;color:var(--text-3)}
 .section-title .section-sub{font-weight:400;color:var(--text-3);font-size:12px}
