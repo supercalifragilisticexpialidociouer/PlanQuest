@@ -3170,3 +3170,50 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 /* 好友 / 军团成员头像：点击弹出动作菜单（含邀请契约） */
 .pq-person-avatar{width:26px;height:26px;flex:0 0 26px;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;border:1px solid var(--border);background:var(--panel);color:var(--text);font-weight:700;font-size:12px;cursor:pointer;vertical-align:middle;padding:0}
 .pq-person-avatar:hover{border-color:var(--accent-2,#7c6cff);color:var(--accent-2,#7c6cff)}
+
+
+/* ===== 【我的】认知档案：镜子，不是表单 ===== */
+.mi-loading{padding:30px;color:var(--text-2);font-size:13px}
+.mi-idcard{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+.mi-avatar-wrap{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:110px}
+.mi-avatar{width:88px;height:88px;border-radius:50%;background:var(--panel-2,#22263a);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.mi-avatar-img{width:100%;height:100%;object-fit:cover}
+.mi-avatar-ch{font-size:38px;font-weight:600;color:var(--accent-2,#ff9d5c)}
+.mi-avatar-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.mi-only-local{font-size:11px;color:var(--text-2);text-align:center}
+.mi-fields{flex:1;min-width:220px}
+.mi-field{display:flex;align-items:center;gap:12px;padding:7px 0;border-bottom:1px dashed var(--border);font-size:13px}
+.mi-field label{width:70px;flex:none;color:var(--text-2)}
+.mi-val{color:var(--text);word-break:break-all}
+.mi-ro{font-size:11px;color:var(--text-2);opacity:.7}
+.mi-badges{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}
+.mi-badges-t{font-size:12px;color:var(--text-2)}
+.mi-badge{font-size:12px;padding:4px 9px;border:1px solid var(--border);border-radius:12px;background:var(--panel-2,#22263a)}
+.mi-fold{margin-top:14px;border-top:1px solid var(--border);padding-top:10px;font-size:13px}
+.mi-fold summary{cursor:pointer;color:var(--text-2)}
+.mi-fold-body{padding-top:8px}
+.mi-card-foot{margin-top:14px}
+.mi-rel-big{font-size:22px;font-weight:600;margin:8px 0}
+.mi-rel-big b{color:var(--accent-2,#ff9d5c);font-size:30px}
+.mi-rel-small{font-size:13px;color:var(--text-2)}
+.mi-rel-lv{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+.mi-lv-badge{font-size:14px;font-weight:600;padding:5px 12px;border:1px solid var(--accent-2,#ff9d5c);border-radius:14px;color:var(--accent-2,#ff9d5c)}
+.mi-rel-no-bar{margin-top:12px;font-size:12px;color:var(--text-2);font-style:italic}
+.mi-cal-title{font-size:18px;font-weight:600;margin-top:8px}
+.mi-cal-sub{font-size:13px;color:var(--text-2);margin:4px 0 14px}
+.mi-cal-current{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;margin-bottom:14px;padding:10px 12px;background:var(--panel-2,#22263a);border-radius:8px}
+.mi-cal .btn{margin-right:10px}
+.mi-data-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--border)}
+.mi-data-row:last-child{border-bottom:none}
+.mi-data-row .set-info{flex:1}
+.mi-data-row .st{font-size:13px;font-weight:600}
+.mi-data-row .sd{font-size:11px;color:var(--text-2);margin-top:3px;line-height:1.5}
+.mi-about-ver{font-size:13px;color:var(--accent-2,#ff9d5c);margin-bottom:10px;font-weight:600}
+.mi-about-line{font-size:13px;margin:6px 0;line-height:1.6}
+.mi-quiz-step{font-size:11px;color:var(--text-2);letter-spacing:.08em;margin-bottom:6px}
+.mi-quiz h2{font-size:19px;margin:0 0 10px}
+.mi-quiz-cur{font-size:12px;color:var(--accent-2,#ff9d5c);background:var(--panel-2,#22263a);padding:8px 10px;border-radius:6px;margin-bottom:10px}
+.mi-quiz-q{font-size:14px;line-height:1.6;margin:0 0 16px;color:var(--text)}
+.mi-quiz-opt{display:block;width:100%;text-align:left;padding:12px 14px;margin:8px 0;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text);font-size:13px;line-height:1.5;cursor:pointer;transition:border-color .15s,background .15s}
+.mi-quiz-opt:hover{border-color:var(--accent-2,#ff9d5c);background:var(--panel-2,#22263a)}
+.mi-quiz-opt b{color:var(--accent-2,#ff9d5c);margin-right:6px}

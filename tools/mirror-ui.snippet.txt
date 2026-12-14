@@ -1,0 +1,279 @@
+/* ===== 【我的】认知档案（镜子，不是表单）五屏 ===== */
+const AGE_BANDS = [
+  { k: 'hidden', t: '不想说' }, { k: 'student', t: '学生' }, { k: 'fresh', t: '刚工作' },
+  { k: 'years', t: '工作几年' }, { k: 'veteran', t: '老江湖' },
+];
+
+function mirrorIcon() {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M12 3.2c-5 0-8.6 3.4-9.6 8.2 1 4.8 4.6 8.2 9.6 8.2s8.6-3.4 9.6-8.2C20.6 6.6 17 3.2 12 3.2z"/><path d="M12 3.2v17.4M8.4 8.2c0 2 1.6 3.4 3.6 3.4M15.6 8.2c0 2-1.6 3.4-3.6 3.4"/><circle cx="9.6" cy="10.2" r=".7" fill="currentColor"/><circle cx="14.4" cy="10.2" r=".7" fill="currentColor"/></svg>';
+}
+
+/* 认知档案数据：一次读齐，进页面就算（派生进页面算，不缓存）。 */
+async function mirrorData() {
+  if (typeof api.mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
+  try { return await api.mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+}
+
+function renderMe() {
+  const p = state.profile || {};
+  const ageK = AGE_BANDS.some((a) => a.k === p.ageBand) ? p.ageBand : 'hidden';
+  const ageT = AGE_BANDS.find((a) => a.k === ageK).t;
+  const badges = (state.badges || []).filter((b) => b.unlocked);
+  const created = p.createdAt || p.created_at || '';
+  const createdTxt = created ? String(created).slice(0, 10) : '首次启动';
+  const avatarHtml = p.avatarImg
+    ? '<img class="mi-avatar-img" src="' + esc(p.avatarImg) + '" alt="头像"/>'
+    : '<span class="mi-avatar-ch">' + esc((p.name || '我').slice(0, 1)) + '</span>';
+  const gender = ['保密', '男', '女'].indexOf(p.gender) >= 0 ? p.gender : '保密';
+  const location = [p.province, p.city].filter(Boolean).join(' · ') || '未填写，可点「修改名片」补上';
+
+  $('#view').innerHTML = `
+    <div class="view-head">
+      <div class="view-title">我的 · 认知档案</div>
+      <div class="view-sub">这里是镜子，不是表单 —— 它记着你什么，你能带走什么</div>
+    </div>
+    <div id="mi-root" data-loading="1" class="mi-loading">正在读阿刺的记忆…</div>`;
+
+  mirrorData().then((d) => {
+    const root = $('#mi-root');
+    if (!root) return;
+    if (!d.ok) { root.innerHTML = '<div class="panel"><div class="sd">' + esc(d.reason || '读取失败') + '</div></div>'; return; }
+    root.removeAttribute('data-loading');
+    root.className = '';
+    const mem = d.memory, rel = d.relation, eff = d.effective, cur = d.declaration;
+    const toneTxt = { 0.3: '温和', 0.6: '中立', 0.9: '毒舌' }[eff.tone] || String(eff.tone);
+    const lvlName = d.levelName || '初识';
+
+    root.innerHTML = `
+      <div class="panel mi-card">
+        <h3>基本信息</h3>
+        <div class="mi-idcard">
+          <div class="mi-avatar-wrap">
+            <div class="mi-avatar">${avatarHtml}</div>
+            <div class="mi-avatar-actions">
+              <button type="button" class="btn small ghost" id="mi-avatar-edit">上传</button>
+              <button type="button" class="btn small ghost" id="mi-avatar-del">删除</button>
+              <div class="mi-only-local">仅存于本机。</div>
+            </div>
+          </div>
+          <div class="mi-fields">
+            <div class="mi-field"><label>昵称</label><div class="mi-val">${esc(p.name || '我')}</div></div>
+            <div class="mi-field"><label>性别</label><div class="mi-val">${esc(gender)}</div></div>
+            <div class="mi-field"><label>年龄段</label>
+              <select class="input" id="mi-age" style="width:130px">${AGE_BANDS.map((a) => '<option value="' + a.k + '"' + (a.k === ageK ? ' selected' : '') + '>' + a.t + '</option>').join('')}</select>
+            </div>
+            <div class="mi-field"><label>地点</label><div class="mi-val">${esc(location)}</div></div>
+            <div class="mi-field"><label>加入日期</label><div class="mi-val">${esc(createdTxt)} <span class="mi-ro">只读</span></div></div>
+          </div>
+        </div>
+        <div class="mi-badges">
+          <span class="mi-badges-t">成就</span>
+          ${badges.length ? badges.slice(0, 8).map((b) => '<span class="mi-badge" title="' + esc(b.desc || '') + '">' + esc(b.icon || '') + ' ' + esc(b.name) + '</span>').join('') : '<span class="sd">还没解锁成就，去做几件事吧。</span>'}
+        </div>
+        <details class="mi-fold">
+          <summary>user_id 与时区</summary>
+          <div class="mi-fold-body">
+            <div class="mi-field"><label>user_id</label><div class="mi-val">${esc(p.socialId || p.user_id || '未设置')}</div></div>
+            <div class="mi-field"><label>时区</label><div class="mi-val">${esc((p.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || '本机时区'))}</div></div>
+          </div>
+        </details>
+        <div class="mi-card-foot"><button type="button" class="btn small" id="mi-edit-card">修改名片和 ID</button></div>
+      </div>
+
+      <div class="panel mi-rel">
+        <h3>关系刻度</h3>
+        <div class="mi-rel-big">它记着你 <b>${mem.count}</b> 件事。</div>
+        <div class="mi-rel-small">${mem.firstText ? '最早的一条，是 ' + esc(mem.firstText) + '。' : '还没有最早的一条，先去做点什么吧。'}</div>
+        <div class="mi-rel-lv"><span class="mi-lv-badge">Lv.${rel.level} ${esc(lvlName)}</span><span class="sd">只升不降 · 不影响计划算法</span></div>
+        <div class="mi-rel-no-bar">没有进度条 —— 关系不是绩效，不会因为你一周没聊就退回陌生人。</div>
+      </div>
+
+      <div class="panel mi-cal">
+        <h3>重新校准</h3>
+        <div class="mi-cal-title">重新校准阿刺。</div>
+        <div class="mi-cal-sub">三道题，改它怎么看你现在。</div>
+        <div class="mi-cal-current">
+          <span>当前档位：<b>${esc(toneTxt)}</b></span>
+          <span>风险取向：<b>${esc(eff.risk)}</b></span>
+          <span class="sd">${cur ? '来自你的声明' : '当前为默认值'}</span>
+        </div>
+        <button type="button" class="btn" id="mi-start-cal">开始校准</button>
+        ${cur ? '<button type="button" class="btn small ghost" id="mi-undo-cal">撤销上次校准</button>' : ''}
+        <div class="sd" style="margin-top:8px">${d.canCalibrate.ok ? '约 90 秒，可跳过任何一题。' : ('刚校准过，约 ' + d.canCalibrate.waitHours + ' 小时后可再改（不拦你，只是提醒）。')}</div>
+      </div>
+
+      <div class="panel mi-data">
+        <h3>数据</h3>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导出 .pqme</div><div class="sd">全部个人数据（含头像 base64），你的身份证 + 大脑。</div></div><button type="button" class="btn small" data-mi-export="me">导出</button></div>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导出 .pqplan</div><div class="sd">计划数据，带 user_id 校验。</div></div><button type="button" class="btn small" data-mi-export="plan">导出</button></div>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导出 .pqc</div><div class="sd">阿刺配置（prompt 骨架、档位），能搬家能导入。</div></div><button type="button" class="btn small" data-mi-export="pqc">导出</button></div>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导出 .html</div><div class="sd">人类可读报告，不懂 JSON 也能双击打开。</div></div><button type="button" class="btn small" data-mi-export="html">导出</button></div>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导入 .pqme / .pqplan</div><div class="sd">恢复数据。默认取消，防手滑。</div></div><button type="button" class="btn small ghost" id="mi-import">导入</button></div>
+      </div>
+
+      <div class="panel mi-about">
+        <h3>关于</h3>
+        <div class="mi-about-ver">PlanQuest v1.0.0</div>
+        <div class="mi-about-line">PlanQuest，一个会记住你的计划工具。</div>
+        <div class="mi-about-line sd">开源地址：见随附 LICENSE / NOTICE（本地开源项目）。</div>
+        <div class="mi-about-line sd">数据在你本地，不上传。</div>
+      </div>`;
+
+    bindMirrorUI(root);
+  });
+}
+
+/* 三道情境题弹窗：一次一道，可跳过。return answers 或 null(取消)。 */
+function mirrorQuiz(title, sub, showCurrent) {
+  return new Promise((resolve) => {
+    const Q = (window.PQMirror || {}).QUESTIONS || [];
+    if (!Q.length) return resolve(null);
+    let idx = 0;
+    const answers = {};
+    const host = $('#modal-root') || document.body;
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    host.appendChild(mask);
+    function paint() {
+      const q = Q[idx];
+      const cur = showCurrent && idx === 0 ? '<div class="mi-quiz-cur">' + esc(showCurrent) + '</div>' : '';
+      mask.innerHTML = '<div class="modal mi-quiz" style="width:440px">' +
+        '<div class="mi-quiz-step">第 ' + (idx + 1) + ' / ' + Q.length + ' 题</div>' +
+        '<h2>' + esc(title) + '</h2>' + cur +
+        '<p class="mi-quiz-q">' + esc(q.title) + '</p>' +
+        q.options.map((o) => '<button type="button" class="mi-quiz-opt" data-k="' + o.key + '"><b>' + o.key + '.</b> ' + esc(o.text) + '</button>').join('') +
+        '<div class="form-foot"><button type="button" class="btn ghost" data-skip>跳过</button><button type="button" class="btn ghost" data-cancel>取消</button></div></div>';
+      mask.querySelectorAll('.mi-quiz-opt').forEach((b) => {
+        b.onclick = () => {
+          answers[q.id] = b.dataset.k;
+          if (idx + 1 < Q.length) { idx++; paint(); }
+          else { mask.remove(); resolve(answers); }
+        };
+      });
+      const sk = mask.querySelector('[data-skip]');
+      sk.onclick = () => {
+        if (idx + 1 < Q.length) { idx++; paint(); }
+        else { mask.remove(); resolve(answers); }
+      };
+      mask.querySelector('[data-cancel]').onclick = () => { mask.remove(); resolve(null); };
+    }
+    paint();
+  });
+}
+
+function bindMirrorUI(root) {
+  const edit = root.querySelector('#mi-edit-card');
+  if (edit) edit.onclick = () => { try { if (typeof openIdentityPanel === 'function') openIdentityPanel(); else switchView('settings'); } catch (_) { switchView('settings'); } };
+  const ageSel = root.querySelector('#mi-age');
+  if (ageSel) ageSel.onchange = async () => {
+    try { await api.profileUpdate({ ageBand: ageSel.value }); state.profile.ageBand = ageSel.value; toast('年龄段已记下', '', false); }
+    catch (e) { toast('保存失败', String(e && e.message || e), true); }
+  };
+  const avEdit = root.querySelector('#mi-avatar-edit');
+  if (avEdit) avEdit.onclick = () => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0]; if (!f) return;
+      try {
+        const dataUrl = await compressAvatar(f);
+        await api.profileUpdate({ avatarImg: dataUrl }); state.profile.avatarImg = dataUrl;
+        toast('头像已存本机', '', false); renderMe();
+      } catch (e) { toast('头像保存失败', String(e && e.message || e), true); }
+    };
+    inp.click();
+  };
+  const avDel = root.querySelector('#mi-avatar-del');
+  if (avDel) avDel.onclick = async () => {
+    const yes = await confirmDialog('删除头像？', '删掉后回到字符头像（昵称首字）。图片只在本机，不上传。');
+    if (!yes) return;
+    try { await api.profileUpdate({ avatarImg: '' }); state.profile.avatarImg = ''; renderMe(); toast('已删除头像', '', false); } catch (_) {}
+  };
+
+  root.querySelectorAll('[data-mi-export]').forEach((b) => {
+    b.onclick = async () => {
+      const kind = b.dataset.miExport;
+      try {
+        if (kind === 'me') { const r = await api.meExport('user_profile'); toast(r && r.ok ? '已导出 .pqme' : '导出取消', (r && r.reason) || '', !(r && r.ok)); }
+        else if (kind === 'plan') { await planFileExport(); }
+        else if (kind === 'pqc') { toast('请在阿刺面板点「导出阿刺」拿 .pqc', '那里能导出完整可导回的配置', false); }
+        else if (kind === 'html') { const r = await api.mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
+      } catch (e) { toast('导出失败', String(e && e.message || e), true); }
+    };
+  });
+  const imp = root.querySelector('#mi-import');
+  if (imp) imp.onclick = async () => {
+    const v = await chooseDialog('导入数据', '导入会恢复数据，默认取消。选「取消」什么都不做。',
+      [{ label: '取消', ghost: true }, { label: '导入 .pqme' }, { label: '导入 .pqplan' }]);
+    if (v <= 0) return;
+    try {
+      if (v === 1) {
+        if (typeof api.mePick !== 'function') return toast('当前端不支持导入 .pqme', '', true);
+        const picked = await api.mePick();
+        if (!picked || !picked.ok || picked.cancelled) return;
+        const yes = await confirmDialog('导入这份 .pqme？', '将按文件里的身份/参数恢复你的数据，默认合并。继续吗？');
+        if (!yes) return;
+        const r = await api.meApply({ envelope: picked.envelope, mode: 'merge' });
+        toast(r && r.ok ? '已导入 .pqme' : '导入失败', (r && r.reason) || '', !(r && r.ok));
+      } else {
+        toast('请在顶栏「导入」里选 .pqplan', '那里可以选合并或覆盖', false);
+      }
+    } catch (e) { toast('导入失败', String(e && e.message || e), true); }
+  };
+
+  const cal = root.querySelector('#mi-start-cal');
+  if (cal) cal.onclick = async () => {
+    const info = await mirrorData();
+    const showCur = info.ok ? ('当前：毒舌 ' + ({ 0.3: '温和', 0.6: '中立', 0.9: '毒舌' }[info.effective.tone] || info.effective.tone) + ' · 风险 ' + info.effective.risk) : '';
+    if (info.ok && !info.canCalibrate.ok) {
+      const go = await confirmDialog('刚校准过', '距上次校准不到 24 小时（约 ' + info.canCalibrate.waitHours + ' 小时）。反复改会让阿刺的语气抖。仍要继续吗？');
+      if (!go) return;
+    }
+    const ans = await mirrorQuiz('重新校准阿刺。', '三道题，改它怎么看你现在。', showCur);
+    if (!ans) return;
+    const r = await api.mirrorCalibrate(ans, 'manual_recalibrate');
+    if (r && r.ok) { toast('校准好了', '档位 ' + r.scored.tone + ' · 风险 ' + r.scored.risk, false); renderMe(); }
+    else toast('校准失败', (r && r.reason) || '', true);
+  };
+  const undo = root.querySelector('#mi-undo-cal');
+  if (undo) undo.onclick = async () => {
+    const info = await mirrorData();
+    const yes = await confirmDialog('撤销上次校准？', '会把档位和风险取向退回上一次的值。走 v5.7 撤销语义。');
+    if (!yes) return;
+    const r = await api.mirrorUndo(info.declaration && info.declaration.logId);
+    toast(r && r.ok ? '已撤销' : '撤销失败', (r && r.reason) || '', !(r && r.ok));
+    if (r && r.ok) renderMe();
+  };
+}
+
+/* 压缩头像到 96x96，只存本机。 */
+function compressAvatar(file) {
+  return new Promise((resolve, reject) => {
+    const rd = new FileReader();
+    rd.onerror = () => reject(new Error('读图失败'));
+    rd.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('图片解析失败'));
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = 96; c.height = 96;
+        const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, 96, 96);
+        resolve(c.toDataURL('image/jpeg', 0.7));
+      };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+}
+
+/* 入场问卷：首次完成「最小可用流程」（创建第一个计划）后弹一次，可跳过。 */
+async function maybeOnboardingQuiz() {
+  const KEY = 'pq.mirror.onboardDone';
+  let done = false;
+  try { done = !!localStorage.getItem(KEY); } catch (_) {}
+  if (done) return;
+  const planCount = (state.plans || []).length;
+  if (planCount < 1) return;
+  try { localStorage.setItem(KEY, '1'); } catch (_) {}
+  const ans = await mirrorQuiz('先认识一下。', '三道题，给阿刺一个初始档位。可跳过。', '');
+  if (!ans) return; // 跳过/取消：不写声明，用默认档位
+  try { await api.mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
+}
