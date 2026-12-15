@@ -71,7 +71,7 @@ impl NativePort for MacPort {
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
 </dict></plist>"#, exe);
-            std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap())?;
+            std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap()).map_err(|e| e.to_string())?;
             std::fs::write(&path, plist).map_err(|e| e.to_string())?;
             self.run("launchctl", &["load", &path])?;
         } else {

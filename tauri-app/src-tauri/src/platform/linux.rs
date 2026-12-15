@@ -85,7 +85,7 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 "#, exe);
-            std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap())?;
+            std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap()).map_err(|e| e.to_string())?;
             std::fs::write(&path, unit).map_err(|e| e.to_string())?;
             self.systemd(&["daemon-reload"])?;
             self.systemd(&["enable", "--now", "planquest.service"])?;
