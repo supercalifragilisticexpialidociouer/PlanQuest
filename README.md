@@ -18,7 +18,7 @@ PlanQuest 把计划、打卡、里程（可扣成负数）与三重守护名单�
 
 ## 自适应算法
 
-规格见 [docs/ALGORITHM-SPEC-v5.7.md](docs/ALGORITHM-SPEC-v5.7.md)。实现位于 `web/core/pq-adaptive.js`，通过 `window.PQAdaptive` 暴露，五端共用同一份代码：
+规格见 [docs/ALGORITHM-SPEC-v5.7.md](docs/ALGORITHM-SPEC-v5.7.md)。实现位于 `web/core/pq-adaptive.js`，通过 `window.PQAdaptive` 暴露，Windows / Mac / Linux / 网页 / PWA / 安卓各端共用同一份代码：
 
 - `PQData`：六方法（`append/get/range/latest/count/revert`）+ `async transaction(fn)` + `migrate(from,to)` + `deviceIdleEvidence()`；存储由各端注入后端。
 - `userLoadRisk(now, opts)`：三因子固定权重 `1/3`，静默期豁免与过渡期按窗口状态退出（`now−14d ≥ E`）。
