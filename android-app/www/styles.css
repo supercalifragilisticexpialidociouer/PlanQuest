@@ -3217,3 +3217,57 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .mi-quiz-opt{display:block;width:100%;text-align:left;padding:12px 14px;margin:8px 0;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text);font-size:13px;line-height:1.5;cursor:pointer;transition:border-color .15s,background .15s}
 .mi-quiz-opt:hover{border-color:var(--accent-2,#ff9d5c);background:var(--panel-2,#22263a)}
 .mi-quiz-opt b{color:var(--accent-2,#ff9d5c);margin-right:6px}
+
+/* ===== PQ-MOBILE-RESPONSIVE ===== */
+/* 手机/窄屏：侧边栏变底部横向导航，主内容占满宽度。APK 与手机网页版自动生效。 */
+@media (max-width: 760px) {
+  #app { display: flex; flex-direction: column; height: 100dvh; }
+  .layout { flex-direction: column; min-height: 0; flex: 1; }
+  /* 窗口控制按钮：手机无意义 */
+  .titlebar .tb-right { display: none !important; }
+  .titlebar { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+  /* 侧边栏 -> 底部导航条 */
+  .sidebar {
+    order: 2;
+    position: sticky;
+    bottom: 0;
+    left: auto; right: auto;
+    width: auto !important;
+    flex: none;
+    flex-direction: row;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    border-right: 0;
+    border-top: 1px solid var(--border);
+    background: var(--bg, #0e1020);
+    z-index: 50;
+  }
+  #nav {
+    display: flex;
+    flex-direction: row;
+    gap: 2px;
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  #nav::-webkit-scrollbar { display: none; }
+  .nav-group-label, .nav-sep, .side-card { display: none !important; }
+  .nav-item {
+    flex: 0 0 auto;
+    min-width: 56px;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 8px;
+    font-size: 11px;
+    border-radius: 10px;
+  }
+  .nav-ico { font-size: 18px; width: auto; }
+  .nav-ico svg { width: 20px; height: 20px; }
+  /* 主内容占满，底部留出导航条空间 */
+  .view { order: 1; flex: 1; min-width: 0; width: 100%; overflow-y: auto; padding-bottom: 8px; }
+}
+@media (max-width: 420px) {
+  .nav-item { min-width: 50px; padding: 6px 5px; font-size: 10px; }
+  .nav-ico { font-size: 17px; }
+}
