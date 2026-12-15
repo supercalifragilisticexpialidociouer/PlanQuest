@@ -1863,3 +1863,6 @@ if (window.api && typeof window.api.getState === "function") {
 } else {
   window.api = __pqBridge;
 }
+
+/* APPFIX: 桌面 preload api 只读，纯本地接口补不进去；单独挂渲染进程内全局供直调 */
+if (typeof window !== 'undefined') { window.PQBridge = __pqBridge; }

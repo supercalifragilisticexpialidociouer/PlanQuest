@@ -7211,9 +7211,16 @@ function mirrorIcon() {
 }
 
 /* 认知档案数据：一次读齐，进页面就算（派生进页面算，不缓存）。 */
+function mirrorApi() {
+  /* 桌面端 preload 的 window.api 是 contextBridge 只读对象，认知档案这类纯本地接口
+     补不进去；api-bridge.js 已把完整桥对象挂到 window.PQBridge，从这里取。
+     web / 安卓没有只读桥，则照常用 api。 */
+  var B = (typeof window !== 'undefined' && window.PQBridge) || null;
+  return (B && typeof B.mirrorInfo === 'function') ? B : (window.api || api);
+}
 async function mirrorData() {
-  if (typeof api.mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
-  try { return await api.mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+  if (typeof mirrorApi().mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
+  try { return await mirrorApi().mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
 }
 
 function renderMe() {
@@ -7398,7 +7405,7 @@ function bindMirrorUI(root) {
         if (kind === 'me') { const r = await api.meExport('user_profile'); toast(r && r.ok ? '已导出 .pqme' : '导出取消', (r && r.reason) || '', !(r && r.ok)); }
         else if (kind === 'plan') { await planFileExport(); }
         else if (kind === 'pqc') { toast('请在阿刺面板点「导出阿刺」拿 .pqc', '那里能导出完整可导回的配置', false); }
-        else if (kind === 'html') { const r = await api.mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
+        else if (kind === 'html') { const r = await mirrorApi().mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
       } catch (e) { toast('导出失败', String(e && e.message || e), true); }
     };
   });
@@ -7432,7 +7439,7 @@ function bindMirrorUI(root) {
     }
     const ans = await mirrorQuiz('重新校准阿刺。', '三道题，改它怎么看你现在。', showCur);
     if (!ans) return;
-    const r = await api.mirrorCalibrate(ans, 'manual_recalibrate');
+    const r = await mirrorApi().mirrorCalibrate(ans, 'manual_recalibrate');
     if (r && r.ok) { toast('校准好了', '档位 ' + r.scored.tone + ' · 风险 ' + r.scored.risk, false); renderMe(); }
     else toast('校准失败', (r && r.reason) || '', true);
   };
@@ -7441,7 +7448,7 @@ function bindMirrorUI(root) {
     const info = await mirrorData();
     const yes = await confirmDialog('撤销上次校准？', '会把档位和风险取向退回上一次的值。走 v5.7 撤销语义。');
     if (!yes) return;
-    const r = await api.mirrorUndo(info.declaration && info.declaration.logId);
+    const r = await mirrorApi().mirrorUndo(info.declaration && info.declaration.logId);
     toast(r && r.ok ? '已撤销' : '撤销失败', (r && r.reason) || '', !(r && r.ok));
     if (r && r.ok) renderMe();
   };
@@ -7477,7 +7484,7 @@ async function maybeOnboardingQuiz() {
   try { localStorage.setItem(KEY, '1'); } catch (_) {}
   const ans = await mirrorQuiz('先认识一下。', '三道题，给阿刺一个初始档位。可跳过。', '');
   if (!ans) return; // 跳过/取消：不写声明，用默认档位
-  try { await api.mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
+  try { await mirrorApi().mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
 }
 
 function renderSettings() {
