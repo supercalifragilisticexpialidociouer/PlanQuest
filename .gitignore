@@ -5,6 +5,7 @@ node_modules/
 # 发布产物（>100MB，走 Releases，不进仓库）
 dist/PlanQuest-win64-portable.zip
 dist/releases/*.exe
+dist/releases/*.zip
 dist/PlanQuest-win64/PlanQuest.exe
 
 # -electron 运行时缓存 / 临时

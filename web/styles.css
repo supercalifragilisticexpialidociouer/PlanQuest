@@ -3218,56 +3218,17 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .mi-quiz-opt:hover{border-color:var(--accent-2,#ff9d5c);background:var(--panel-2,#22263a)}
 .mi-quiz-opt b{color:var(--accent-2,#ff9d5c);margin-right:6px}
 
-/* ===== PQ-MOBILE-RESPONSIVE ===== */
-/* 手机/窄屏：侧边栏变底部横向导航，主内容占满宽度。APK 与手机网页版自动生效。 */
-@media (max-width: 760px) {
-  #app { display: flex; flex-direction: column; height: 100dvh; }
-  .layout { flex-direction: column; min-height: 0; flex: 1; }
-  /* 窗口控制按钮：手机无意义 */
-  .titlebar .tb-right { display: none !important; }
-  .titlebar { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
-  /* 侧边栏 -> 底部导航条 */
-  .sidebar {
-    order: 2;
-    position: sticky;
-    bottom: 0;
-    left: auto; right: auto;
-    width: auto !important;
-    flex: none;
-    flex-direction: row;
-    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-    border-right: 0;
-    border-top: 1px solid var(--border);
-    background: var(--bg, #0e1020);
-    z-index: 50;
-  }
-  #nav {
-    display: flex;
-    flex-direction: row;
-    gap: 2px;
-    width: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  #nav::-webkit-scrollbar { display: none; }
-  .nav-group-label, .nav-sep, .side-card { display: none !important; }
-  .nav-item {
-    flex: 0 0 auto;
-    min-width: 56px;
-    flex-direction: column;
-    gap: 3px;
-    padding: 6px 8px;
-    font-size: 11px;
-    border-radius: 10px;
-  }
-  .nav-ico { font-size: 18px; width: auto; }
-  .nav-ico svg { width: 20px; height: 20px; }
-  /* 主内容占满，底部留出导航条空间 */
-  .view { order: 1; flex: 1; min-width: 0; width: 100%; overflow-y: auto; padding-bottom: 8px; }
-}
-@media (max-width: 420px) {
-  .nav-item { min-width: 50px; padding: 6px 5px; font-size: 10px; }
-  .nav-ico { font-size: 17px; }
-}
+/* ===== 智能排期 v5.8 入口按钮（PQ-SCHEDULE-UI） ===== */
+.view-head{position:relative}
+.smart-sched-btn{position:absolute;right:0;top:0;border-color:var(--accent-2,#ff9d5c);color:var(--accent-2,#ff9d5c)}
+.smart-sched-btn:hover{background:rgba(255,157,92,.12)}
+@media(max-width:760px){.smart-sched-btn{position:static;display:inline-block;margin-top:8px}}
+
+/* ===== 自适应节奏面板（v5.7 档位 / 重算 / 撤销） ===== */
+.adaptive-level-tag{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:10px;font-size:12px;background:rgba(45,212,191,.14);color:#0d9488;border:1px solid rgba(45,212,191,.35)}
+.adaptive-history{font-size:12px;color:var(--text-3);margin-top:10px;padding:9px 11px;background:var(--panel-2,#22263a);border-radius:8px;line-height:1.6}
+.adaptive-hist-row b{color:var(--text-2);font-weight:600}
+
+/* ===== 单人小黑屋横幅：累犯冷处理，可恢复 ===== */
+.bb-banner{margin-bottom:12px;padding:10px 14px;border-radius:12px;font-size:12.5px;color:#ffb27a;background:rgba(255,140,60,.1);border:1px solid rgba(255,140,60,.38);display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.bb-banner b{color:#ffcf9e}

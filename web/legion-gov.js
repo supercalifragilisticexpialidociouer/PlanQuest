@@ -69,6 +69,9 @@
     /* 职务只能投票产生：团长也没有直接任命权，有「提议任命职务」权限的职务同样可以发起 */
     role: { id: 'role', name: '选职务', hostOnly: false, perm: 'assign.ask', desc: '投票任命：团长或有「提议任命职务」权限的人发起，大家表决' },
     speech: { id: 'speech', name: '发言审核', hostOnly: false, desc: '判断某条发言是摸鱼还是正经事' },
+    /* 团规：团长可发起「立规 / 废除」提案，但必须全团投票通过才生效，团长不能独断 */
+    bylaw: { id: 'bylaw', name: '立团规', hostOnly: false, desc: '新增一条团规（模板或自定义），全团投票通过才生效' },
+    bylawRepeal: { id: 'bylawRepeal', name: '废团规', hostOnly: false, desc: '废除一条已生效团规，同样必须投票通过' },
     other: { id: 'other', name: '其他事项', hostOnly: false, desc: '团内任何需要表态的事' },
   };
 
@@ -177,6 +180,9 @@
       speech: o.speech && typeof o.speech === 'object'
         ? { msgId: String(o.speech.msgId || ''), current: o.speech.current === 'fish' ? 'fish' : 'work', text: String(o.speech.text || '').slice(0, 80) }
         : null,
+      /* 团规提案：立规带规则体，废除带目标规则 id */
+      bylaw: o.bylaw && typeof o.bylaw === 'object' ? o.bylaw : null,
+      repealId: String(o.repealId || ''),
       createdAt: now,
       endsAt: now + (Number(o.ms) > 0 ? Number(o.ms) : LIMITS.VOTE_MS),
       status: 'open',

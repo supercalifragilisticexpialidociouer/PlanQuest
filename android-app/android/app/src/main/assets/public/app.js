@@ -86,6 +86,16 @@ const UI_ICON_PATHS = {
   link: '<path d="M9.5 14.5l5-5"/><path d="M7.8 17.2l-1.3 1.3a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 5 0"/><path d="M16.2 6.8l1.3-1.3a3.5 3.5 0 0 1 5 5l-3 3a3.5 3.5 0 0 1-5 0"/>',
   lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="1.5"/><path d="M8 10.5V6.8a4 4 0 0 1 8 0v3.7"/><path d="M12 14.5v2.6"/>',
   door: '<path d="M6 3h12v18H6z"/><path d="M14 12h1.5"/><path d="M3 21h18"/>',
+  /* .pqme 自适应数据专属图标：大脑 + 文档折角（冷硬线性，和任务图标同口径） */
+  pqme: '<path d="M6 2.5h8l4 4V21.5H6z"/><path d="M14 2.5v4h4"/>' +
+        '<path d="M9 10.5c-1.4 0-2.2 1-2.2 2.2 0 .7.3 1.2.8 1.6-.3.4-.4.8-.4 1.3 0 1.2.8 2 2 2h.8v2.4"/>' +
+        '<path d="M15 10.5c1.4 0 2.2 1 2.2 2.2 0 .7-.3 1.2-.8 1.6.3.4.4.8.4 1.3 0 1.2-.8 2-2 2h-.8v2.4"/>' +
+        '<path d="M12 10.5v9"/><path d="M9.9 14.3h4.2"/>',
+  /* .pqc 阿刺战友专属图标：带刺伙伴 + 文档折角（冷硬线性，和 .pqme 同口径） */
+  pqc: '<path d="M6 2.5h8l4 4V21.5H6z"/><path d="M14 2.5v4h4"/>' +
+        '<path d="M9 10l-1.2-1.8M15 10l1.2-1.8M12 9V7"/>' +
+        '<path d="M9.5 12.5c-1.6 0-2.7 1.4-2.7 3.2 0 1.7 1 3 2.5 3.4l.7 3.1h8.9l1.2-3.1c1.2-.4 2-1.7 1.9-3.3-.1-1.7-1.3-3.3-3.1-3.3z"/>' +
+        '<path d="M10 16h.01M14 16h.01"/><path d="M11 19.2h2"/>',
 };
 function uiIcon(name, cls) {
   const p = UI_ICON_PATHS[name] || UI_ICON_PATHS.dot || ICON_PATHS.dot;
@@ -341,6 +351,41 @@ async function copyPlansLinks() {
   } catch (_) { showTextLinkDialog(link, `${plans.length} 项计划`); }
 }
 
+/* 统一分享入口：图片 / 链接二选一，避免两个并列按钮让用户困惑 */
+function openShareChooser(plans, title) {
+  const arr = Array.isArray(plans) ? plans : [plans];
+  if (!arr.length) return toast('没有可分享的计划', '', true);
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+    <div class="modal" style="width:420px">
+      <h2>分享${title ? ' · ' + esc(title) : ''}</h2>
+      <p class="form-hint">选一种方式发给朋友：图片适合晒进度，链接适合让对方粘贴后直接导入计划。</p>
+      <div class="pq-share-choice">
+        <button type="button" class="pq-share-opt" data-share-way="image">
+          <b>发图片</b><span>生成打卡海报，公开哪些字段由你逐项勾选</span>
+        </button>
+        <button type="button" class="pq-share-opt" data-share-way="link">
+          <b>复制链接</b><span>生成文本链接，对方粘贴到 PlanQuest 即可预览导入</span>
+        </button>
+      </div>
+      <div class="form-foot"><button class="btn ghost" data-share-way="cancel">取消</button></div>
+    </div>`;
+  $('#modal-root').appendChild(mask);
+  mask.addEventListener('click', async (e) => {
+    const way = e.target.closest('[data-share-way]')?.dataset.shareWay;
+    if (!way) return;
+    mask.remove();
+    if (way === 'image') { openSharePanel(arr); return; }
+    if (way !== 'link' || !window.PQTextLink) return;
+    const link = PQTextLink.planLink(arr);
+    try {
+      await api.clipboardWrite(link);
+      toast('链接已复制', '发到微信，对方粘贴即可预览导入', false);
+    } catch (_) { showTextLinkDialog(link, `${arr.length} 项计划`); }
+  });
+}
+
 /* 预览并导入一个文本链接载荷 */
 async function handleTextLinkPayload(payload) {
   const d = PQTextLink.describe(payload);
@@ -355,6 +400,7 @@ async function handleTextLinkPayload(payload) {
     );
     if (!yes) return;
     if (!d.uid) return toast('匹配码缺少对方 ID', '让对方重新生成一次', true);
+    /* 先过社交身份模块的门禁（防自匹配 / 伪造场景），再由中继落库 */
     const SID = window.PQSocialId;
     const mine = (state && state.profile && state.profile.socialId) || '';
     const check = SID ? SID.validateBond({ k: 'bond', u: d.uid, a: d.alias, c: d.code, v: d.via }, mine) : { ok: true, uid: d.uid, alias: d.alias, via: d.via };
@@ -363,6 +409,7 @@ async function handleTextLinkPayload(payload) {
       let r;
       if (typeof api.friendBondCode === 'function') {
         r = await api.friendBondCode({ k: 'bond', u: d.uid, a: d.alias, c: d.code, v: d.via });
+        /* 网页/安卓端中继未接：本地校验已过，退回直接的 friendBond */
         if (r && r.ok === false && /电脑版/.test(r.message || '')) r = await api.friendBond({ uid: check.uid, alias: check.alias, via: check.via });
       } else {
         r = await api.friendBond({ uid: check.uid, alias: check.alias, via: check.via });
@@ -554,6 +601,7 @@ function showProfileStep(SET, done) {
       birthday: (mask.querySelector('#pq-setup-birth') || {}).value || '',
       province: (mask.querySelector('#pq-setup-prov') || {}).value || '',
       city: (mask.querySelector('#pq-setup-city') || {}).value || '',
+      socialId: (mask.querySelector('#pq-setup-sid') || {}).value || '',
     };
   }
   /* 预览卡实时算（头像/欢迎语/标签），但阿刺不边填边说话——填完再发消息 */
@@ -607,6 +655,21 @@ function showProfileStep(SET, done) {
     paintPreview();
   };
   if (citySel) citySel.onchange = paintPreview;
+  /* 首启 ID：换一个随机 + 输入时阿刺 reaction（填完点保存才真正落库） */
+  const sidEl = mask.querySelector('#pq-setup-sid');
+  const reroll = mask.querySelector('#pq-setup-sid-reroll');
+  if (reroll && sidEl) reroll.onclick = () => {
+    sidEl.value = SET.genSocialId ? SET.genSocialId() : ('PQ-' + Math.random().toString(36).slice(2, 8).toUpperCase());
+    paintPreview();
+    try { showGreetCard({ tag: '阿刺', text: SET.getAciReaction('socialId', sidEl.value, values()).text }); } catch (_) {}
+  };
+  if (sidEl) sidEl.addEventListener('input', () => {
+    paintPreview();
+    clearTimeout(sidEl.__pqReactT);
+    sidEl.__pqReactT = setTimeout(() => {
+      try { showGreetCard({ tag: '阿刺', text: SET.getAciReaction('socialId', sidEl.value, values()).text }); } catch (_) {}
+    }, 700);
+  });
   paintPreview();
 }
 
@@ -624,6 +687,97 @@ function showGreetCard(g, carry) {
   requestAnimationFrame(() => mask.classList.add('in'));
   setTimeout(() => mask.classList.remove('in'), 6200);
   setTimeout(() => { try { mask.remove(); } catch (_) {} }, 7000);
+}
+
+/* 修改名片和 ID：直接用名片字段 —— 头像 / 昵称 / ID / 生日 / 性别 / 省市。
+   保存走 api.profileUpdate；独立绑定，避免依赖 #view 的渲染上下文。 */
+function openCardEditor() {
+  const p = (state && state.profile) || {};
+  const SID = window.PQSocialId;
+  const SET = window.PQProfileSetup;
+  const REGIONS = (SET && SET.REGIONS) || {};
+  const GENDERS = (SET && SET.GENDERS) || ['保密', '男', '女'];
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  let draftImg = p.avatarImg || '';
+  const provOpts = ['<option value="">省份 / 地区（选填）</option>'].concat(
+    Object.keys(REGIONS).map((k) => '<option value="' + esc(k) + '"' + (k === p.province ? ' selected' : '') + '>' + esc(k) + '</option>')).join('');
+  const cityOpts = ['<option value="">城市（选填）</option>'].concat(
+    (REGIONS[p.province] || []).map((c) => '<option value="' + esc(c) + '"' + (c === p.city ? ' selected' : '') + '>' + esc(c) + '</option>')).join('');
+  const genderOpts = GENDERS.map((g) => '<option value="' + esc(g) + '"' + (g === (p.gender || '保密') ? ' selected' : '') + '>' + esc(g) + '</option>').join('');
+  mask.innerHTML = '<div class="modal" style="width:460px"><h3>修改名片和 ID</h3>' +
+    '<div class="pq-card-edit-avatar" id="pq-ce-avatar">' + (draftImg ? '<img src="' + esc(draftImg) + '" alt="头像" />' : esc(p.avatar || '我')) +
+    '<label class="pq-ce-upload-lb" title="上传自定义头像（自动压缩，只存本机）">换图<input type="file" id="pq-ce-file" accept="image/*" hidden /></label></div>' +
+    '<div class="pq-card-edit-fields">' +
+    '<label>昵称 <input class="input" id="pq-ce-name" maxlength="12" value="' + esc(p.name || '我') + '" /></label>' +
+    '<label>ID <input class="input" id="pq-ce-id" maxlength="16" value="' + esc(p.socialId || '') + '" placeholder="2~16 字" /></label>' +
+    '<label>生日 <input type="date" class="input" id="pq-ce-birth" value="' + esc(p.birthday || '') + '" /></label>' +
+    '<label>性别 <select class="input" id="pq-ce-gender">' + genderOpts + '</select></label>' +
+    '<label>省份 <select class="input" id="pq-ce-prov">' + provOpts + '</select></label>' +
+    '<label>城市 <select class="input" id="pq-ce-city">' + cityOpts + '</select></label>' +
+    '</div>' +
+    '<div class="btn-row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" id="pq-ce-cancel">取消</button><button class="btn" id="pq-ce-save">保存</button></div>' +
+    '<div class="sd" style="margin-top:8px">ID 是别人加你 / 军团 / 海报里看到的名字；省市和生日只用于生成你的名片气质，图片压到 96×96 只存本机，不上传。</div></div>';
+  $('#modal-root').appendChild(mask);
+  const av = mask.querySelector('#pq-ce-avatar');
+  /* 省市联动 */
+  const provSel = mask.querySelector('#pq-ce-prov');
+  const citySel = mask.querySelector('#pq-ce-city');
+  if (provSel && citySel) provSel.onchange = () => {
+    const cities = (REGIONS[provSel.value] || []).slice();
+    citySel.innerHTML = ['<option value="">城市（选填）</option>'].concat(cities.map((c) => '<option value="' + esc(c) + '">' + esc(c) + '</option>')).join('');
+  };
+  const bindAvatarFile = () => {
+    const file = mask.querySelector('#pq-ce-file');
+    if (!file) return;
+    file.onchange = () => {
+      const f = file.files && file.files[0];
+      if (!f || !/^image\//.test(f.type)) return toast('这张不是图片', '', true);
+      const rd = new FileReader();
+      rd.onload = () => {
+        const im = new Image();
+        im.onload = () => {
+          const c = document.createElement('canvas'); c.width = c.height = 96;
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 96, 96);
+          const side = Math.min(im.width, im.height);
+          g.drawImage(im, (im.width - side) / 2, (im.height - side) / 2, side, side, 0, 0, 96, 96);
+          draftImg = c.toDataURL('image/jpeg', 0.72);
+          if (av) av.innerHTML = '<img src="' + draftImg + '" alt="头像" /><label class="pq-ce-upload-lb" title="换图">换图<input type="file" id="pq-ce-file" accept="image/*" hidden /></label>';
+          bindAvatarFile();
+        };
+        im.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+    };
+  };
+  bindAvatarFile();
+  mask.querySelector('#pq-ce-cancel').onclick = () => mask.remove();
+  mask.addEventListener('click', (e) => { if (e.target === mask) mask.remove(); });
+  mask.querySelector('#pq-ce-save').onclick = async () => {
+    const patch = {
+      name: mask.querySelector('#pq-ce-name').value.trim() || '我',
+      gender: mask.querySelector('#pq-ce-gender').value,
+      birthday: mask.querySelector('#pq-ce-birth').value,
+      province: provSel ? provSel.value : '',
+      city: citySel ? citySel.value : '',
+    };
+    const sid = SID && SID.normId ? SID.normId(mask.querySelector('#pq-ce-id').value) : mask.querySelector('#pq-ce-id').value.trim();
+    if (sid) patch.socialId = sid;
+    if (draftImg) patch.avatarImg = draftImg;
+    const r = await api.profileUpdate(patch);
+    if (r && r.ok === false) return toast('没存成', r.message || '', true);
+    if (state && state.profile) {
+      Object.assign(state.profile, {
+        name: patch.name, gender: patch.gender, birthday: patch.birthday,
+        province: patch.province, city: patch.city,
+      });
+      if (patch.socialId) state.profile.socialId = patch.socialId;
+      if (patch.avatarImg) state.profile.avatarImg = patch.avatarImg;
+    }
+    mask.remove();
+    toast('名片和 ID 已保存', '军团 / 自习房 / 海报里现在显示它');
+    try { render(false); } catch (_) {}
+  };
 }
 
 /* 退出前置：算清账再让你走 */
@@ -1255,6 +1409,7 @@ function renderToday() {
     <div class="view-head">
       <div class="view-title">${greeting()} </div>
       <div class="view-sub">${dateStr}${total ? ` · 今天还有 ${total - done} 项待完成` : ' · 今天没有安排，去「计划」里添加一个吧'}</div>
+      ${total ? '<button class="btn small smart-sched-btn" id="smart-sched" title="用 v5.8 引擎排今天的计划，排不下会给谈判方案">智能排期</button>' : ''}
     </div>
     ${(() => {
       try {
@@ -1353,6 +1508,10 @@ function renderToday() {
   if (addBtn) addBtn.onclick = () => openPlanForm();
   const fabAdd = $('#fab-add');
   if (fabAdd) fabAdd.onclick = () => openPlanForm();
+  const smartSched = $('#smart-sched');
+  if (smartSched) smartSched.onclick = () => {
+    if (window.PQScheduleUI && window.PQScheduleUI.open) window.PQScheduleUI.open();
+  };
   renderTaskPool();
   bindTodayActions();
   bindCogReview();
@@ -1669,7 +1828,7 @@ function renderPlans() {
       <div class="pc-foot">
         <span class="pc-chip">${p.contract ? `契约任务 · ${proj ? (proj.expired ? `已到期（${proj.endDate}）` : `${proj.endDate} 到期，此前不可删除`) : ''} · 创建不扣里程 · 创建后不可修改` : p.temp ? '时段结束后失效 · 明天自动删除' : p.when === 'boot' ? '开机后自动弹窗提醒（已强制开机自启）' : p.enabled ? '到点自动弹窗提醒' : '提醒已关闭'}</span>
         <div class="pc-ops">${immutable ? '<span class="cp-tag" title="契约任务创建后不可修改">不可改</span>' : `<button class="icon-btn" data-edit="${p.id}" title="编辑">${uiIcon('edit')}</button>`}
-          <button class="icon-btn" data-planlink="${p.id}" title="复制链接（发微信，对方粘贴即可导入）">${uiIcon('link')}</button>
+          <button class="icon-btn" data-shareplan="${p.id}" title="分享（发图片或复制链接）">${uiIcon('link')}</button>
           ${locked ? '<span class="cp-tag" title="契约未到期，任务不可删除">不可删</span>' : `<button class="icon-btn del" data-del="${p.id}" title="删除"></button>`}
         </div>
       </div>
@@ -1686,7 +1845,7 @@ function renderPlans() {
       <div class="section-title">全部计划</div>
       <div style="display:flex;gap:8px">
                 <button class="btn ghost small" id="paste-plan-link" title="粘贴别人发来的「在planquest中打开…」文本链接，预览后导入">${uiIcon('link')} 粘贴链接</button>
-<button class="btn ghost small" id="copy-plan-links" title="可复制全部 / 普通 / 契约 / 阶段，或勾选部分">${uiIcon('link')} 复制链接</button>
+<button class="btn ghost small" id="share-plan-links" title="选发图片或复制链接，可勾选全部 / 普通 / 契约 / 阶段计划">${uiIcon('link')} 分享</button>
         <button class="btn" id="add-plan">＋ 新建计划</button>
       </div>
     </div>${state.plans.length ? `<div class="plan-grid">${cards}</div>` : `
@@ -1695,9 +1854,12 @@ function renderPlans() {
   `;
 
   $('#add-plan') && ($('#add-plan').onclick = () => openPlanForm());
-  $('#copy-plan-links') && ($('#copy-plan-links').onclick = copyPlansLinks);
-  $('#paste-plan-link') && ($('#paste-plan-link').onclick = () => planFilePasteLink());
   $('#empty-add2') && ($('#empty-add2').onclick = () => openPlanForm());
+  $('#share-plan-links') && ($('#share-plan-links').onclick = async () => {
+    const picked = await pickPlansDialog('分享计划 · 选择计划', 'link');
+    if (picked) openShareChooser(pickedToPlans(picked), `${picked.length} 项计划`);
+  });
+  $('#paste-plan-link') && ($('#paste-plan-link').onclick = () => planFilePasteLink());
 
   $$('[data-toggle]').forEach((el) => {
     el.onclick = async () => {
@@ -1716,17 +1878,10 @@ function renderPlans() {
   $$('[data-edit]').forEach((el) => {
     el.onclick = () => openPlanForm(state.plans.find((p) => p.id === el.dataset.edit));
   });
-  $$('[data-planlink]').forEach((el) => {
-    el.onclick = async () => {
-      const p = state.plans.find((x) => x.id === el.dataset.planlink);
-      if (!p || !window.PQTextLink) return;
-      const link = PQTextLink.planLink([p]);
-      try {
-        await api.clipboardWrite(link);
-        toast('链接已复制', '发到微信，对方在 PlanQuest 里粘贴即可看到并导入', false);
-      } catch (_) {
-        showTextLinkDialog(link, p.title);
-      }
+  $$('[data-shareplan]').forEach((el) => {
+    el.onclick = () => {
+      const p = state.plans.find((x) => x.id === el.dataset.shareplan);
+      if (p) openShareChooser([p], p.title);
     };
   });
     $$('[data-del]').forEach((el) => {
@@ -1765,6 +1920,32 @@ function hexBg(hex) {
 
 let draft = null;
 
+/* 计划放行软件：名称:分钟（≤60）的格式化与解析。旧数据 allowProcs 是字符串数组。 */
+function formatProcsWithMinutes(draft) {
+  const names = Array.isArray(draft && draft.allowProcs) ? draft.allowProcs : [];
+  const mins = (draft && draft.allowProcMinutes) || {};
+  return names.map((n) => {
+    const v = mins[n] != null ? mins[n] : mins[String(n).replace(/\.exe$/i, '')];
+    return v != null ? n + ':' + v : String(n);
+  }).join(', ');
+}
+function parseProcsWithMinutes(raw) {
+  const names = [], minutes = Object.create(null);
+  String(raw || '').split(/[,，;；\s]+/).forEach((tok) => {
+    const t = tok.trim();
+    if (!t) return;
+    const m = /^(.*?):(\d{1,3})$/.exec(t);
+    let name = t, min = null;
+    if (m) { name = m[1].trim(); min = Math.max(1, Math.min(60, Number(m[2]) || 60)); }
+    name = name.replace(/\.exe$/i, '');
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (!names.some((x) => x.toLowerCase() === key)) names.push(name);
+    if (min != null) minutes[name] = min;
+  });
+  return { names: names.slice(0, 12), minutes };
+}
+
 function openPlanForm(plan, contractId) {
   // 契约任务创建后不可修改：任何路径试图编辑都直接挡回（主进程还有第二道）
   if (plan && plan.contract) {
@@ -1797,6 +1978,7 @@ function openPlanForm(plan, contractId) {
   mask.innerHTML = `
     <div class="modal">
       <h2>${contract ? `新建契约任务${contractProj ? ` · ${esc(contractProj.title)}` : ''}` : plan ? '编辑计划' : '新建计划'}</h2>${contract ? '<div class="form-hint" style="margin-bottom:6px;color:var(--amber)">契约任务：创建不扣里程，设置和普通计划一样；出现在「今日」带金边。一旦创建就不可修改、不可停用，到期前也不可删除——想清楚再点保存。</div>' : ''}
+      ${plan && !contract ? '<div id="plan-pressure" class="plan-pressure" aria-live="polite"></div>' : ''}
       <div class="form-row">
         <label class="form-label">计划名称</label>
         <input class="input" id="f-title" maxlength="30" placeholder="例如：晨间阅读" value="${esc(draft.title)}"/>
@@ -1852,9 +2034,9 @@ function openPlanForm(plan, contractId) {
         <select class="select" id="f-procs-pick" style="margin-bottom:8px">
           <option value="">从运行中的应用选择…</option>
         </select>
-        <input class="input" id="f-procs" maxlength="120" placeholder="例如：chrome, wechat, vscode（逗号分隔）"
-          value="${esc((draft.allowProcs || []).join(', '))}"/>
-        <div class="form-hint">计划时段内放行这些软件，累计使用不超过 <b>1 小时</b>；用满后按普通软件处理。<br/>不能与黑名单 / 灰名单重叠，重叠的会被自动剔除。<br/>只有这里<b>新增非白名单普通软件</b>时才扣 10 里程；改标题、时间、星期不扣分。
+        <input class="input" id="f-procs" maxlength="160" placeholder="例如：chrome:30, wechat:60（软件:分钟，上限60）"
+          value="${esc(formatProcsWithMinutes(draft))}"/>
+        <div class="form-hint">计划时段内放行这些软件，可给每个软件设时长（写 <b>软件名:分钟</b>，1~60，缺省或超上限按 60 分钟）。<br/>某软件用满自己的额度后，放行立即失效、回归普通软件规则并弹提示，守护页「惩罚规则」能看到每个进程还剩多少分钟。<br/>不能与黑名单 / 灰名单重叠；只有<b>新增非白名单普通软件</b>才扣 10 里程。
         </div>
       </div>
       ${contract || plan ? '' : '<div class="form-row"><label class="form-label">或者 · 从链接创建</label>' +
@@ -1867,6 +2049,21 @@ function openPlanForm(plan, contractId) {
     </div>`;
 
   $('#modal-root').appendChild(mask);
+  /* v5.7 压力表（位置二）：任务级、非常驻、可就地关。加载失败静默。 */
+  if (plan && !contract) {
+    (async () => {
+      try {
+        if (typeof api.pressureTask !== 'function') return;
+        const sig = await api.pressureTask(plan);
+        const box = mask.querySelector('#plan-pressure');
+        if (!box) return;
+        if (sig && sig.off) { box.style.display = 'none'; return; }
+        if (!sig || !sig.show) { box.style.display = 'none'; return; }
+        renderPressureGauge(box, sig, plan);
+        bindPressureGauge(box, sig, plan, mask);
+      } catch (e) {}
+    })();
+  }
   const fp = mask.querySelector('#f-pastelink');
   if (fp) fp.onclick = () => { mask.remove(); planFilePasteLink(); };
 
@@ -1961,11 +2158,9 @@ function openPlanForm(plan, contractId) {
         return;
       }
     }
-    const allowProcs = ($('#f-procs', mask).value || '')
-      .split(/[,，;；\s]+/)
-      .map((x) => x.trim().replace(/\.exe$/i, ''))
-      .filter(Boolean)
-      .slice(0, 12);
+    const parsedProcs = parseProcsWithMinutes($('#f-procs', mask).value || '');
+    const allowProcs = parsedProcs.names;
+    const allowProcMinutes = parsedProcs.minutes;
     const when = $('#f-when .sel', mask)?.dataset.v === 'boot' ? 'boot' : 'time';
     const planPayload = {
       id: draft.id || undefined,
@@ -1979,6 +2174,7 @@ function openPlanForm(plan, contractId) {
       days,
       needConfirm: !!$('#f-confirm .sel', mask),
       allowProcs,
+      allowProcMinutes,
       enabled: draft.enabled,
       contract: draft.contract || undefined,
       createdAt: draft.createdAt,
@@ -1992,6 +2188,7 @@ function openPlanForm(plan, contractId) {
     }
     if (!res.ok) return toast(res.message || '保存失败', '', true);
     mask.remove();
+    setTimeout(() => { try { maybeOnboardingQuiz(); } catch (_) {} }, 300);
     // 七球计数 / 复盘条要跟着刷新（广播那次可能先到，这里补一次不吃亏）
     refreshCognition().then(() => { try { renderToday(); } catch (_) {} });
     const deducted = Number(res.deducted) || 0;
@@ -2897,15 +3094,15 @@ function renderStudy() {
         <div class="avatar-row" id="avatar-row">${AVATARS.map((a) => `<button class="emoji-opt ${a === (p.avatar || '') ? 'sel' : ''}" data-v="${a}">${a}</button>`).join('')}
         </div>
       </div>
-      <div class="pq-social-id">
-        <div class="pq-sid-title">我的社交身份 <span class="sd">· 军团 / 自习房 / 海报里显示这个名字，加好友也用它</span></div>
-        <div class="pq-sid-row">
-          <label>ID</label>
-          <input class="input" id="pq-sid-id" maxlength="16" value="${esc(p.socialId || '')}" placeholder="2~16 字，可自己设置" />
-          <label>简介</label>
-          <input class="input" id="pq-sid-bio" maxlength="80" value="${esc(p.bio || '')}" placeholder="一句话介绍自己（选填）" />
+      <div class="pq-social-id pq-mycard-brief">
+        <div class="pq-sid-title">我的名片和 ID <span class="sd">· 军团 / 自习房 / 海报里显示它，加好友也用它</span></div>
+        <div class="pq-mycard-line">
+          <span class="pq-mycard-avatar">${esc(p.avatarImg ? '图' : (p.avatar || '我'))}</span>
+          <span class="pq-mycard-name">${esc(p.name || '我')}</span>
+          <span class="pq-mycard-id">${esc(p.socialId || '未设置')}</span>
+          <button type="button" class="btn small" id="pq-mycard-edit">修改名片和 ID</button>
         </div>
-        <div class="pq-sid-note">ID 就是你的社交名片；不填会自动生成一个。别人要和你在自习房/军团结缘后才能拿到你的匹配码。</div>
+        <div class="pq-sid-note">${p.bio ? esc(p.bio) : '一句话简介还没填，点右边补上。'} 首启填名片时就要定 ID；想改随时点「修改名片和 ID」。</div>
       </div>${
         roomJoined
           ? `
@@ -2913,6 +3110,7 @@ function renderStudy() {
           <span class="room-live-tag ${room.type === 'fun' ? 'fun' : ''}">${room.type === 'fun' ? '娱乐房' : '● 直播中'}</span>
           <span>房间码 <b>${esc(room.code || '')}</b>${room.isHost ? ` · 房主IP ${esc(room.ip || '')}` : ''} · 同一 WiFi 输入即可加入</span>${room.type === 'fun' ? `<span class="fun-left" id="fun-left">--:--</span>` : ''}
         </div>${muteSelf ? `<div class="mute-banner" id="mute-banner">你已被禁言：${esc(muteSelf.reason || '违反房间规则')} · 剩余 <b id="mute-left">--</b></div>` : ''}
+        ${(() => { const M = window.ChatMod; const mid = (state && state.room && state.room.myId) || 'me'; const bl = (M && M.blackboxLeft) ? M.blackboxLeft(mid) : 0; return bl > 0 ? `<div class="bb-banner" id="bb-banner">你在单人小黑屋里：消息只有自己看得见 · 冷静期剩余 <b id="bb-left">--</b><button class="btn small" id="bb-restore" style="margin-left:10px">承诺恢复</button></div>` : ''; })()}
         <div class="member-grid" id="member-grid"></div>
         <div class="cam-strip" id="cam-strip"></div>
         <div class="scr-strip" id="scr-strip"></div>
@@ -3020,6 +3218,18 @@ function renderStudy() {
 }
 
 function bindStudyView(room) {
+  /* 单人小黑屋：本人承诺后提前恢复（软恢复，禁言计数归零给一次改过机会） */
+  $('#bb-restore') && ($('#bb-restore').onclick = async () => {
+    const ok = await confirmDialog('承诺恢复发言？', '承诺遵守频道规则后提前离开小黑屋。禁言计数会归零，但再攒够 10 次仍会重新进屋。');
+    if (!ok) return;
+    const M = window.ChatMod;
+    const mid = (state && state.room && state.room.myId) || 'me';
+    if (M && M.restoreBlackbox) M.restoreBlackbox(mid);
+    toast('已恢复发言', '这次给你一次机会，别再刷屏或骂人了。');
+    if (funTickTimer) { clearInterval(funTickTimer); funTickTimer = null; }
+    renderStudy();
+  });
+
   // 番茄钟
   $('#pomo-start') && ($('#pomo-start').onclick = () => pomoStart());
   $('#pomo-pause') && ($('#pomo-pause').onclick = () => (pomo.timer ? pomoPause() : pomoResume()));
@@ -3131,19 +3341,18 @@ function bindStudyView(room) {
     const patch = {
       name: $('#id-name').value.trim() || '我',
       avatar: $('#avatar-row .sel')?.dataset.v || '',
-      bio: $('#pq-sid-bio') ? $('#pq-sid-bio').value.trim() : '',
     };
-    const sid = $('#pq-sid-id') ? $('#pq-sid-id').value.trim() : '';
-    if (sid) patch.socialId = sid;
     const r = await api.profileUpdate(patch);
     if (r && r.ok === false) return toast('没存成', r.message || '', true);
+    /* 同步回内存，界面立刻显示新 ID */
     if (r && r.socialId && state && state.profile) state.profile.socialId = r.socialId;
     if (r && 'bio' in r && state && state.profile) state.profile.bio = r.bio;
     toast('身份已保存', '军团 / 自习房 / 海报里现在显示这个 ID');
   });
-  $$('#avatar-row .emoji-opt').forEach((b) => {
+  $('#pq-mycard-edit') && ($('#pq-mycard-edit').onclick = () => openCardEditor());
+  $('#avatar-row .emoji-opt').forEach((b) => {
     b.onclick = () => {
-      $$('#avatar-row .sel').forEach((x) => x.classList.remove('sel'));
+      $('#avatar-row .sel').forEach((x) => x.classList.remove('sel'));
       b.classList.add('sel');
       $('#id-avatar').textContent = b.dataset.v;
     };
@@ -3280,7 +3489,7 @@ function bindStudyView(room) {
       if (!text && !hasLink) return;
 
       /* 频道秩序：先看「有没有资格说」，再看「说的是什么」。
-         禁言是房间级的，不直接写信誉分账本；被禁言三次 → 单人小黑屋（只有自己看得见）。 */
+         禁言是房间级的，不直接写信誉分账本；被禁言十次以上（累犯）→ 单人小黑屋（只有自己看得见）。 */
       const mod = window.ChatMod;
       const mid = (state && state.room && state.room.myId) || 'me';
       if (mod) {
@@ -3297,11 +3506,36 @@ function bindStudyView(room) {
           alaScold('mute', `还剩 ${Math.ceil(left / 60e3)} 分钟`);
           return { ok: false, message: '禁言中' };
         }
+        /* 单人小黑屋（累犯）：消息只有自己看得见；冷静期满自动恢复，或本人承诺提前恢复 */
+        if (mod.isBlackboxed && mod.isBlackboxed(mid)) {
+          const bbLeft = mod.blackboxLeft ? mod.blackboxLeft(mid) : 0;
+          input.value = '';
+          pushChat({ sys: true, text: `【仅你可见 · 单人小黑屋】${text || '（转发内容）'}` });
+          toast('你在单人小黑屋里', '这条只有你自己看得见。' + (bbLeft > 0 ? `冷静期还剩约 ${Math.ceil(bbLeft / 3600e3)} 小时；` : '') + '在下方点「承诺恢复」可提前出来。', true);
+          if (typeof currentView !== 'undefined' && currentView === 'study') renderStudy();
+          return { ok: false, message: '小黑屋中' };
+        }
+        /* 团规（投票通过的生效约束）：真实限制发言，命中就地拦下 */
+        if (window.PQLegionBylaws && typeof govCache !== 'undefined' && govCache && Array.isArray(govCache.bylaws) && govCache.bylaws.length) {
+          const BL = window.PQLegionBylaws;
+          const hits = BL.check(govCache.bylaws, {
+            text,
+            recent: myRecent,
+            hasPlan: !!(state && Array.isArray(state.plans) && state.plans.some((p) => p && !p.done)),
+          });
+          if (hits) {
+            input.value = '';
+            if (hits.minutes > 0 && mod.mute) mod.mute(mid, hits.minutes, hits.reason);
+            toast('团规限制', hits.reason + (hits.minutes > 0 ? `（禁言 ${hits.minutes} 分钟）` : ''), true);
+            alaScold('mute', hits.reason);
+            return { ok: false, message: hits.reason };
+          }
+        }
         if (text) {
           const r = mod.scan(text, myRecent);
           if (r.level === 'mute') {
             mod.mute(mid, r.minutes, r.reason);
-            toast(`已禁言 ${r.minutes} 分钟`, r.reason + ' · 三次以上会进单人小黑屋（只有你自己看得见）', true);
+            toast(`已禁言 ${r.minutes} 分钟`, r.reason + ' · 累计十次以上会进单人小黑屋（只有你自己看得见）', true);
             alaScold('mute', `${r.reason} · 禁言 ${r.minutes} 分钟`);
             api.roomChat(`有人因${r.reason}被禁言 ${r.minutes} 分钟`).catch(() => {});
             return { ok: false, message: r.reason };
@@ -4296,7 +4530,7 @@ function aciCompanionPanelHTML() {
 
       <div class="set-row" style="align-items:flex-start">
         <div class="set-info">
-          <div class="st">导出阿刺</div>
+          <div class="st">${uiIcon('pqc', 'ui-ico')} 导出阿刺</div>
           <div class="sd">.pqc（PlanQuest Companion）是能搬家 / 导入的完整数据；.html 是双击就能聊的离线快照；人格和配置是纯文本，方便给别人看。旧版 .pqpet 也能导入。</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;max-width:330px">
@@ -4466,12 +4700,22 @@ function bindAciCompanionPanel() {
         if (!r.ok) return say(r.error || '这个文件打不开。');
         if (!r.verify) return say('签名不对，不敢让它进门。');
         const s = (r.payload && r.payload.snapshot) || {};
+        /* 灵魂对账：数据没变，味道可能变了。版本不符时明确警告，不静默吞掉。 */
+        let soulWarn = '';
+        try {
+          const rec = S.reconcilePersona(r.header || r.payload || r);
+          if (rec && rec.status !== 'match') soulWarn = '\n\n灵魂对账：' + rec.message;
+        } catch (_) {}
+        const memoryDepth = (window.PQPetMemory && r.payload && r.payload.memory)
+          ? window.PQPetMemory.depthLabel(r.payload.memory) : '';
         const companion = {
           skin: s.skinId || 'cactus', skinName: s.skinName || '阿刺', name: s.name || '阿刺',
           from: (r.header && r.header.from) || '刺友',
           memory: { combo: s.streak || 0, level: s.level || 0, note: s.line || '' },
         };
-        const yes = await confirmDialog('导入并覆盖本命？', '按规矩一个用户只有一只活跃战友。现有本命会进纪念馆，不会被删。');
+        const yes = await confirmDialog('导入并覆盖本命？',
+          '按规矩一个用户只有一只活跃战友。现有本命会进纪念馆，不会被删。'
+          + (memoryDepth ? '\n记忆深度：' + memoryDepth + '。' : '') + soulWarn);
         if (!yes) return say('没导入。它继续陪你挨骂。');
         const op = await companionOp('activate', { companion }, { reason: '导入覆盖' });
         say(op && op.ok ? op.message : ((op && op.message) || '导入失败。'));
@@ -5287,7 +5531,9 @@ function startFunTick() {
   const room = state?.room || {};
   const needFun = roomJoined && room.type === 'fun' && room.funEndsAt;
   const needMute = !!muteSelf;
-  if (!needFun && !needMute) return;
+  const bbMid = (state && state.room && state.room.myId) || 'me';
+  let needBB = !!(window.ChatMod && window.ChatMod.blackboxLeft && window.ChatMod.blackboxLeft(bbMid) > 0);
+  if (!needFun && !needMute && !needBB) return;
   const tick = () => {
     if (needFun && $('#fun-left')) {
       const left = Math.max(0, room.funEndsAt - Date.now());
@@ -5305,6 +5551,18 @@ function startFunTick() {
     if (muteSelf && $('#mute-left')) {
       const left = Math.max(0, Math.ceil((muteSelf.until - Date.now()) / 1000));
       $('#mute-left').textContent = `${Math.floor(left / 60)} 分 ${left % 60} 秒`;
+    }
+    const M = window.ChatMod;
+    const bbLeft = (M && M.blackboxLeft) ? M.blackboxLeft(bbMid) : 0;
+    if (bbLeft > 0 && $('#bb-left')) {
+      const hrs = Math.floor(bbLeft / 3600e3);
+      const mins = Math.ceil((bbLeft % 3600e3) / 60e3);
+      $('#bb-left').textContent = `${hrs} 小时 ${mins} 分`;
+    } else if (needBB && bbLeft <= 0) {
+      /* 冷静期自然结束 → 恢复渲染 */
+      if (currentView === 'study') renderStudy();
+      toast('小黑屋已自动恢复', '冷静期结束，可以正常发言了。');
+      needBB = false;
     }
   };
   tick();
@@ -5525,7 +5783,7 @@ function bindRoomEvents() {
     }
   });
 
-  /* 自习房成员「结缘」：同房即结缘关系，点击发匹配码 */
+  /* 自习房成员「结缘」：同房即结缘关系，点击发匹配码（走门禁 via=room） */
   document.addEventListener('click', (e) => {
     const btn = e.target && e.target.closest ? e.target.closest('[data-bond-uid]') : null;
     if (!btn) return;
@@ -5985,9 +6243,12 @@ async function renderGuard() {
       <div class="set-row"><div class="set-info"><div class="st">唯一会扣里程的计划操作</div><div class="sd">计划里<b>新放行非白名单普通软件</b>扣 10 里程（修改标题 / 时间 / 星期、只放行白名单软件、暂停、重新启用、删除，全部不扣分）。</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">计划内需要的软件</div><div class="sd">计划里可以指定放行的进程，计划时段内可用；同一进程累计不超过 1 小时，用满后按普通软件处理。不能与黑/灰名单重叠。</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">里程为负 → 名单升级</div><div class="sd">强制模式下，里程变成负数时灰名单升级为黑名单、普通非白名单软件升级为灰名单、计划放行的普通进程全部禁用；里程转正后自动恢复。负分期间可在上方把灰名单软件兑换成临时计划（每项每天最多 30 分钟，第二天删除）。</div></div></div>
-      <div class="set-row"><div class="set-info"><div class="st">计划放行额度</div><div class="sd">${
+      <div class="set-row"><div class="set-info"><div class="st">计划放行额度（每个进程剩余分钟）</div><div class="sd">${
         Object.entries((g.planUsage && g.planUsage.remain) || {})
-          .map(([k, v]) => `${esc(k)} 剩余 ${v} 分钟`)
+          .map(([k, v]) => {
+            const total = (g.planUsage.budgets && g.planUsage.budgets[k]) || 60;
+            return `${esc(k)} 剩 ${v}/${total} 分钟`;
+          })
           .join(' · ') || '当前没有正在使用的计划放行软件（每个进程上限 60 分钟）'
       }</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">当前忽略计数</div><div class="sd">${Object.entries(g.strikes || {}).map(([k, v]) => `${esc(planName(k))}：${v} 次`).join(' · ') || '暂无忽略记录'}</div></div></div>
@@ -6326,14 +6587,14 @@ function renderStats() {
       <h3>分享</h3>
       <div class="sd" style="margin-bottom:10px">生成打卡海报或复制应用链接。海报内容<b>默认全部隐藏</b>，需要你在面板里逐项勾选才会显示。</div>
       <div class="row-btns">
-        <button class="btn small" id="open-share">生成分享海报</button>
+        <button class="btn small" id="open-share">分享</button>
       </div>
     </div>`;
 
   renderHeatmap();
   drawTrendChart();
   const shareBtn = $('#open-share');
-  if (shareBtn) shareBtn.onclick = openSharePanel;
+  if (shareBtn) shareBtn.onclick = () => openShareChooser(state.todayPlans || [], '今日进度');
   $('#print-calendar').onclick = () => api.exportCalendar();
   $('#export-csv').onclick = async () => {
     const r = await api.exportCsv();
@@ -6359,12 +6620,13 @@ function renderStats() {
 }
 
 /* 分享面板：把今日数据交给 PQShare，由面板里的勾选项决定画出哪些字段 */
-function openSharePanel() {
+function openSharePanel(plansOverride) {
   if (!window.PQShare) {
     toast('分享模块未加载', '', true);
     return;
   }
-  const plans = (state.todayPlans || []).map((p) => ({ title: p.title, done: p.status === 'done' }));
+  const src = (Array.isArray(plansOverride) && plansOverride.length) ? plansOverride : (state.todayPlans || []);
+  const plans = src.map((p) => ({ title: p.title, done: p.status === 'done' }));
   /* 只传「过程」数据。信誉分、等级、排名、可借额度这里一个都不给 ——
      海报那边也没有取它们的代码，privacy 不靠自觉，靠数据根本没到。 */
   const challengeDone = (state.contractProjects || []).filter((c) => c && c.expired && Number(c.progressPct) >= 100).length;
@@ -6568,9 +6830,16 @@ function renderContractProjectCard(c) {
         <div class="goal-info">
           <div class="goal-title">${esc(c.title)} ${c.expired ? '<span class="cp-tag">已到期</span>' : `<span class="cp-tag live">第 ${c.dayIndex}/${c.days} 天</span>`}</div>
           <div class="sd">${c.start} ~ ${c.endDate} · 每日契约金上限 ¥${c.stake} · 今日 ${c.todayDone}/${c.todayCount}${c.noTaskToday ? '（今日无任务，不计契约金）' : (c.todayOwe ? ` · 今日契约金 ¥${c.todayOwe}` : ' · 今日已全做完，不计契约金')} · 累计契约金 ¥${c.oweTotal}${c.oweUnpaid ? `（未交 ¥${c.oweUnpaid}）` : ''}</div>
+          <div class="sd">${c.scope === 'internal'
+            ? `契约对象：${esc(c.partner?.alias || '')} · 邀请${c.invite?.status === 'accepted' ? '已生效，每天发送进度报告' : '待确认'}`
+            : '与其他人契约 · 可导出任意一天的进度报告'}</div>
           <div class="bar" style="height:8px;margin-top:8px"><div class="bar-fill" style="width:${c.progressPct}%"></div></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn small ghost" data-cpreport="${c.id}" title="导出任意一天的进度报告">进度报告</button>${
+            c.scope === 'internal' && c.invite?.status !== 'accepted'
+              ? `<button class="btn small ghost" data-cpresend="${c.id}" title="重新向对方发出契约邀请">重发邀请</button>` : ''
+          }
           <button class="btn small" data-cpadd="${c.id}">＋ 添加契约任务</button>${
             c.expired
               ? `<button class="icon-btn del" data-cpdel="${c.id}" title="删除项目（含其全部子任务）">✕</button>`
@@ -6598,6 +6867,16 @@ function renderContractProjectCard(c) {
 }
 
 function bindContractProjectActions() {
+  $$('[data-cpreport]').forEach((btn) => {
+    btn.onclick = () => openContractReportModal(btn.dataset.cpreport);
+  });
+  $$('[data-cpresend]').forEach((btn) => {
+    btn.onclick = async () => {
+      const r = await api.contractInvite({ projectId: btn.dataset.cpresend });
+      if (!r || r.ok === false) return toast(r?.message || '邀请失败', '', true);
+      toast('邀请已重发', r.message || '');
+    };
+  });
   $$('[data-cpadd]').forEach((btn) => {
     btn.onclick = () => {
       const c = (state.contractProjects || []).find((x) => x.id === btn.dataset.cpadd);
@@ -6629,25 +6908,65 @@ function bindContractProjectActions() {
   });
 }
 
-function openContractProjectForm() {
+async function openContractProjectForm(preset) {
+  const pre = preset || {};
+  /* 内部契约名单：好友区搭子 + 军团成员，去重；纯前端不搜陌生人 */
+  const people = [];
+  const seen = {};
+  Object.keys((friendCache && friendCache.friends) || {}).forEach((uid) => {
+    const f = friendCache.friends[uid];
+    if (!f || seen[uid]) return;
+    seen[uid] = 1;
+    people.push({ uid, alias: f.alias || '搭子', source: 'friend' });
+  });
+  try {
+    const ls = await api.legionStatus();
+    if (ls && ls.inLegion) {
+      (ls.members || []).forEach((m) => {
+        if (!m || m.self || !m.uid || seen[m.uid]) return;
+        seen[m.uid] = 1;
+        people.push({ uid: m.uid, alias: m.alias || '军团成员', source: 'legion' });
+      });
+    }
+  } catch (_) {}
+  const scope = pre.partner ? 'internal' : 'other';
+  const partnerOptions = people.map((p) => {
+    const tag = p.source === 'legion' ? '军团' : '好友';
+    const sel = pre.partner && pre.partner.uid === p.uid ? ' selected' : '';
+    return `<option value="${esc(p.uid)}" data-source="${p.source}" data-alias="${esc(p.alias)}"${sel}>${esc(p.alias)} · ${tag}</option>`;
+  }).join('');
+
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
   mask.innerHTML = `
-    <div class="modal" style="max-width:440px">
+    <div class="modal" style="max-width:480px">
       <h3>新建契约项目</h3>
       <div class="form-col">
+        <div class="form-row">
+          <label class="form-label" style="flex:0 0 118px">契约对象</label>
+          <select class="select" id="cp-scope">
+            <option value="internal"${scope === 'internal' ? ' selected' : ''}>与好友 / 军团内部人员契约</option>
+            <option value="other"${scope === 'other' ? ' selected' : ''}>与其他人契约</option>
+          </select>
+        </div>
+        <div id="cp-internal-box" style="display:${scope === 'internal' ? 'block' : 'none'}">
+          <select class="select" id="cp-partner">${partnerOptions || '<option value="">暂无好友或军团成员</option>'}</select>
+          <div class="cp-hint">选中后发出契约邀请；对方确认后，每天自动向他发送当天进度报告。</div>
+        </div>
+        <div id="cp-other-box" style="display:${scope === 'other' ? 'block' : 'none'}">
+          <div class="cp-hint">不指定内部人员。项目卡片里可以随时导出任意一天的进度报告，自己发给对方。</div>
+          <input class="input" id="cp-witness" maxlength="20" placeholder="见证人（可选）：写下他的名字，或留空"/>
+        </div>
         <input class="input" id="cp-title" maxlength="40" placeholder="项目名称，如：考研复习冲刺"/>
         <div class="form-row">
           <input class="input" id="cp-stake" type="number" min="1" max="9999" value="10" title="每天未全部完成时的应扣金额" style="flex:0 0 110px"/>
           <select class="select" id="cp-days">${[7, 14, 21, 30, 60, 100, 180, 365].map((d) => `<option value="${d}" ${d === 30 ? 'selected' : ''}>时长 ${d} 天</option>`).join('')}
           </select>
         </div>
-        <input class="input" id="cp-witness" maxlength="20" placeholder="见证人（可选）：写下他的名字，或留空"/>
         <div class="cp-hint">项目从今天开始，持续所选天数。子任务会出现在「今日」（金边），
-        每天没全部完成就按完成度扣钱（最高 ¥<span id="cp-stake-v">10</span>/天），第二天在「今日」顶部显示昨日应扣。
-        <b>项目与子任务到期前都不可删除</b>；创建任务不扣里程。
-        <br/>拆成每天能做完的一小步，比只写一个远大目标更容易坚持——这也是这里要求你先建子任务、再建项目的原因。
-        <br/>见证人只存在你自己的设备上，不会联网、不会通知对方；你可以把生成的那段话自己发给他。</div>
+        每天没全部完成就按完成度扣钱（最高 ¥<span id="cp-stake-v">10</span>/天）。
+        <b>项目与子任务到期前都不可删除</b>；子任务若新增了「计划内需要的软件」（非白名单），与普通计划一样扣 10 里程。
+        <br/>拆成每天能做完的一小步，比只写一个远大目标更容易坚持。</div>
       </div>
       <div class="modal-btns">
         <button class="btn ghost" id="cp-cancel">取消</button>
@@ -6657,22 +6976,83 @@ function openContractProjectForm() {
   document.body.appendChild(mask);
   $('#cp-cancel', mask).onclick = () => mask.remove();
   $('#cp-stake', mask).oninput = (e) => ($('#cp-stake-v', mask).textContent = e.target.value || '10');
+  $('#cp-scope', mask).onchange = (e) => {
+    const internal = e.target.value === 'internal';
+    $('#cp-internal-box', mask).style.display = internal ? 'block' : 'none';
+    $('#cp-other-box', mask).style.display = internal ? 'none' : 'block';
+  };
   $('#cp-ok', mask).onclick = async () => {
-    const witnessName = $('#cp-witness', mask).value.trim();
+    const sc = $('#cp-scope', mask).value;
+    let partner = null;
+    if (sc === 'internal') {
+      const sel = $('#cp-partner', mask);
+      if (!sel.value) return toast('先选一个好友或军团成员', '', true);
+      const opt = sel.selectedOptions[0];
+      partner = { uid: sel.value, alias: opt.dataset.alias || opt.textContent, source: opt.dataset.source || 'friend' };
+    }
+    const witnessName = sc === 'other' ? ($('#cp-witness', mask).value.trim()) : '';
     const r = await api.contractProjectAdd({
       title: $('#cp-title', mask).value.trim(),
       stake: Number($('#cp-stake', mask).value),
       days: Number($('#cp-days', mask).value),
+      scope: sc,
+      partner,
     });
     if (!r.ok) return toast(r.message || '创建失败', '', true);
-    // 见证人：只写本地记录，不联网、不推送
-    if (witnessName && r.project && r.project.id) {
-      await api.witnessSet({ projectId: r.project.id, name: witnessName });
-    }
+    if (partner && r.project) await api.contractInvite({ projectId: r.project.id, ...partner });
+    if (witnessName && r.project && r.project.id) await api.witnessSet({ projectId: r.project.id, name: witnessName });
     mask.remove();
-    toast('契约项目已创建', '去项目卡片里添加子任务吧');
+    toast('契约项目已创建', partner ? '邀请已发出，对方确认后每天发送进度报告' : '可在项目卡片导出任意一天的进度报告');
   };
   setTimeout(() => $('#cp-title', mask).focus(), 50);
+}
+
+/* 点头像后的动作菜单：好友区 / 军团区共用 */
+function openPersonMenu(person) {
+  if (!person || !person.uid) return;
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="max-width:340px">
+    <h3>${esc(person.alias || '对方')}</h3>
+    <div class="sd">ID ${esc(String(person.uid).slice(0, 12))} · ${person.source === 'legion' ? '军团成员' : '好友'}</div>
+    <div class="form-col" style="margin-top:12px">
+      <button class="btn" id="pm-contract">邀请 TA 契约</button>
+      <button class="btn ghost" id="pm-close">关闭</button>
+    </div>
+  </div>`;
+  document.body.appendChild(mask);
+  mask.querySelector('#pm-close').onclick = () => mask.remove();
+  mask.addEventListener('click', (e) => { if (e.target === mask) mask.remove(); });
+  mask.querySelector('#pm-contract').onclick = () => {
+    mask.remove();
+    openContractProjectForm({ partner: { uid: person.uid, alias: person.alias, source: person.source } });
+  };
+}
+
+/* 导出契约进度报告：内部契约每天发的就是这份文本，其他人契约可任意挑一天 */
+async function openContractReportModal(projectId) {
+  const today = new Date().toISOString().slice(0, 10);
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" style="max-width:480px">
+    <h3>导出进度报告</h3>
+    <div class="form-row"><label class="form-label">日期</label><input type="date" class="input" id="cr-date" value="${today}"/></div>
+    <textarea class="input" id="cr-text" rows="10" style="width:100%;resize:vertical" readonly></textarea>
+    <div class="modal-btns"><button class="btn ghost" id="cr-close">关闭</button><button class="btn" id="cr-copy">复制报告</button></div>
+  </div>`;
+  document.body.appendChild(mask);
+  const area = mask.querySelector('#cr-text');
+  const load = async () => {
+    const r = await api.contractReport({ projectId, date: mask.querySelector('#cr-date').value || today });
+    area.value = r && r.ok ? r.text : (r && r.message) || '读取失败';
+  };
+  mask.querySelector('#cr-date').onchange = load;
+  mask.querySelector('#cr-close').onclick = () => mask.remove();
+  mask.querySelector('#cr-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(area.value); toast('报告已复制', '发给对方即可'); }
+    catch (_) { area.select(); toast('请手动复制', '已选中文本', true); }
+  };
+  await load();
 }
 
 function renderGoalCard(g) {
@@ -6869,6 +7249,386 @@ function bindUpdatePanel() {
   };
 }
 
+
+/* ===== v5.7 压力表 UI 辅助（位置二：任务级，非常驻，可就地关） ===== */
+function renderPressureGauge(box, sig, plan) {
+  const tone = sig.level === 'critical' ? 'crit' : sig.level === 'strained' ? 'high' : 'mid';
+  const acts = (sig.actions || []).map((a) =>
+    '<button type="button" class="pg-act" data-pgact="' + a.id + '">' + esc(a.label) + '</button>').join('');
+  box.className = 'plan-pressure pg-' + tone;
+  box.innerHTML =
+    '<div class="pg-head"><span class="pg-dot"></span><span class="pg-label">这个任务的压力</span>' +
+    '<button type="button" class="pg-off" title="关掉后不再显示这类压力提示">不想看这个</button></div>' +
+    '<div class="pg-body"><div class="pg-num">' + esc(sig.number) + '</div>' +
+    '<div class="pg-human">' + esc(sig.human) + '</div>' +
+    (acts ? '<div class="pg-acts">' + acts + '</div>' : '') + '</div>';
+}
+function bindPressureGauge(box, sig, plan, mask) {
+  const off = box.querySelector('.pg-off');
+  if (off) off.onclick = async () => {
+    try { if (typeof api.pressureSetEnabled === 'function') await api.pressureSetEnabled(false); } catch (e) {}
+    box.style.display = 'none';
+    if (typeof toast === 'function') toast('关掉了', '这类压力提示以后都不再出现；想恢复去设置页。', false);
+  };
+  box.querySelectorAll('[data-pgact]').forEach((b) => {
+    b.onclick = () => {
+      const id = b.getAttribute('data-pgact');
+      const help = (window.PQPressure && window.PQPressure.ACTION_HELP && window.PQPressure.ACTION_HELP[id]) || '';
+      if (id === 'now' && typeof toast === 'function') {
+        toast('就十分钟', help || '现在做十分钟，做不下去再停。', false);
+      } else if (typeof toast === 'function') {
+        toast('这么办', help || '按你的节奏来，别硬扛。', false);
+      }
+      /* 动作只给人话指引，不偷偷改任务数据——用户保有决定权 */
+    };
+  });
+}
+
+
+/* ===== 【我的】认知档案（镜子，不是表单）五屏 ===== */
+const AGE_BANDS = [
+  { k: 'hidden', t: '不想说' }, { k: 'student', t: '学生' }, { k: 'fresh', t: '刚工作' },
+  { k: 'years', t: '工作几年' }, { k: 'veteran', t: '老江湖' },
+];
+
+function mirrorIcon() {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M12 3.2c-5 0-8.6 3.4-9.6 8.2 1 4.8 4.6 8.2 9.6 8.2s8.6-3.4 9.6-8.2C20.6 6.6 17 3.2 12 3.2z"/><path d="M12 3.2v17.4M8.4 8.2c0 2 1.6 3.4 3.6 3.4M15.6 8.2c0 2-1.6 3.4-3.6 3.4"/><circle cx="9.6" cy="10.2" r=".7" fill="currentColor"/><circle cx="14.4" cy="10.2" r=".7" fill="currentColor"/></svg>';
+}
+
+/* 认知档案数据：一次读齐，进页面就算（派生进页面算，不缓存）。 */
+async function mirrorData() {
+  if (typeof api.mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
+  try { return await api.mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+}
+
+function renderMe() {
+  const p = state.profile || {};
+  const ageK = AGE_BANDS.some((a) => a.k === p.ageBand) ? p.ageBand : 'hidden';
+  const ageT = AGE_BANDS.find((a) => a.k === ageK).t;
+  const badges = (state.badges || []).filter((b) => b.unlocked);
+  const created = p.createdAt || p.created_at || '';
+  const createdTxt = created ? String(created).slice(0, 10) : '首次启动';
+  const avatarHtml = p.avatarImg
+    ? '<img class="mi-avatar-img" src="' + esc(p.avatarImg) + '" alt="头像"/>'
+    : '<span class="mi-avatar-ch">' + esc((p.name || '我').slice(0, 1)) + '</span>';
+  const gender = ['保密', '男', '女'].indexOf(p.gender) >= 0 ? p.gender : '保密';
+  const location = [p.province, p.city].filter(Boolean).join(' · ') || '未填写，可点「修改名片」补上';
+
+  $('#view').innerHTML = `
+    <div class="view-head">
+      <div class="view-title">我的 · 认知档案</div>
+      <div class="view-sub">这里是镜子，不是表单 —— 它记着你什么，你能带走什么</div>
+    </div>
+    <div id="mi-root" data-loading="1" class="mi-loading">正在读阿刺的记忆…</div>`;
+
+  mirrorData().then((d) => {
+    const root = $('#mi-root');
+    if (!root) return;
+    if (!d.ok) { root.innerHTML = '<div class="panel"><div class="sd">' + esc(d.reason || '读取失败') + '</div></div>'; return; }
+    root.removeAttribute('data-loading');
+    root.className = '';
+    const mem = d.memory, rel = d.relation, eff = d.effective, cur = d.declaration;
+    const toneTxt = { 0.3: '温和', 0.6: '中立', 0.9: '毒舌' }[eff.tone] || String(eff.tone);
+    const lvlName = d.levelName || '初识';
+
+    root.innerHTML = `
+      <div class="panel mi-card">
+        <h3>基本信息</h3>
+        <div class="mi-idcard">
+          <div class="mi-avatar-wrap">
+            <div class="mi-avatar">${avatarHtml}</div>
+            <div class="mi-avatar-actions">
+              <button type="button" class="btn small ghost" id="mi-avatar-edit">上传</button>
+              <button type="button" class="btn small ghost" id="mi-avatar-del">删除</button>
+              <div class="mi-only-local">仅存于本机。</div>
+            </div>
+          </div>
+          <div class="mi-fields">
+            <div class="mi-field"><label>昵称</label><div class="mi-val">${esc(p.name || '我')}</div></div>
+            <div class="mi-field"><label>性别</label><div class="mi-val">${esc(gender)}</div></div>
+            <div class="mi-field"><label>年龄段</label>
+              <select class="input" id="mi-age" style="width:130px">${AGE_BANDS.map((a) => '<option value="' + a.k + '"' + (a.k === ageK ? ' selected' : '') + '>' + a.t + '</option>').join('')}</select>
+            </div>
+            <div class="mi-field"><label>地点</label><div class="mi-val">${esc(location)}</div></div>
+            <div class="mi-field"><label>加入日期</label><div class="mi-val">${esc(createdTxt)} <span class="mi-ro">只读</span></div></div>
+          </div>
+        </div>
+        <div class="mi-badges">
+          <span class="mi-badges-t">成就</span>
+          ${badges.length ? badges.slice(0, 8).map((b) => '<span class="mi-badge" title="' + esc(b.desc || '') + '">' + esc(b.icon || '') + ' ' + esc(b.name) + '</span>').join('') : '<span class="sd">还没解锁成就，去做几件事吧。</span>'}
+        </div>
+        <details class="mi-fold">
+          <summary>user_id 与时区</summary>
+          <div class="mi-fold-body">
+            <div class="mi-field"><label>user_id</label><div class="mi-val">${esc(p.socialId || p.user_id || '未设置')}</div></div>
+            <div class="mi-field"><label>时区</label><div class="mi-val">${esc((p.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || '本机时区'))}</div></div>
+          </div>
+        </details>
+        <div class="mi-card-foot"><button type="button" class="btn small" id="mi-edit-card">修改名片和 ID</button></div>
+      </div>
+
+      <div class="panel mi-rel">
+        <h3>关系刻度</h3>
+        <div class="mi-rel-big">它记着你 <b>${mem.count}</b> 件事。</div>
+        <div class="mi-rel-small">${mem.firstText ? '最早的一条，是 ' + esc(mem.firstText) + '。' : '还没有最早的一条，先去做点什么吧。'}</div>
+        <div class="mi-rel-lv"><span class="mi-lv-badge">Lv.${rel.level} ${esc(lvlName)}</span><span class="sd">只升不降 · 不影响计划算法</span></div>
+        <div class="mi-rel-no-bar">没有进度条 —— 关系不是绩效，不会因为你一周没聊就退回陌生人。</div>
+      </div>
+
+      <div class="panel mi-cal">
+        <h3>重新校准</h3>
+        <div class="mi-cal-title">重新校准阿刺。</div>
+        <div class="mi-cal-sub">三道题，改它怎么看你现在。</div>
+        <div class="mi-cal-current">
+          <span>当前档位：<b>${esc(toneTxt)}</b></span>
+          <span>风险取向：<b>${esc(eff.risk)}</b></span>
+          <span class="sd">${cur ? '来自你的声明' : '当前为默认值'}</span>
+        </div>
+        <button type="button" class="btn" id="mi-start-cal">开始校准</button>
+        ${cur ? '<button type="button" class="btn small ghost" id="mi-undo-cal">撤销上次校准</button>' : ''}
+        <div class="sd" style="margin-top:8px">${d.canCalibrate.ok ? '约 90 秒，可跳过任何一题。' : ('刚校准过，约 ' + d.canCalibrate.waitHours + ' 小时后可再改（不拦你，只是提醒）。')}</div>
+      </div>
+
+      <div class="panel mi-data">
+        <h3>数据</h3>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导出 .pqme</div><div class="sd">全部个人数据（含头像 base64），你的身份证 + 大脑。</div></div><button type="button" class="btn small" data-mi-export="me">导出</button></div>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导出 .pqplan</div><div class="sd">计划数据，带 user_id 校验。</div></div><button type="button" class="btn small" data-mi-export="plan">导出</button></div>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导出 .pqc</div><div class="sd">阿刺配置（prompt 骨架、档位），能搬家能导入。</div></div><button type="button" class="btn small" data-mi-export="pqc">导出</button></div>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导出 .html</div><div class="sd">人类可读报告，不懂 JSON 也能双击打开。</div></div><button type="button" class="btn small" data-mi-export="html">导出</button></div>
+        <div class="mi-data-row"><div class="set-info"><div class="st">导入 .pqme / .pqplan</div><div class="sd">恢复数据。默认取消，防手滑。</div></div><button type="button" class="btn small ghost" id="mi-import">导入</button></div>
+      </div>
+
+      <div class="panel mi-about">
+        <h3>关于</h3>
+        <div class="mi-about-ver">PlanQuest v1.0.0</div>
+        <div class="mi-about-line">PlanQuest，一个会记住你的计划工具。</div>
+        <div class="mi-about-line sd">开源地址：见随附 LICENSE / NOTICE（本地开源项目）。</div>
+        <div class="mi-about-line sd">数据在你本地，不上传。</div>
+      </div>`;
+
+    bindMirrorUI(root);
+  });
+}
+
+/* 三道情境题弹窗：一次一道，可跳过。return answers 或 null(取消)。 */
+function mirrorQuiz(title, sub, showCurrent) {
+  return new Promise((resolve) => {
+    const Q = (window.PQMirror || {}).QUESTIONS || [];
+    if (!Q.length) return resolve(null);
+    let idx = 0;
+    const answers = {};
+    const host = $('#modal-root') || document.body;
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    host.appendChild(mask);
+    function paint() {
+      const q = Q[idx];
+      const cur = showCurrent && idx === 0 ? '<div class="mi-quiz-cur">' + esc(showCurrent) + '</div>' : '';
+      mask.innerHTML = '<div class="modal mi-quiz" style="width:440px">' +
+        '<div class="mi-quiz-step">第 ' + (idx + 1) + ' / ' + Q.length + ' 题</div>' +
+        '<h2>' + esc(title) + '</h2>' + cur +
+        '<p class="mi-quiz-q">' + esc(q.title) + '</p>' +
+        q.options.map((o) => '<button type="button" class="mi-quiz-opt" data-k="' + o.key + '"><b>' + o.key + '.</b> ' + esc(o.text) + '</button>').join('') +
+        '<div class="form-foot"><button type="button" class="btn ghost" data-skip>跳过</button><button type="button" class="btn ghost" data-cancel>取消</button></div></div>';
+      mask.querySelectorAll('.mi-quiz-opt').forEach((b) => {
+        b.onclick = () => {
+          answers[q.id] = b.dataset.k;
+          if (idx + 1 < Q.length) { idx++; paint(); }
+          else { mask.remove(); resolve(answers); }
+        };
+      });
+      const sk = mask.querySelector('[data-skip]');
+      sk.onclick = () => {
+        if (idx + 1 < Q.length) { idx++; paint(); }
+        else { mask.remove(); resolve(answers); }
+      };
+      mask.querySelector('[data-cancel]').onclick = () => { mask.remove(); resolve(null); };
+    }
+    paint();
+  });
+}
+
+function bindMirrorUI(root) {
+  const edit = root.querySelector('#mi-edit-card');
+  if (edit) edit.onclick = () => { try { if (typeof openIdentityPanel === 'function') openIdentityPanel(); else switchView('settings'); } catch (_) { switchView('settings'); } };
+  const ageSel = root.querySelector('#mi-age');
+  if (ageSel) ageSel.onchange = async () => {
+    try { await api.profileUpdate({ ageBand: ageSel.value }); state.profile.ageBand = ageSel.value; toast('年龄段已记下', '', false); }
+    catch (e) { toast('保存失败', String(e && e.message || e), true); }
+  };
+  const avEdit = root.querySelector('#mi-avatar-edit');
+  if (avEdit) avEdit.onclick = () => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0]; if (!f) return;
+      try {
+        const dataUrl = await compressAvatar(f);
+        await api.profileUpdate({ avatarImg: dataUrl }); state.profile.avatarImg = dataUrl;
+        toast('头像已存本机', '', false); renderMe();
+      } catch (e) { toast('头像保存失败', String(e && e.message || e), true); }
+    };
+    inp.click();
+  };
+  const avDel = root.querySelector('#mi-avatar-del');
+  if (avDel) avDel.onclick = async () => {
+    const yes = await confirmDialog('删除头像？', '删掉后回到字符头像（昵称首字）。图片只在本机，不上传。');
+    if (!yes) return;
+    try { await api.profileUpdate({ avatarImg: '' }); state.profile.avatarImg = ''; renderMe(); toast('已删除头像', '', false); } catch (_) {}
+  };
+
+  root.querySelectorAll('[data-mi-export]').forEach((b) => {
+    b.onclick = async () => {
+      const kind = b.dataset.miExport;
+      try {
+        if (kind === 'me') { const r = await api.meExport('user_profile'); toast(r && r.ok ? '已导出 .pqme' : '导出取消', (r && r.reason) || '', !(r && r.ok)); }
+        else if (kind === 'plan') { await planFileExport(); }
+        else if (kind === 'pqc') { toast('请在阿刺面板点「导出阿刺」拿 .pqc', '那里能导出完整可导回的配置', false); }
+        else if (kind === 'html') { const r = await api.mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
+      } catch (e) { toast('导出失败', String(e && e.message || e), true); }
+    };
+  });
+  const imp = root.querySelector('#mi-import');
+  if (imp) imp.onclick = async () => {
+    const v = await chooseDialog('导入数据', '导入会恢复数据，默认取消。选「取消」什么都不做。',
+      [{ label: '取消', ghost: true }, { label: '导入 .pqme' }, { label: '导入 .pqplan' }]);
+    if (v <= 0) return;
+    try {
+      if (v === 1) {
+        if (typeof api.mePick !== 'function') return toast('当前端不支持导入 .pqme', '', true);
+        const picked = await api.mePick();
+        if (!picked || !picked.ok || picked.cancelled) return;
+        const yes = await confirmDialog('导入这份 .pqme？', '将按文件里的身份/参数恢复你的数据，默认合并。继续吗？');
+        if (!yes) return;
+        const r = await api.meApply({ envelope: picked.envelope, mode: 'merge' });
+        toast(r && r.ok ? '已导入 .pqme' : '导入失败', (r && r.reason) || '', !(r && r.ok));
+      } else {
+        toast('请在顶栏「导入」里选 .pqplan', '那里可以选合并或覆盖', false);
+      }
+    } catch (e) { toast('导入失败', String(e && e.message || e), true); }
+  };
+
+  const cal = root.querySelector('#mi-start-cal');
+  if (cal) cal.onclick = async () => {
+    const info = await mirrorData();
+    const showCur = info.ok ? ('当前：毒舌 ' + ({ 0.3: '温和', 0.6: '中立', 0.9: '毒舌' }[info.effective.tone] || info.effective.tone) + ' · 风险 ' + info.effective.risk) : '';
+    if (info.ok && !info.canCalibrate.ok) {
+      const go = await confirmDialog('刚校准过', '距上次校准不到 24 小时（约 ' + info.canCalibrate.waitHours + ' 小时）。反复改会让阿刺的语气抖。仍要继续吗？');
+      if (!go) return;
+    }
+    const ans = await mirrorQuiz('重新校准阿刺。', '三道题，改它怎么看你现在。', showCur);
+    if (!ans) return;
+    const r = await api.mirrorCalibrate(ans, 'manual_recalibrate');
+    if (r && r.ok) { toast('校准好了', '档位 ' + r.scored.tone + ' · 风险 ' + r.scored.risk, false); renderMe(); }
+    else toast('校准失败', (r && r.reason) || '', true);
+  };
+  const undo = root.querySelector('#mi-undo-cal');
+  if (undo) undo.onclick = async () => {
+    const info = await mirrorData();
+    const yes = await confirmDialog('撤销上次校准？', '会把档位和风险取向退回上一次的值。走 v5.7 撤销语义。');
+    if (!yes) return;
+    const r = await api.mirrorUndo(info.declaration && info.declaration.logId);
+    toast(r && r.ok ? '已撤销' : '撤销失败', (r && r.reason) || '', !(r && r.ok));
+    if (r && r.ok) renderMe();
+  };
+}
+
+/* 压缩头像到 96x96，只存本机。 */
+function compressAvatar(file) {
+  return new Promise((resolve, reject) => {
+    const rd = new FileReader();
+    rd.onerror = () => reject(new Error('读图失败'));
+    rd.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('图片解析失败'));
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = 96; c.height = 96;
+        const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, 96, 96);
+        resolve(c.toDataURL('image/jpeg', 0.7));
+      };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+}
+
+/* 入场问卷：首次完成「最小可用流程」（创建第一个计划）后弹一次，可跳过。 */
+async function maybeOnboardingQuiz() {
+  const KEY = 'pq.mirror.onboardDone';
+  let done = false;
+  try { done = !!localStorage.getItem(KEY); } catch (_) {}
+  if (done) return;
+  const planCount = (state.plans || []).length;
+  if (planCount < 1) return;
+  try { localStorage.setItem(KEY, '1'); } catch (_) {}
+  const ans = await mirrorQuiz('先认识一下。', '三道题，给阿刺一个初始档位。可跳过。', '');
+  if (!ans) return; // 跳过/取消：不写声明，用默认档位
+  try { await api.mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
+}
+
+/* 自适应节奏面板：显示当前负荷档 / 最近变更，重算与撤销走真实接口。
+   桌面端 window.api 只读，纯本地方法从 window.PQBridge 回退。 */
+function adaptiveApi() {
+  const B = (typeof window !== 'undefined' && window.PQBridge) || null;
+  const pick = (name) => (B && typeof B[name] === 'function') ? B[name].bind(B)
+    : (typeof api[name] === 'function' ? api[name].bind(api) : null);
+  return {
+    history: pick('adaptiveHistory'),
+    recompute: pick('adaptiveRecompute'),
+    undo: pick('adaptiveUndo'),
+  };
+}
+function bindAdaptivePanel() {
+  const tag = $('#adaptive-level');
+  const hist = $('#adaptive-history');
+  const rBtn = $('#adaptive-recompute');
+  const uBtn = $('#adaptive-undo');
+  if (!tag || !hist || !rBtn || !uBtn) return;
+  const A = adaptiveApi();
+  const LV = { ample: '充裕', normal: '正常', strained: '吃紧', critical: '濒危' };
+  const fmt = (v) => {
+    try { const o = JSON.parse(v); return LV[o.level] || o.level || '—'; } catch (_) { return '—'; }
+  };
+  async function load() {
+    if (!A.history) { tag.textContent = '当前端不支持'; hist.textContent = ''; uBtn.disabled = true; rBtn.disabled = true; return; }
+    let r;
+    try { r = await A.history(); } catch (e) { hist.textContent = '读取失败'; return; }
+    if (!r || !r.ok) { hist.textContent = '暂无记录'; return; }
+    tag.textContent = LV[r.level] || r.level || '正常';
+    if (r.last) {
+      hist.innerHTML = '<div class="adaptive-hist-row">最近一次：<b>' + esc(fmt(r.last.before)) + ' → ' + esc(fmt(r.last.after))
+        + '</b> · ' + esc(r.last.reason || '自动调整') + ' · 共 ' + r.count + ' 次</div>';
+      uBtn.disabled = false;
+    } else {
+      hist.textContent = '还没有自动调整过。攒够样本后会按你的实际节奏调。';
+      uBtn.disabled = true;
+    }
+  }
+  load();
+  rBtn.onclick = async () => {
+    if (!A.recompute) return toast('当前端不支持', '', true);
+    rBtn.disabled = true;
+    try {
+      const r = await A.recompute();
+      toast(r && r.ok ? '算好了' : '重算失败', r && r.levelChange ? ('档位：' + (LV[r.levelChange.level] || r.levelChange.level)) : '', !(r && r.ok));
+      await load();
+    } catch (e) { toast('重算失败', String(e && e.message || e), true); }
+    rBtn.disabled = false;
+  };
+  uBtn.onclick = async () => {
+    if (!A.undo) return toast('当前端不支持', '', true);
+    let r;
+    try { r = await A.history(); } catch (_) {}
+    if (!r || !r.ok || !r.last) return toast('没有可撤销的调整', '', true);
+    const yes = await confirmDialog('撤销上次调整？', '会把负荷档退回上一次的值。只能撤最近一次，走 v5.7 撤销语义。');
+    if (!yes) return;
+    try {
+      const res = await A.undo(r.last.table, r.last.targetId);
+      toast(res && res.ok ? '撤销好了' : '撤销失败', res && res.reason || '', !(res && res.ok));
+      await load();
+    } catch (e) { toast('撤销失败', String(e && e.message || e), true); }
+  };
+}
+
 function renderSettings() {
   const s = state.settings;
   const bootForce = (state.plans || []).some((p) => p && p.when === 'boot' && p.enabled !== false);
@@ -6941,10 +7701,34 @@ function renderSettings() {
         </div>
         <div class="switch ${s.repeatRemind ? 'on' : ''}" data-set="repeatRemind"></div>
       </div>
+      ${
+        !IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported()
+          ? `
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">浏览器系统通知 <span style="color:var(--accent-2);font-size:11px">（网页版）</span></div>
+          <div class="sd">到点在系统里弹通知，带「完成打卡 / 稍后」按钮。需保持本页面打开（或装成 PWA 挂着），浏览器关掉后无法后台提醒。首次开启会请求通知权限。</div>
+        </div>
+        <div class="switch ${window.PQWebNotify.enabled() ? 'on' : ''}" id="web-notify-switch"></div>
+      </div>`
+          : ''
+      }
+      ${
+        !IS_DESKTOP && !IS_NATIVE && window.PQPWAInstall && !window.PQPWAInstall.isInstalled()
+          ? `
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">安装到桌面 <span style="color:var(--accent-2);font-size:11px">（PWA）</span></div>
+          <div class="sd">装到桌面后像一个独立应用：单独窗口、可固定任务栏/开始菜单、开机挂着就能收到提醒。不占多少空间。</div>
+        </div>
+        <button class="btn small" id="pwa-install" title="把网页版 PWA 装到桌面">安装</button>
+      </div>`
+          : ''
+      }
       <div class="set-row">
         <div class="set-info">
           <div class="st">测试提醒</div>
-          <div class="sd">立即弹出一个打卡提醒窗口，看看效果。</div>
+          <div class="sd">${!IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported() ? '立即发一条系统通知，看看效果。' : '立即弹出一个打卡提醒窗口，看看效果。'}</div>
         </div>
         <button class="btn small" id="test-remind">测试</button>
       </div>
@@ -7074,6 +7858,27 @@ function renderSettings() {
           <option value="light" ${s.theme === 'light' ? 'selected' : ''}>浅色</option>
         </select>
       </div>
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">压力提示</div>
+          <div class="sd">任务里的压力提示只在工作量明显异常时出现，不会常驻、不显示百分比、也不会评价你这个人。关掉后 everywhere 都不再出现；想恢复在这里打开。</div>
+        </div>
+        <div class="switch ${(state.adaptive && state.adaptive.pressureEnabled !== false) ? 'on' : ''}" data-pg-set="pressure"></div>
+      </div>
+    </div>
+    <div class="panel" id="adaptive-panel">
+      <h3>自适应节奏</h3>
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">当前负荷档 <span class="adaptive-level-tag" id="adaptive-level">…</span></div>
+          <div class="sd">根据你最近的实际完成 / 延期 / 活动量自动调整，只管任务疏密和堡垒仪式参数，不碰信誉等级与黑白名单。至少攒够 30 条样本才启用。</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn small" id="adaptive-recompute">重新计算</button>
+          <button class="btn small ghost" id="adaptive-undo">撤销上次调整</button>
+        </div>
+      </div>
+      <div class="adaptive-history" id="adaptive-history">正在读调整记录…</div>
     </div>${renderShopPanel()}
 
     <div class="panel">
@@ -7098,6 +7903,18 @@ function renderSettings() {
           <button class="btn small" id="planfile-new">新建</button>
           <button class="btn small" id="planfile-import">导入</button>
           <button class="btn small ghost" id="planfile-export">导出</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">${uiIcon('pqme', 'ui-ico')} 自适应数据（.pqme）</div>
+          <div class="sd">你的画像与 learned_params：时长校准系数、风险权重、阈值、工作时段。只管「人」，和管「事」的 .pqplan 单向分开。随计划一起云同步，也可单独导出/导入（完整档案 / 只搬参数）；报错时只附这个文件，不带任务内容。</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn small" id="me-export" title="导出完整档案或只导参数">导出</button>
+          <button class="btn small" id="me-import">导入</button>
+          <button class="btn small ghost" id="me-export-all" title="一次导出 .pqme + .pqplan 两份文件">导出全部</button>
+          <button class="btn small ghost" id="me-bugreport" title="只导出参数与设置，不含任务，便于报 bug">报错包</button>
         </div>
       </div>
       <div class="set-row">
@@ -7145,6 +7962,15 @@ function renderSettings() {
     if (!Guide.isActive()) Guide.start();
   };
 
+  $$('[data-pg-set]').forEach((el) => {
+    el.onclick = async () => {
+      const on = !el.classList.contains('on');
+      try { if (typeof api.pressureSetEnabled === 'function') await api.pressureSetEnabled(on); } catch (e) {}
+      el.classList.toggle('on', on);
+      if (typeof toast === 'function') toast(on ? '压力提示已开' : '压力提示已关', on ? '只在异常时提醒，不会打扰。' : '以后不再出现这类提示。', false);
+    };
+  });
+  bindAdaptivePanel();
   $$('[data-set]').forEach((el) => {
     el.onclick = async () => {
       const key = el.dataset.set;
@@ -7324,7 +8150,36 @@ function renderSettings() {
       renderSettings();
     };
   }
+  const pwaInstall = $('#pwa-install');
+  if (pwaInstall) pwaInstall.onclick = async () => {
+    const P = window.PQPWAInstall;
+    if (!P) return toast('暂不支持', '用 Chrome 或 Edge 打开本页再装', true);
+    const r = await P.prompt();
+    toast(r.ok ? '安装成功' : '安装提示', r.message, !r.ok);
+  };
+  const webNotifySwitch = $('#web-notify-switch');
+  if (webNotifySwitch) {
+    webNotifySwitch.onclick = async () => {
+      const W = window.PQWebNotify;
+      if (!W) return;
+      if (W.enabled()) {
+        W.disable();
+        webNotifySwitch.classList.remove('on');
+        toast('已关闭浏览器通知', '到点不再弹系统通知', true);
+      } else {
+        const r = await W.enable();
+        if (!r.ok) { toast(r.message, '', true); return; }
+        webNotifySwitch.classList.add('on');
+        toast('已开启浏览器通知', '保持页面打开，到点会弹系统通知', true);
+      }
+    };
+  }
   $('#test-remind').onclick = async () => {
+    if (!IS_DESKTOP && !IS_NATIVE && window.PQWebNotify && window.PQWebNotify.supported()) {
+      const r = await window.PQWebNotify.test();
+      if (!r.ok) toast(r.message, '', true);
+      return;
+    }
     const r = await api.testReminder();
     if (!r.ok) toast(r.message, '', true);
   };
@@ -7398,8 +8253,16 @@ function renderSettings() {
   if (pfNew) pfNew.onclick = () => planFileNew();
   if (pfExport) pfExport.onclick = () => planFileExport();
   if (pfImport) pfImport.onclick = () => planFileImport();
+  const meExport = $('#me-export');
+  const meImport = $('#me-import');
+  const meExportAll = $('#me-export-all');
+  const meBug = $('#me-bugreport');
+  if (meExport) meExport.onclick = () => meExportDialog();
+  if (meImport) meImport.onclick = () => meImportFile();
+  if (meExportAll) meExportAll.onclick = () => meExportAllFiles();
+  if (meBug) meBug.onclick = () => meBugReportFile();
   const shareSetBtn = $('#open-share-set');
-  if (shareSetBtn) shareSetBtn.onclick = () => openSharePanel();
+  if (shareSetBtn) shareSetBtn.onclick = () => openShareChooser(state.todayPlans || [], '今日进度');
   bindShopPanel();
   bindCloudPanel();
   bindVaultPanel();
@@ -7533,6 +8396,55 @@ async function planFileExport() {
   if (!r) return;
   if (r.ok) toast(pick === 'meta' ? '军团元数据已导出' : withLegion ? '计划文件已导出（含军团元数据）' : '计划文件已导出', r.path || '');
   else if (!r.canceled) toast('导出失败', (r && r.message) || '', true);
+}
+
+/* ================= .pqme 自适应数据：导出 / 导入 / 与计划一起备份 ================= */
+
+async function meExportDialog() {
+  const v = await chooseDialog(
+    '导出自适应数据（.pqme）',
+    '完整档案：画像 + 参数 + 设置，换设备时先导这个。\n只导参数：不带身份，适合把学到的时长校准系数搬到新账号。\n报错包：同样只含参数与设置，不带任务内容，贴给开发者排查用。',
+    [{ label: '完整档案' }, { label: '只导参数' }, { label: '取消', ghost: true }]
+  );
+  if (v < 0 || v === 2) return;
+  const r = await api.meExport(v === 1 ? 'params_only' : 'user_profile');
+  if (!r || r.canceled) return;
+  toast(r.ok ? (v === 1 ? '参数已导出' : '自适应档案已导出') : '导出失败', r.ok ? (r.path || '') : ((r && r.message) || ''), !r.ok);
+}
+
+async function meExportAllFiles() {
+  let legionMeta = null;
+  try { if (window.PQLegion && typeof PQLegion.exportMeta === 'function') legionMeta = PQLegion.exportMeta(); } catch (_) {}
+  const r = await api.meExportAll(legionMeta);
+  if (!r || r.canceled) return;
+  toast(r.ok ? '已一起导出两份文件' : '导出失败', r.ok ? ((r.me || '') + ' + ' + (r.plan || '')) : ((r && r.message) || ''), !r.ok);
+}
+
+async function meBugReportFile() {
+  const r = await api.meBugReport();
+  if (!r || r.canceled) return;
+  toast(r.ok ? '报错包已导出（不含任务）' : '导出失败', r.ok ? (r.path || '') : ((r && r.message) || ''), !r.ok);
+}
+
+async function meImportFile() {
+  if (typeof api.mePick !== 'function') { toast('当前平台不支持导入 .pqme', '', true); return; }
+  const picked = await api.mePick();
+  if (!picked || picked.canceled) return;
+  if (!picked.ok) { toast('读取失败', (picked && picked.message) || '', true); return; }
+
+  const ins = picked.inspect || { scenario: 'B', warnings: [], ownerMatches: null };
+  const name = (ins.scenario === 'A' ? '完整档案' : '参数包') + ' · ' + (picked.source || '.pqme');
+  const warnText = (ins.warnings || []).length ? '\n\n' + ins.warnings.map((w) => '· ' + w).join('\n') : '';
+  const v = await chooseDialog(
+    '导入自适应数据',
+    '文件：' + name + warnText + '\n\n合并：只覆盖文件里出现的字段；覆盖：整段替换本机画像/参数。任务与打卡记录都不动。',
+    [{ label: '合并导入' }, { label: '覆盖导入' }, { label: '取消', ghost: true }]
+  );
+  if (v < 0 || v === 2) return;
+  const r = await api.meApply({ envelope: picked.envelope, mode: v === 1 ? 'replace' : 'merge' });
+  if (!r || !r.ok) { toast('导入失败', (r && r.message) || '', true); return; }
+  toast('自适应数据已导入', (ins.warnings || []).length ? '注意：' + ins.warnings[0] : '', false);
+  try { state = await api.getState(); renderSettings(); } catch (_) {}
 }
 
 /* ================= .pqplan 覆盖：阿刺审讯 / 编辑不应用 / 扣刺播报 / 翻旧账 =================
@@ -8896,7 +9808,9 @@ function renderLegion() {
         <div class="lg-actions">
           <button class="btn" id="lg-create-lan" ${disabled}>创建军团</button>
           <button class="btn ghost" id="lg-join-lan" ${disabled}>用军团码加入</button>
+          <button class="btn ghost" id="lg-auto-match" ${disabled}>自动匹配军团</button>
         </div>
+        <div id="lg-match-result"></div>
 
         <div class="lg-form-t" style="margin-top:18px">不同网络（异地）</div>
         <div class="lg-actions">
@@ -9013,7 +9927,8 @@ function renderLegion() {
     <div class="panel" id="lg-gov">
       <h3>团内治理</h3>
       <div class="sd">正在读成员目录…</div>
-    </div>${lgChatHTML()}
+    </div>${lgRulesPanelHTML()}
+    ${lgGatePanelHTML()}${lgChatHTML()}
 
     <div class="panel">
       <h3>军团士气</h3>${
@@ -9171,6 +10086,63 @@ function lgLogTime(at) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/* 军团自动匹配：用 v5.3 KNN（PQAdaptive.matchLegion）按习惯向量推荐军团。
+   数据全在本地：从 profile / 统计构造向量，画像库是内置常量，不联网不上传。 */
+function legionMatchStats() {
+  const p = (state && state.profile) || {};
+  const now = Date.now();
+  let activeHour = Number(p.activeHour);
+  if (!isFinite(activeHour) || activeHour < 0 || activeHour > 23) activeHour = 21;
+  return {
+    streak: p.streak || 0,
+    totalDone: p.totalDone || 0,
+    perfectDays: p.perfectDays || 0,
+    pomodoros: p.pomodoros || 0,
+    todayDue: (state && state.todayPlans || []).length,
+    todayDone: (state && state.todayPlans || []).filter((x) => x.status === 'done').length,
+    postponeRate: Number(p.postponeRate) || 0,
+    lastActiveAt: p.lastActiveAt || p.lastCheckinAt || now - 3600e3,
+    activeHour,
+  };
+}
+function renderLegionMatchResult(r) {
+  const box = $('#lg-match-result');
+  if (!box) return;
+  if (!r || r.status === 'unavailable' || !r.legion) {
+    box.innerHTML = '<div class="lg-match-none">' + esc((r && r.reason) || '数据还不够，先用军团码加入吧。') + '</div>';
+    return;
+  }
+  const tag = r.status === 'confirmed' ? '很匹配' : r.status === 'observing' ? '有点像' : '仅供参考';
+  box.innerHTML = '<div class="lg-match-card">' +
+    '<div class="lg-match-h">KNN 推荐 · ' + esc(tag) + '（把握 ' + Math.round((r.confidence || 0) * 100) + '%）</div>' +
+    '<div class="lg-match-name">' + esc(r.legion.name) + '</div>' +
+    '<div class="lg-match-desc">' + esc(r.legion.desc) + '</div>' +
+    '<div class="lg-actions"><button class="btn small" id="lg-match-join">按推荐加入</button>' +
+    '<button class="btn small ghost" id="lg-match-other">看看其他军团</button></div>' +
+    '<div class="lg-note">按你的习惯向量在内置军团画像库里匹配出来的，数据不上传；加入后自动套用「' + esc(r.legion.rulePack ? (window.PQLegionRules && PQLegionRules.getPack(r.legion.rulePack) || {}).name || r.legion.rulePack : '默认') + '」集体规则。</div>' +
+    '</div>';
+  const join = box.querySelector('#lg-match-join');
+  if (join) join.onclick = async () => {
+    const alias = (state && state.profile && state.profile.name) || '';
+    const res = await PQLegion.create({ net: 'lan', alias: alias, autoPack: r.rulePack });
+    if (res && res.ok) {
+      if (res.rulePack && PQLegion.setRulePack) {
+        try { PQLegion.setRulePack({ packId: res.rulePack, customRules: [] }); } catch (_) {}
+      }
+      toast('已按推荐建团', r.legion.name + ' · 军团码见同步面板');
+      render(false);
+    } else {
+      toast('没建成', (res && res.message) || '', true);
+    }
+  };
+  const other = box.querySelector('#lg-match-other');
+  if (other) other.onclick = () => {
+    const M = window.PQLegionMatch;
+    if (!M) return;
+    box.innerHTML = '<div class="lg-match-list">' + M.profiles().map((p) =>
+      '<div class="lg-rule-line"><b>' + esc(p.name) + '</b><span>' + esc(p.desc) + '</span></div>').join('') + '</div>';
+  };
+}
 function bindLegionIntro() {
   const show = (id) => {
     const f = document.getElementById(id);
@@ -9185,6 +10157,13 @@ function bindLegionIntro() {
     const b = document.getElementById(id);
     if (b) b.onclick = fn;
   };
+
+  on('lg-auto-match', () => {
+    const M = window.PQLegionMatch;
+    if (!M) return toast('匹配模块没加载', '', true);
+    const r = M.autoMatch(legionMatchStats());
+    renderLegionMatchResult(r);
+  });
 
   on('lg-create-lan', () => {
     const alias = prompt('你的昵称（留空 = 匿名成员）', '');
@@ -9679,9 +10658,9 @@ async function forwardToRoom(what, send) {
         if (!N) return toast('这台设备没有异地通道', '', true);
         const r = await N.invite();
         if (!r || !r.ok) return toast('拿不到邀请码', (r && r.message) || '', true);
-        link = lib.buildLink('legion', { net: 'p2p', code: L.code, invite: r.text });
+        link = lib.buildLink('legion', { net: 'p2p', code: L.code, invite: r.text, gate: L.gate || null });
       } else {
-        link = lib.buildLink('legion', { net: 'lan', ip: L.ip, port: L.port, code: L.code });
+        link = lib.buildLink('legion', { net: 'lan', ip: L.ip, port: L.port, code: L.code, gate: L.gate || null });
       }
       if (!link) return toast('生成链接失败', '', true);
       const r = await send('军团在这儿：' + link);
@@ -9699,6 +10678,7 @@ async function forwardToRoom(what, send) {
     if (!okIt) return;
     const r = await send('分享一份计划：' + f.name, {
       kind: 'plan',
+      v: 2,
       name: f.name,
       count: f.count,
       text: f.text,
@@ -9807,6 +10787,20 @@ async function joinLegionFromLink(raw, L) {
     if (String(me.code || '') === String(link.code || '')) return toast('这就是你现在的军团', '');
     return toast('你已经在军团里了', '先在军团页退出当前军团，再点这条链接', true);
   }
+  /* 入团门槛校验：团长随链接带来的规则，申请人本地自证（不上传打卡明细）。
+        出操率从本机 log 近 N 天算，计划从本机计划列表证。 */
+  if (link.gate && window.PQLegionGate && PQLegionGate.isEnabled(link.gate)) {
+    const G = PQLegionGate;
+    const stt = (typeof state !== 'undefined' && state) || {};
+    const gateR = G.check({
+      log: stt.log || {},
+      plans: stt.plans || stt.todayPlans || [],
+    }, link.gate);
+    if (!gateR.ok) {
+      toast('没达到入团门槛', gateR.reasons.join('；'), true);
+      return false;
+    }
+  }
   if (link.net === 'p2p') {
     if (!link.invite) return toast('链接里没有邀请码', '让团长重新转发一次', true);
     const r = await PQLegion.joinP2P({ invite: link.invite, alias: (state.profile && state.profile.name) || '' });
@@ -9893,9 +10887,9 @@ async function forwardToChannel(C, L, what) {
         if (!N) return toast('这台设备没有异地通道', '', true);
         const r = await N.invite();
         if (!r || !r.ok) return toast('拿不到邀请码', (r && r.message) || '', true);
-        link = lib.buildLink('legion', { net: 'p2p', code: L.code, invite: r.text });
+        link = lib.buildLink('legion', { net: 'p2p', code: L.code, invite: r.text, gate: L.gate || null });
       } else {
-        link = lib.buildLink('legion', { net: 'lan', ip: L.ip, port: L.port, code: L.code });
+        link = lib.buildLink('legion', { net: 'lan', ip: L.ip, port: L.port, code: L.code, gate: L.gate || null });
       }
       if (!link) return toast('生成链接失败', '', true);
       const r = await C.send('军团在这儿：' + link);
@@ -9911,7 +10905,7 @@ async function forwardToChannel(C, L, what) {
       `「${f.name}」共 ${f.count} 个计划，约 ${Math.round((f.bytes || 0) / 1024)} KB。计划里的备注会一起发出去，军团里所有人都能看到。`
     );
     if (!okIt) return;
-    const r = await C.send('分享一份计划：' + f.name, { link: { kind: 'plan', name: f.name, count: f.count, text: f.text } });
+    const r = await C.send('分享一份计划：' + f.name, { link: { kind: 'plan', v: 2, name: f.name, count: f.count, text: f.text } });
     if (r && r.ok) toast('计划已发到频道', '对方点「合并导入」即可，不会覆盖他本机数据');
     else toast('没发出去', (r && r.message) || '', true);
   } catch (_) {
@@ -10380,6 +11374,7 @@ function govRosterRows(cache) {
       const hostMark = c.self && c.self.isHost && isMe ? '<span class="lg-chip warm">团长</span>' : '';
       return `<div class="lg-row" data-uid="${esc(m.uid)}">
         <div class="lg-row-main">
+          ${isMe ? '' : `<button class="pq-person-avatar" data-person-uid="${esc(m.uid)}" data-person-alias="${esc(m.alias || '成员')}" data-person-source="legion" title="点头像：邀请契约">${esc((m.alias || '成').slice(0, 1))}</button>`}
           <b>${esc(m.alias || '成员')}</b>${isMe ? ' <span class="sd">（我）</span>' : ''} ${hostMark} ${govRoleChip(roleId)}
           <div class="lg-row-sub">${govTierChip(m.credit)} ${govStarChip(m.credit)} ${m.online === false ? '<span class="sd">离线</span>' : ''}</div>
         </div>
@@ -10450,7 +11445,7 @@ function govInnerHTML(cache) {
   const banLeft = Number(c.bannedUntil) > Date.now() ? ` · 乱发投票禁发起中（约 ${Math.ceil((c.bannedUntil - Date.now()) / 3600e3)} 小时）` : '';
   const canRoleVote = self.isHost || (Array.isArray(self.perms) && self.perms.includes('assign.ask'));
   const typeOpts = Object.keys(G.TYPES)
-    .filter((k) => (k === 'role' ? canRoleVote : true))
+    .filter((k) => (k === 'role' ? canRoleVote : true) && k !== 'bylaw' && k !== 'bylawRepeal')
     .map((k) => `<option value="${k}">${G.TYPES[k].name}</option>`)
     .join('');
   const roleOpts = G.ROLE_LIST.map((r) => `<option value="${r.id}">${r.icon} ${r.name}</option>`).join('');
@@ -10468,6 +11463,7 @@ function govInnerHTML(cache) {
     ${govElectionHTML(c)}
 
     ${govCollectiveHTML(c)}
+    ${govBylawsHTML(c)}
     ${govSandboxHTML(c)}
     ${
       c.evicted
@@ -10556,6 +11552,35 @@ function govCollectiveHTML(c) {
     </div></div>`;
 }
 
+/* 团规卡：立规/废除都必须投票通过才生效——团长只能发起提案，不能独断。
+   模板一键取用，也可自定义；生效团规真实约束发言。 */
+function govBylawsHTML(c) {
+  const B = window.PQLegionBylaws;
+  if (!B) return '';
+  const isHost = c.self && c.self.isHost;
+  const list = Array.isArray(c.bylaws) ? c.bylaws : [];
+  const kindOpts = B.kindList().map((k) => `<option value="${k.id}">${k.name}</option>`).join('');
+  const tplOpts = B.templateList().map((t) => `<option value="${t.id}">${t.name} — ${t.desc}</option>`).join('');
+  const rows = list.length
+    ? list.map((b) => `<div class="lg-row"><div class="lg-row-main">
+        <b>${esc((b.title || (B.KINDS[b.kind] && B.KINDS[b.kind].name) || b.kind))}</b>
+        <span class="sd">${esc(B.describe(b))} · 投票通过后生效</span>
+      </div><div class="lg-row-ops"><button class="btn small ghost" data-bl-repeal="${esc(b.id)}" title="废除同样必须投票">废除（投票）</button></div></div>`).join('')
+    : '<div class="sd">还没有生效的团规。团长可用模板或自定义发起立规投票，全团通过才生效。</div>';
+  return `
+    <div class="lg-form-t" style="margin-top:16px">团规 <span class="sd" style="font-weight:400">· 真实约束发言；立规与废除都必须投票通过</span></div>
+    ${rows}
+    ${isHost ? `<div class="lg-fields" style="margin-top:8px">
+      <select class="input" id="bl-kind">${kindOpts}</select>
+      <select class="input" id="bl-template"><option value="">— 用模板 —</option>${tplOpts}</select>
+      <input class="input" id="bl-title" maxlength="40" placeholder="团规名（自定义时填，如：考前静音）" />
+      <input class="input" id="bl-words" maxlength="120" placeholder="禁词（逗号分隔，仅「频道禁词」用）" />
+      <button class="btn" id="bl-propose">发起立规投票</button>
+      <div class="sd">团长只能发起提案，不能自己拍板生效；须全团投票过半同意。废除同理。</div>
+    </div>` : ''}
+  `;
+}
+
 /* 沙箱卡：收到别人的计划包后，24 小时内转正或删除 */
 function govSandboxHTML(c) {
   const sb = c.sandbox;
@@ -10630,6 +11655,43 @@ async function govLeaveFlow() {
 }
 
 function bindGovControls() {
+  /* ---- 团规：立规 / 废除都发起投票，全团通过才生效 ---- */
+  const blPropose = $('#bl-propose');
+  if (blPropose)
+    blPropose.onclick = async () => {
+      const B = window.PQLegionBylaws;
+      if (!B) return;
+      const kind = ($('#bl-kind') || {}).value || 'no_words';
+      const tplId = ($('#bl-template') || {}).value || '';
+      let proposal;
+      if (tplId) {
+        proposal = { templateId: tplId };
+      } else {
+        const title = (($('#bl-title') || {}).value || '').trim();
+        if (!title) return toast('给团规起个名字', '或用上面的模板一键发起', true);
+        const words = (($('#bl-words') || {}).value || '').split(/[,，、]/).map((x) => x.trim()).filter(Boolean);
+        const params = kind === 'no_words' ? { words, minutes: 5 } : (B.KINDS[kind] && B.KINDS[kind].defaults) || {};
+        proposal = { rule: { kind, title, params } };
+      }
+      const rule = B.fromProposal(proposal);
+      if (!rule) return toast('团规内容不合法', '换个模板或检查填写', true);
+      const ok = await confirmDialog('发起立团规投票？', `「${rule.title}」· ${B.describe(rule)}。团长不能独断，须全团投票过半同意才生效。`);
+      if (!ok) return;
+      const r = await api.govCreate({ type: 'bylaw', bylawProposal: proposal });
+      toast(r && r.ok ? '立规投票已发起' : '没发起来', (r && r.message) || '10 分钟内有效，全团过半才生效', !(r && r.ok));
+      await refreshGov();
+    };
+  document.querySelectorAll('[data-bl-repeal]').forEach((b) => {
+    b.onclick = async () => {
+      const id = b.getAttribute('data-bl-repeal');
+      const ok = await confirmDialog('发起废除团规投票？', '废除同样必须全团投票通过，团长不能直接删。');
+      if (!ok) return;
+      const r = await api.govCreate({ type: 'bylawRepeal', repealId: id });
+      toast(r && r.ok ? '废除投票已发起' : '没发起来', (r && r.message) || '', !(r && r.ok));
+      await refreshGov();
+    };
+  });
+
   /* ---- 团长选举帧：别人的参选 / 投票 / 选举公告落到本地账上 ---- */
   const C = window.PQLegionChannel;
   if (C && typeof C.onGov === 'function') {
@@ -10710,7 +11772,17 @@ function bindGovControls() {
       await refreshGov();
     };
 
-  /* 成员目录上的两个动作：点名 / 邀进房间 */
+  /* 成员目录上的动作：点头像邀请契约 / 点名 / 邀进房间 */
+  document.querySelectorAll('[data-person-uid]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      openPersonMenu({
+        uid: b.getAttribute('data-person-uid'),
+        alias: b.getAttribute('data-person-alias'),
+        source: b.getAttribute('data-person-source') || 'legion',
+      });
+    };
+  });
   document.querySelectorAll('[data-gvat]').forEach((b) => {
     b.onclick = () => mentionInChannel(b.getAttribute('data-alias'));
   });
@@ -10904,8 +11976,115 @@ function bindGovControls() {
   }
 }
 
+/* 军团集体规则：像规则集市一样选包，团长选一个包全团共用。
+   规则本体走 PQLegionRules（标准 PQRules 规则），不执行用户代码。 */
+/* 军团入团门槛：团长设「出操率 ≥ X%」/「必须提交过计划」，随邀请链接带给申请人。 */
+function lgGatePanelHTML() {
+  const G = window.PQLegionGate;
+  if (!G) return '';
+  const L = window.PQLegion ? PQLegion.info() : {};
+  const isHost = L.role === 'host';
+  const g = G.normalize(L.gate || G.DEFAULTS);
+  const desc = G.describe(L.gate);
+  return '<div class="panel lg-gate-panel">' +
+    '<h3>入团门槛 <span class="sd">· 团长设置，新成员加入时自证</span></h3>' +
+    '<div class="set-row"><div class="set-info"><div class="st">当前门槛</div>' +
+    '<div class="sd">' + esc(desc) + '。门槛随邀请链接发出，申请人本机核对出操率与计划，不上传隐私明细。</div></div>' +
+    (isHost
+      ? '<span class="lg-chip">' + esc(desc) + '</span>'
+      : '<span class="lg-chip">' + esc(desc) + '</span>') +
+    '</div>' +
+    (isHost
+      ? '<div class="set-row"><div class="set-info"><div class="st">出操率要求（%）</div>' +
+        '<div class="sd">近 N 天里有打卡的天数占比。0 表示不设这项。</div></div>' +
+        '<input class="input" id="lg-gate-att" type="number" min="0" max="100" style="max-width:90px" value="' + g.minAttendance + '" /></div>' +
+        '<div class="set-row"><div class="set-info"><div class="st">统计窗口（天）</div>' +
+        '<div class="sd">出操率按多少天统计，7~180 天。</div></div>' +
+        '<input class="input" id="lg-gate-days" type="number" min="7" max="180" style="max-width:90px" value="' + g.windowDays + '" /></div>' +
+        '<div class="set-row"><div class="set-info"><div class="st">必须提交过计划</div>' +
+        '<div class="sd">打开后，没有任何计划记录的人不能加入。</div></div>' +
+        '<div class="switch ' + (g.requirePlan ? 'on' : '') + '" id="lg-gate-plan"></div></div>' +
+        '<div class="set-row"><div class="set-info"><div class="st">启用门槛</div>' +
+        '<div class="sd">关闭后新成员随时可加入，已有设置保留。</div></div>' +
+        '<div class="switch ' + (g.enabled ? 'on' : '') + '" id="lg-gate-on"></div></div>' +
+        '<div class="lg-actions"><button class="btn small" id="lg-gate-save">保存入团门槛</button></div>'
+      : '') +
+    '</div>';
+}
+function bindLegionGate(L) {
+  const save = $('#lg-gate-save');
+  if (!save) return; // 非团长
+  const toggle = (el) => { if (el) el.onclick = () => el.classList.toggle('on'); };
+  toggle($('#lg-gate-plan'));
+  toggle($('#lg-gate-on'));
+  save.onclick = () => {
+    const G = window.PQLegionGate;
+    const cfg = {
+      enabled: !!($('#lg-gate-on') && $('#lg-gate-on').classList.contains('on')),
+      minAttendance: Number(($('#lg-gate-att') || {}).value) || 0,
+      windowDays: Number(($('#lg-gate-days') || {}).value) || 30,
+      requirePlan: !!($('#lg-gate-plan') && $('#lg-gate-plan').classList.contains('on')),
+    };
+    const r = PQLegion.setGate(cfg);
+    if (!r || !r.ok) return toast('没存成', (r && r.reason) || '', true);
+    toast('入团门槛已保存', G ? G.describe(r.gate) : '');
+    render(false);
+  };
+}
+
+function lgRulesPanelHTML() {
+  const LR = window.PQLegionRules;
+  if (!LR) return '';
+  const L = window.PQLegion ? PQLegion.info() : {};
+  const packs = LR.list();
+  const cur = L.rulePack || '';
+  const opts = ['<option value="">不启用（各管各的）</option>'].concat(
+    packs.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === cur ? ' selected' : '') + '>' + esc(p.name) + '</option>')
+  ).join('');
+  const isHost = L.role === 'host';
+  const preview = cur ? LR.preview(cur) : [];
+  const previewHTML = preview.length
+    ? '<div class="lg-rules-preview">' + preview.map((r) => '<div class="lg-rule-line"><b>' + esc(r.name) + '</b><span>' + esc(r.message) + '</span></div>').join('') + '</div>'
+    : '';
+  const pack = cur ? LR.getPack(cur) : null;
+  return '<div class="panel lg-rules-panel">' +
+    '<h3>军团集体规则 <span class="sd">· 规则集市式，选一个包全团共用</span></h3>' +
+    '<div class="set-row"><div class="set-info"><div class="st">规则包</div>' +
+    '<div class="sd">' + (pack ? esc(pack.desc) : '像规则集市那样挑一套；启用后阿刺按同一套规则盯全团。') + '</div></div>' +
+    (isHost
+      ? '<select class="select" id="lg-rule-pack">' + opts + '</select>'
+      : '<span class="lg-chip">' + (pack ? esc(pack.name) : '团长尚未设置') + '</span>') +
+    '</div>' +
+    previewHTML +
+    (isHost ? '<div class="lg-actions"><button class="btn small" id="lg-rule-save">保存集体规则</button></div>' : '') +
+    '<div class="lg-note">集体规则只调阿刺说什么、什么时候催，不碰名单 / 守护等级 / 强制模式。成员随军团同步收到规则包；个人关掉规则集市则都不打扰。</div>' +
+    '</div>';
+}
+function bindLegionRules(L) {
+  const sel = $('#lg-rule-pack');
+  if (!sel) return; // 非团长或未加载模块
+  const previewBox = $('.lg-rules-preview');
+  const refreshPreview = () => {
+    const LR = window.PQLegionRules;
+    if (!LR || !previewBox) return;
+    const pv = sel.value ? LR.preview(sel.value) : [];
+    previewBox.innerHTML = pv.map((r) => '<div class="lg-rule-line"><b>' + esc(r.name) + '</b><span>' + esc(r.message) + '</span></div>').join('');
+  };
+  sel.onchange = refreshPreview;
+  const save = $('#lg-rule-save');
+  if (save) save.onclick = async () => {
+    const r = PQLegion.setRulePack({ packId: sel.value, customRules: [] });
+    if (!r.ok) return toast('没存成', r.message || '', true);
+    const pack = window.PQLegionRules && sel.value ? PQLegionRules.getPack(sel.value) : null;
+    toast('集体规则已保存', pack ? pack.name + ' · 全团共用' : '已关闭');
+    render(false);
+  };
+}
+
 function bindLegionPanel(L) {
   refreshGov();
+  bindLegionRules(L);
+  bindLegionGate(L);
   const sel = $('#lg-interval');
   if (sel)
     sel.onchange = () => {
@@ -11025,7 +12204,9 @@ function bindLegionPanel(L) {
 let friendCache = null;
 let friendChatUid = '';
 
-/* 生成结缘匹配码：走 api 门禁（先在自习房/军团结缘才给码），复制到剪贴板或弹窗展示。 */
+/* 生成结缘匹配码：走 api 门禁（先在自习房/军团结缘才给码），复制到剪贴板或弹窗展示。
+   ctx: { via:'room'|'legion'|'contract'|'gate', roomMate, legionMate }
+   房间/军团成员条上的「结缘」按钮也调这个函数，带明确的 via。 */
 async function makeBondCode(ctx) {
   let r;
   try { r = await api.friendMkcode(ctx || {}); }
@@ -11098,6 +12279,8 @@ function friendPactHTML(f, myRate) {
   </div>`;
 }
 
+/* 高颗粒度晒单：出操率恒列；其余字段按「我的公开设置」决定要不要画进名片。
+   开关落 profile.share，改完即时生效。 */
 function socialShareSwitchHTML() {
   const SID = window.PQSocialId;
   if (!SID) return '';
@@ -11176,23 +12359,27 @@ function friendRankHTML() {
   const R = window.PQFriend;
   if (!R || !friendCache) return '';
   const all = friendCache.rank && friendCache.rank.rows ? friendCache.rank.rows : R.ranking(friendCache.friends || {}, friendCache.rates ? friendCache.rates.my : 0, '我');
+  /* 排行榜只列真实搭子——不把自己塞进去，避免「我（我）」看着像自己匹配自己 */
   const rows = all.filter((r) => !r.isMe).map((r, i) => ({ ...r, rank: i + 1 }));
   const head = socialCardEditorHTML() + socialShareSwitchHTML() + myShareCardHTML();
   if (!rows.length) return head + '<div class="sd">还没有搭子，暂时没有可排的榜。去下面「结缘」认识人。</div>';
+  /* 已选择公开的额外字段：好友若有上报就显示，没有就留空（绝不编造数据） */
   const SID = window.PQSocialId;
   const share = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
   const extraKeys = SID ? SID.SHARE_FIELDS.filter((f) => !f.always && share[f.key]) : [];
+  const extraHead = extraKeys.map((f) => `<span class="fb-rank-extra">${esc(f.label)}</span>`).join('');
   const medal = (r) => (`${r.rank}.`);
   return head + rows
     .map(
       (r) => `<div class="fb-rank-row${r.isMe ? ' me' : ''}">
         <span class="fb-rank-medal">${medal(r)}</span>
+        ${r.isMe ? '' : `<button class="pq-person-avatar" data-person-uid="${esc(r.uid || r.id || '')}" data-person-alias="${esc(r.alias)}" data-person-source="friend" title="点头像：邀请契约">${esc(r.alias.slice(0, 1))}</button>`}
         <span class="fb-rank-name">${esc(r.alias)}${r.isMe ? '（我）' : ''} ${friendTierBadge(r.tier)}</span>
         <span class="fb-rank-bar"><i style="width:${r.rate}%"></i></span>
         <span class="fb-rank-rate">${r.rate}%</span>
       </div>`
     )
-    .join('') + (extraKeys.length ? `<div class="fb-rank-extra-note">已公开字段（${esc(extraKeys.map((f) => f.label).join(' / '))}）：仅在对方也分享时显示，本地不编造。</div>` : '');
+    .join('') + (extraHead ? `<div class="fb-rank-extra-note">已公开字段列（${extraHead ? esc(extraKeys.map((f) => f.label).join(' / ')) : ''}）：仅在对方也分享时显示，本地不编造。</div>` : '');
 }
 
 function renderFriends() {
@@ -11215,6 +12402,7 @@ function renderFriends() {
       const pr = Number(x.peerRate) || 0;
       return `<div class="fb-row${uid === chatUid ? ' active' : ''}" data-fbuid="${esc(uid)}">
         <div class="fb-row-main">
+          <button class="pq-person-avatar" data-person-uid="${esc(uid)}" data-person-alias="${esc(x.alias || '搭子')}" data-person-source="friend" title="点头像：邀请契约">${esc((x.alias || '搭').slice(0, 1))}</button>
           <b>${esc(x.alias || '搭子')}</b> ${friendTierBadge(Number(x.tier) || 1)}
           <span class="sd">${esc(friendViaText(x.via))} · 对方完成率 ${pr}%</span>
         </div>
@@ -11336,7 +12524,7 @@ function bindFriendControls() {
 
   const mkcode = $('#fb-mkcode');
   if (mkcode) mkcode.onclick = async () => {
-    /* 匹配码必须建立在真实结缘关系上 */
+    /* 匹配码必须建立在真实结缘关系上：优先房间，其次军团，否则挡回去 */
     const ctx = { via: '', roomMate: false, legionMate: false };
     try {
       const room = state && state.room;
@@ -11344,26 +12532,6 @@ function bindFriendControls() {
       else if (window.PQLegion && PQLegion.info && PQLegion.info().inLegion) { ctx.via = 'legion'; ctx.legionMate = true; }
     } catch (_) {}
     await makeBondCode(ctx);
-    return;
-  };
-  const _mkcodeOld = async () => {
-    const uid = String((friendCache && friendCache.me && friendCache.me.uid) || (state && state.room && state.room.myId) || '').slice(0, 40);
-    const alias = String((state && state.profile && state.profile.name) || (friendCache && friendCache.me && friendCache.me.alias) || '我').slice(0, 12);
-    if (!uid) return toast('还没有你的 ID', '先进一次双人自习房或建军团拿到 ID 再来', true);
-    const code = 'PQ-' + Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
-    const text = window.PQTextLink && PQTextLink.bondLink({ uid, alias, code, via: 'room' });
-    if (!text) return toast('生成失败', '文本链接模块没加载', true);
-    let copied = false;
-    try { await navigator.clipboard.writeText(text); copied = true; } catch (_) {}
-    if (copied) return toast('匹配码已复制', `${code} · 发给对方，TA 在软件里粘贴即可结缘`, false);
-    const mask = document.createElement('div');
-    mask.className = 'modal-mask';
-    mask.innerHTML = '<div class="modal" style="width:460px"><h3>结缘匹配码</h3>' +
-      '<div class="sd" style="margin-bottom:8px">复制下面这段发给对方，TA 在 PlanQuest 里粘贴即可结缘。</div>' +
-      '<textarea class="input" rows="3" style="width:100%" readonly>' + esc(text) + '</textarea>' +
-      '<div class="form-foot"><button class="btn" data-mc="close">知道了</button></div></div>';
-    mask.addEventListener('click', (e) => { if (e.target.closest('[data-mc="close"]') || e.target === mask) mask.remove(); });
-    ($('#modal-root') || document.body).appendChild(mask);
   };
 
   const gateNew = $('#fb-gate-new');
@@ -11411,6 +12579,16 @@ function bindFriendControls() {
       if (e.target.closest('button')) return;
       friendChatUid = row.getAttribute('data-fbuid') || '';
       renderFriends();
+    };
+  });
+  document.querySelectorAll('[data-person-uid]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      openPersonMenu({
+        uid: b.getAttribute('data-person-uid'),
+        alias: b.getAttribute('data-person-alias'),
+        source: b.getAttribute('data-person-source') || 'friend',
+      });
     };
   });
   document.querySelectorAll('[data-fbrate]').forEach((b) => {
@@ -11494,19 +12672,6 @@ function bindFriendControls() {
       await friendRefresh();
     };
 
-  $('#view [data-share]').forEach((chip) => {
-    chip.onclick = async () => {
-      if (chip.hasAttribute('data-locked')) return;
-      const key = chip.getAttribute('data-share');
-      const SID = window.PQSocialId;
-      const cur = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
-      const next = { ...cur, [key]: !cur[key] };
-      const r = await api.profileUpdate({ share: next });
-      if (r && r.ok === false) return toast('没存成', r.message || '', true);
-      if (state && state.profile) state.profile.share = SID ? SID.normalizeShare(next) : next;
-      renderFriends();
-    };
-  });
   /* 好友区社交名片：头像 / ID / 简介 / 图片，就地保存 */
   const cardSave = $('#pq-scard-save');
   if (cardSave) cardSave.onclick = async () => {
@@ -11576,6 +12741,20 @@ function bindFriendControls() {
     pqCardDraftImg = null;
     renderFriends();
   };
+  /* 高颗粒度晒单开关：逐项切换，落 profile.share */
+  $$('#view [data-share]').forEach((chip) => {
+    chip.onclick = async () => {
+      if (chip.hasAttribute('data-locked')) return;
+      const key = chip.getAttribute('data-share');
+      const SID = window.PQSocialId;
+      const cur = (state && state.profile && state.profile.share) || (SID ? SID.defaultShare() : {});
+      const next = { ...cur, [key]: !cur[key] };
+      const r = await api.profileUpdate({ share: next });
+      if (r && r.ok === false) return toast('没存成', r.message || '', true);
+      if (state && state.profile) state.profile.share = SID ? SID.normalizeShare(next) : next;
+      renderFriends();
+    };
+  });
 }
 
 /* ---------------- 阿刺的动手能力：桥接 ----------------
@@ -11675,7 +12854,7 @@ function renderStage() {
   });
 }
 
-const VIEWS = { today: renderToday, plans: renderPlans, stage: renderStage, goals: renderGoals, study: renderStudy, legion: renderLegion, friends: renderFriends, guard: renderGuard, stats: renderStats, settings: renderSettings };
+const VIEWS = { today: renderToday, plans: renderPlans, stage: renderStage, goals: renderGoals, study: renderStudy, legion: renderLegion, friends: renderFriends, guard: renderGuard, stats: renderStats, me: renderMe, settings: renderSettings };
 
 /* 整页重绘会重建输入框，正在打的字会丢。重绘前后把输入内容、焦点和光标位置存/取一次。
    只处理文本类输入（复选框、下拉不恢复，避免把用户刚点的操作回滚）。 */
@@ -12071,11 +13250,16 @@ function installGhostGuard() {
 }
 
 async function boot() {
-  await api.shopInit(); // 首次使用预置默认商城商品
-  state = await api.getState();
-  await refreshIdentity();
-  await refreshCognition();
-  render();
+  /* 容错：任一步抛错都不能让整页停摆——否则 applyTheme/render 不执行，
+     文字回退黑色（data-theme 缺失）+ 按钮事件没绑定，看起来像"页面坏了"。
+     先兜底主题与 state，再逐步 try，最后无论如何都 render 一次。 */
+  try { applyTheme(); } catch (_) {}
+  try { await api.shopInit(); } catch (_) { /* 商城预置失败不影响主流程 */ }
+  try { state = await api.getState(); } catch (_) { if (!state) state = {}; }
+  try { applyTheme(); } catch (_) {}
+  try { await refreshIdentity(); } catch (_) {}
+  try { await refreshCognition(); } catch (_) {}
+  try { render(); } catch (_) {};
   /* 身份系统的两个入场时机：
    *   没写过誓言 → 强制抛锚（可写一个字，跳过要付心理成本）
    *   写过但今天还没见过 → 让阿刺先开口，而不是让用户盯着一屏空任务 */
@@ -12111,6 +13295,10 @@ async function boot() {
   api.onQuitWarn((payload) => showQuitWarn(payload));  bindRoomEvents();
   installGhostGuard(); // 隐形遮挡守卫：空浮层不吃鼠标 + 滚轮总能带着页面走
   api.onToast((t) => toast(t.msg, t.sub || '', true));
+  window.addEventListener('pq-web-notify-hint', (e) => {
+    const d = (e && e.detail) || {};
+    toast(d.msg || '', d.sub || '', true);
+  });
   initMsgCenter();
   // 调试：?view=study 直接进入指定视图
   const qv = new URLSearchParams(location.search).get('view');
@@ -12169,6 +13357,15 @@ async function boot() {
   // AI 自训练：把「我的模型」装进两个识别模块（默认官方模型）
   if (window.AITrain) AITrain.applyActive();
 
+  /* 智能排期面板（v5.8）：把今日计划喂给排期引擎，出草案与谈判方案 */
+  if (window.PQScheduleUI && window.PQScheduleUI.install) {
+    PQScheduleUI.install({
+      get state() { return state; },
+      api, esc, toast, askPassword, confirmDialog,
+      refresh: async () => { try { state = await api.getState(); render(); } catch (_) {} },
+    });
+  }
+
   /* 毒舌小助手「阿刺 Pro」：3D 形象 + 查表对话 + 本地语音 + 打开功能 + 原有 AI 管家
    * bridge 给「接消息 / 排计划 / 改计划」用——模型只提议，用户点头才落到这些口子上 */
   if (window.PQBuddy) PQBuddy.start({ getState: () => state, nav: (n) => switchView(n), bridge: buddyBridge });
@@ -12213,6 +13410,7 @@ async function boot() {
   setInterval(() => {
     if (currentView === 'today' && !document.hidden) api.getState().then((s) => ((state = s), renderToday(), updateSideCard()));
   }, 60000);
+
 
   // 动态图标（安卓）：有任务进行中 → 启动图标 6 色循环（安卓系统限制，只能步进切换）；
   // 桌面版的顺滑变色由主进程处理，这里只走 Capacitor 插件。

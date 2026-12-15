@@ -439,6 +439,24 @@ var __pqBridge = (() => {
       const S = (typeof window !== 'undefined' && window.PQScheduler) || null;
       return S ? S.planDraft(tasks || [], ctx || {}) : { ok: false, reason: '排期引擎未加载' };
     },
+    adaptiveHistory: async () => {
+      const A = (typeof window !== 'undefined' && window.PQAdaptive) || null;
+      if (!A || !A.PQData) return { ok: false };
+      const rows = A.PQData._tables.adapt_log || [];
+      const levelEvents = rows.filter((r) => r && r.action === 'level_change' && !r.revoked)
+        .sort((a, b) => (b.id || 0) - (a.id || 0));
+      const last = levelEvents[0] || null;
+      return {
+        ok: true,
+        level: A.currentLevel ? A.currentLevel() : 'normal',
+        count: levelEvents.length,
+        last: last ? {
+          id: last.id, table: last.target_table || 'fortress_level_log',
+          targetId: last.target_id, before: last.state_before, after: last.state_after,
+          date: last.date, reason: last.reason,
+        } : null,
+      };
+    },
     adaptiveUndo: async (table, id) => {
       const A = (typeof window !== 'undefined' && window.PQAdaptive) || null;
       if (!A) return { ok: false };
@@ -1863,6 +1881,3 @@ if (window.api && typeof window.api.getState === "function") {
 } else {
   window.api = __pqBridge;
 }
-
-/* APPFIX: 桌面 preload api 只读，纯本地接口补不进去；单独挂渲染进程内全局供直调 */
-if (typeof window !== 'undefined') { window.PQBridge = __pqBridge; }

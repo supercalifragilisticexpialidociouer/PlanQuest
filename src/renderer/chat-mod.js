@@ -68,6 +68,9 @@
 
   /* ---- 本机记账：禁言与小黑屋 ---- */
   const KEY = 'pq-chat-mod-v1';
+  /* 小黑屋冷静期：满 24 小时自动恢复；期间可本人承诺提前恢复。
+     恢复只清黑屋并把禁言计数归零，重新攒够 10 次才会再进 —— 给一次改过的机会。 */
+  const BB_COOL_MS = 24 * 3600e3;
 
   function load() {
     try {
@@ -98,15 +101,40 @@
       count: (Number(prev.count) || 0) + 1,
       reason: String(reason || '').slice(0, 40),
     };
-    /* 同一个人被禁言 3 次以上 → 进「小黑屋」：消息只有他自己看得见 */
-    if (o.mutes[mid].count >= 3) o.blackbox = { ...(o.blackbox || {}), [mid]: Date.now() };
+    /* 同一个人被禁言 10 次以上（累犯）→ 进「小黑屋」：消息只有他自己看得见 */
+    if (o.mutes[mid].count >= 10) o.blackbox = { ...(o.blackbox || {}), [mid]: Date.now() };
     save(o);
     return o.mutes[mid];
   }
 
-  function isBlackboxed(mid) {
+  /* 小黑屋剩余冷静时间（ms）；不在黑屋返回 0 */
+  function blackboxLeft(mid, now) {
     const o = load();
-    return !!(o.blackbox && o.blackbox[mid]);
+    const since = o.blackbox && o.blackbox[mid];
+    if (!since) return 0;
+    return Math.max(0, BB_COOL_MS - ((now || Date.now()) - (Number(since) || 0)));
+  }
+
+  function isBlackboxed(mid, now) {
+    const o = load();
+    const since = o.blackbox && o.blackbox[mid];
+    if (!since) return false;
+    if (blackboxLeft(mid, now) <= 0) {
+      /* 冷静期已满 → 自动恢复，给一次改过机会（禁言计数归零） */
+      restoreBlackbox(mid);
+      return false;
+    }
+    return true;
+  }
+
+  /* 本人承诺恢复：清掉黑屋并把禁言计数归零，重新攒够 10 次才会再进。
+     clearMute 是全清（团长/其他用途），这个只做软恢复。 */
+  function restoreBlackbox(mid) {
+    const o = load();
+    if (o.blackbox) delete o.blackbox[mid];
+    if (o.mutes && o.mutes[mid]) o.mutes[mid].count = 0;
+    save(o);
+    return { ok: true };
   }
 
   function clearMute(mid) {
@@ -126,6 +154,6 @@
     return { ok: true, reason: '' };
   }
 
-  root.ChatMod = { scan, mute, muteLeft, isBlackboxed, clearMute, canSpeak, SPEAK_FLOOR, hitBad, shouty, atCount };
+  root.ChatMod = { scan, mute, muteLeft, isBlackboxed, blackboxLeft, restoreBlackbox, clearMute, canSpeak, SPEAK_FLOOR, hitBad, shouty, atCount, BB_COOL_MS };
   if (typeof module === 'object' && module.exports) module.exports = root.ChatMod;
 })(typeof window !== 'undefined' ? window : globalThis);

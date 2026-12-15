@@ -46,21 +46,6 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('cloud:localChange', handler);
   },
 
-  /* 阶段任务面板（一次性任务 + 里程扣费） */
-  stageList: () => ipcRenderer.invoke('stage:list'),
-  stageCreate: (payload) => ipcRenderer.invoke('stage:create', payload),
-  stageEdit: (payload) => ipcRenderer.invoke('stage:edit', payload),
-  stageBatchEdit: (payload) => ipcRenderer.invoke('stage:batch-edit', payload),
-  stageDelete: (id) => ipcRenderer.invoke('stage:delete', id),
-  stageClear: (payload) => ipcRenderer.invoke('stage:clear', payload),
-  stageComplete: (id) => ipcRenderer.invoke('stage:complete', id),
-  stageStatus: (id, status) => ipcRenderer.invoke('stage:status', { id, status }),
-  stageCopy: (id) => ipcRenderer.invoke('stage:copy', id),
-  stageMove: (id, date) => ipcRenderer.invoke('stage:move', { id, date }),
-  stageStats: (date) => ipcRenderer.invoke('stage:stats', date),
-  stageGroup: () => ipcRenderer.invoke('stage:group'),
-  stageHeat: (date) => ipcRenderer.invoke('stage:heat', date),
-
   savePlan: (plan) => ipcRenderer.invoke('plan:save', plan),
   deletePlan: (id) => ipcRenderer.invoke('plan:delete', id),
   togglePlan: (id, enabled) =>
@@ -162,8 +147,6 @@ contextBridge.exposeInMainWorld('api', {
   friendGateNew: (p) => ipcRenderer.invoke('friend:gateNew', p),
   friendGateAnswer: (p) => ipcRenderer.invoke('friend:gateAnswer', p),
   friendBond: (p) => ipcRenderer.invoke('friend:bond', p),
-  friendMkcode: (ctx) => ipcRenderer.invoke('friend:mkcode', ctx),
-  friendBondCode: (payload) => ipcRenderer.invoke('friend:bondcode', payload),
   friendPeerRate: (p) => ipcRenderer.invoke('friend:peerRate', p),
   friendSend: (p) => ipcRenderer.invoke('friend:send', p),
   friendMsgs: (uid) => ipcRenderer.invoke('friend:msgs', uid),
@@ -267,7 +250,6 @@ contextBridge.exposeInMainWorld('api', {
 
   // 守护（强制模式）
   guardInfo: () => ipcRenderer.invoke('guard:info'),
-  guardAttemptStatus: () => ipcRenderer.invoke('guard:attemptStatus'),
   guardSetup: (info) => ipcRenderer.invoke('guard:setup', info),
   /* 忘记守护密码：三重保险 */
   guardForgotInfo: () => ipcRenderer.invoke('guard:forgotInfo'),
@@ -283,7 +265,6 @@ contextBridge.exposeInMainWorld('api', {
   guardMailSet: (cfg) => ipcRenderer.invoke('guard:mailSet', cfg),
   guardMailTest: () => ipcRenderer.invoke('guard:mailTest'),
   guardSetLists: (payload) => ipcRenderer.invoke('guard:setLists', payload),
-  guardSetEnforceLevel: (payload) => ipcRenderer.invoke('guard:setEnforceLevel', payload),
   guardToggle: (payload) => ipcRenderer.invoke('guard:toggle', payload),
   guardProcesses: () => ipcRenderer.invoke('guard:processes'),
   guardAdminRestart: () => ipcRenderer.invoke('guard:adminRestart'),

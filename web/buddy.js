@@ -90,7 +90,10 @@
       + '.pqb-stage:active{cursor:grabbing}'
       + '.pqb-stage canvas{display:block;width:100%;height:100%;border-radius:12px}'
       + '#pqb-fab .pqb-stage canvas{border-radius:50%}'
-      + '.pqb-fallback{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:30px;filter:saturate(.9)}'
+      + '.pqb-fallback{position:absolute;inset:0;z-index:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--pqb-teal);pointer-events:none;filter:saturate(.9)}'
+      + '.pqb-fallback svg{width:76%;height:76%;display:block}'
+      + '.pqb-stage .pqb-gl{position:relative;z-index:1}'
+      + '.pqb-stage.gl-ready .pqb-fallback{display:none}'
       + '.pqb-stage.fab{width:58px;height:58px}'
       + '#pqb-fab .pqb-stage{width:56px;height:56px}'
       /* 面板：和软件面板同款圆角 / 描边 / 阴影 */
@@ -255,8 +258,9 @@
       + '.pqb-taunt-cols b{font-size:10.5px;color:var(--pqb-teal)}'
       + '.pqb-taunt-cols ul{margin:3px 0 0;padding-left:14px}'
       + '.pqb-taunt-cols li{font-size:10.5px;color:var(--pqb-dim);line-height:1.45;margin:2px 0}'
-      + '#pqb-fab{display:none !important;pointer-events:none !important}'
-      + '#pqb-panel{bottom:18px !important}';
+      /* 旧构建包里曾有 #pqb-fab{display:none!important} 把整个头像藏掉。
+         没弹窗时必须强行恢复；弹窗期间仍让路（上面 .pq-modal-open 规则优先）。 */
+      + 'body:not(.pq-modal-open) #pqb-fab{display:flex!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}';
     var st = document.createElement('style');
     st.id = STYLE_ID;
     st.textContent = css;
@@ -267,7 +271,11 @@
    * 画布交给 buddy3d.js 现场建模渲染（参数曲面 + 光照），这里只留一个 canvas */
 
   function cactusDOM(scaleCls) {
-    return '<div class="pqb-stage ' + (scaleCls || '') + '"><canvas class="pqb-gl"></canvas></div>';
+    /* 3D 画布底下永远垫一张线稿阿刺：WebGL 起不来、驱动黑屏、画布透明时
+       也还能看见一个明确的头像，而不是一个空白玻璃球。3D 真画出来后再隐藏它。 */
+    return '<div class="pqb-stage ' + (scaleCls || '') + '">'
+      + '<div class="pqb-fallback">' + SKIN_MARK + '</div>'
+      + '<canvas class="pqb-gl"></canvas></div>';
   }
 
   function setMood(m, holdMs) {
@@ -3354,6 +3362,7 @@
     var fab = document.createElement('div');
     fab.id = 'pqb-fab';
     fab.title = '阿刺 Pro · 点我聊两句（按住可拖到任意位置）';
+    fab.setAttribute('aria-label', '阿刺头像：点开聊天，按住可拖动');
     fab.innerHTML = cactusDOM('fab') + '<div class="pqb-badge">!</div>';
     document.body.appendChild(fab);
 
@@ -3448,20 +3457,12 @@
       } catch (e) { gl3d = gl3dFab = null; }
       if (gl3d) { gl3d.setMood(mood); gl3d.setRotY(rotY); gl3d.pause(); }
       if (gl3dFab) { gl3dFab.setMood(mood); gl3dFab.setRotY(rotY); }
-      /* 没有 WebGL 时退回一个静态线稿剪影（阿刺专属 SVG，不用系统 Emoji） */
-      if (!gl3d && !gl3dFab) {
-        var cactusSVG = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter">'
-          + '<g transform="rotate(-7 20 22)">'
-          + '<rect x="15.5" y="9.5" width="9" height="23.5" rx="3.4"/>'
-          + '<path d="M24.5 21.5h4.2a2.6 2.6 0 0 1 2.6 2.6v2.4a2.6 2.6 0 0 1-2.6 2.6h-4.2"/>'
-          + '<path d="M15.5 26.5h-4a2.6 2.6 0 0 1-2.6-2.6v-3a2.6 2.6 0 0 1 2.6-2.6h4"/>'
-          + '<path d="M15.5 13.5l-2.4-.6M15.5 30.5l-2.4.6M24.5 12.5l2.4-.6M24.5 30.5l2.4.6M18 9.5V7M22 9.5V7"/>'
-          + '<path d="M19 17.4h1.6M22.4 17.4H24"/>'
-          + '</g></svg>';
-        document.querySelectorAll('.pqb-stage').forEach(function (st) {
-          st.innerHTML = '<div class="pqb-fallback" style="color:#5a6470">' + cactusSVG + '</div>';
-        });
-      }
+      /* 3D 真出图后收起线稿兜底；只成功一半时，另一半继续显示兜底，绝不出现空白头像。
+         用 setTimeout 等一帧，避免画布还没画就把兜底藏了。 */
+      setTimeout(function () {
+        if (gl3dFab) { var sf = fab.querySelector('.pqb-stage'); if (sf) sf.classList.add('gl-ready'); }
+        if (gl3d) { var sp = panel.querySelector('.pqb-stage'); if (sp) sp.classList.add('gl-ready'); }
+      }, 400);
       /* 跟随软件明暗主题换配色 */
       var appEl = document.getElementById('app');
       if (appEl && window.MutationObserver) {

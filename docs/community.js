@@ -23,7 +23,7 @@
     title.textContent = snap.skinEmoji + ' ' + snap.skinName + ' · ' + snap.name;
     var meta = document.createElement('div');
     meta.textContent = '心情：' + ({ idle: '发呆', happy: '得意', angry: '炸毛', smirk: '冷笑', sideeye: '冷眼旁观', disappointed: '失望' }[snap.mood] || snap.mood)
-      + ' ｜ 🔥 ' + snap.streak + ' 天 ｜ Lv.' + snap.level + ' ｜ 积分 ' + snap.points;
+      + ' ｜ 🔥 ' + snap.streak + ' 天 ｜ Lv.' + snap.level + ' ｜ 里程 ' + snap.points;
     var line = document.createElement('div');
     line.className = 'pq-soc-line';
     line.textContent = '“' + (snap.line || '别得瑟，阿刺看着呢。') + '”';

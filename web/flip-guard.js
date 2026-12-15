@@ -39,7 +39,7 @@ window.FlipGuard = (function () {
   const REASONS = ['AI 误判', '上下文误解', '漏看关键信息', '确实是玩笑/反讽'];
 
   let st = { v: 1, firstAt: 0, flips: [], day: { date: '', n: 0 }, lockUntil: 0, pen: { date: '', n: 0 } };
-  let ctx = { score: 100, blockUntil: 0, fishRatio: 0 }; // 由主界面每次翻案前注入
+  let ctx = { score: 100, blockUntil: 0, fishRatio: 0, eligible: 0 }; // 由主界面每次翻案前注入
   let lastAt = 0;
 
   function today() {
@@ -120,6 +120,7 @@ window.FlipGuard = (function () {
     if (typeof o.score === 'number') ctx.score = o.score;
     if (typeof o.blockUntil === 'number') ctx.blockUntil = o.blockUntil;
     if (typeof o.fishRatio === 'number') ctx.fishRatio = Math.max(0, Math.min(1, o.fishRatio));
+    if (typeof o.eligible === 'number') ctx.eligible = Math.max(0, Math.floor(o.eligible));
   }
 
   /* ---------------- 本地轻量过滤（明显垃圾不进服务器/训练集） ---------------- */
@@ -291,6 +292,16 @@ window.FlipGuard = (function () {
     const vs = (f.votes || []).filter((v) => typeof v.agree === 'boolean');
     return { yes: vs.filter((v) => v.agree).length, no: vs.filter((v) => !v.agree).length };
   }
+  /* 翻案通过必须 50% 以上的人认可。
+     传入 eligible（房间里有资格投票的人数）时：认可人数 ≥ 半数才通过（yes/eligible ≥ 0.5，且至少 1 票）。
+     未传 eligible 时退化为「赞成多于反对」（兼容单机/测试）。 */
+  function peerApproved(pv, eligible) {
+    const yes = Number(pv && pv.yes) || 0;
+    const no = Number(pv && pv.no) || 0;
+    if (yes < 1) return false;
+    if (Number.isFinite(eligible) && eligible > 0) return yes / eligible >= 0.5 && yes > no;
+    return yes > no;
+  }
 
   function addPeerVote(id, voter, agree) {
     const f = st.flips.find((x) => x.id === id);
@@ -345,7 +356,7 @@ window.FlipGuard = (function () {
     const pv = peerVotes(f);
     const cooled = Date.now() - f.at >= COOL_MS;
     let via = '';
-    if (pv.yes >= 1 && pv.yes > pv.no) via = 'room';
+    if (peerApproved(pv, ctx.eligible)) via = 'room';
     else if (peer >= 1) via = 'peer';
     else if (cooled) via = 'cool';
     if (!via) {
@@ -448,6 +459,7 @@ window.FlipGuard = (function () {
     pendingList,
     addPeerVote,
     confirm,
+    peerApproved,
     reject,
     onFishEvidence,
     audit,

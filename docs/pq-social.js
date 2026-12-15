@@ -164,7 +164,7 @@
     return [
       '【PlanQuest · 今日阿刺】' + s.date,
       s.skinEmoji + ' ' + s.skinName + ' · ' + s.name + ' ｜ 心情：' + moodText(s.mood),
-      '🔥 连击 ' + s.streak + ' 天 ｜ Lv.' + s.level + ' ｜ 积分 ' + s.points,
+      '🔥 连击 ' + s.streak + ' 天 ｜ Lv.' + s.level + ' ｜ 里程 ' + s.points,
       '它说：' + lineOf(s),
       '—— 带刺、记仇、偶尔背锅',
     ].join('\n');
@@ -188,7 +188,7 @@
     var mMood = raw.match(/心情[：:]\s*([^\s｜|\r\n]+)/);
     var mStreak = raw.match(/连击\s*(\d+)\s*天/);
     var mLevel = raw.match(/Lv\.?\s*(\d+)/i);
-    var mPoints = raw.match(/积分\s*(-?\d+)/);
+    var mPoints = raw.match(/里程\s*(-?\d+)|积分\s*(-?\d+)/);
     var mLine = raw.match(/它说[：:]\s*([^\r\n]+)/);
     var mName = raw.match(/·\s*([^\s·｜|]+)\s*｜\s*心情/);
     var skinId = mSkin ? (idByLabel[mSkin[1]] || '') : '';
@@ -200,7 +200,7 @@
       mood: mMood ? mMood[1] : 'idle',
       streak: mStreak ? Number(mStreak[1]) : 0,
       level: mLevel ? Number(mLevel[1]) : 0,
-      points: mPoints ? Number(mPoints[1]) : 0,
+      points: mPoints ? Number(mPoints[1] || mPoints[2]) : 0,
       line: mLine ? mLine[1] : '',
       source: '刺窝',
     });
@@ -295,7 +295,7 @@
     ctx.fillText(s.name + ' ｜ 心情：' + moodText(s.mood), 72, 274);
     ctx.font = '600 28px "Microsoft YaHei", sans-serif';
     ctx.fillStyle = '#ffcf8a';
-    ctx.fillText('🔥 ' + s.streak + ' 天    Lv.' + s.level + '    积分 ' + s.points, 72, 330);
+    ctx.fillText('🔥 ' + s.streak + ' 天    Lv.' + s.level + '    里程 ' + s.points, 72, 330);
     ctx.fillStyle = '#ffffff';
     ctx.font = '400 30px "Microsoft YaHei", sans-serif';
     wrap(ctx, '“' + lineOf(s) + '”', 72, 405, 810, 44, 2);
@@ -462,7 +462,7 @@
       + '<div class="stage"><div class="stage3d" style="--pqb-teal:' + engine.theme + '"><canvas id="petc"></canvas>'
       + '<svg class="pet" id="petsvg" viewBox="0 0 180 180"><g id="spikes"></g><circle cx="90" cy="96" r="52" fill="' + skin + '"/><circle cx="72" cy="88" r="5" fill="#fff"/><circle cx="108" cy="88" r="5" fill="#fff"/><path d="M70 116 Q90 ' + (engine.moodScore > 60 ? '132' : '104') + ' 110 116" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></svg></div>'
       + '<div style="font-size:14px">心情：' + escHtml(moodText(s.mood)) + '</div><div class="bar"><i></i></div>'
-      + '<div class="stats">🔥 ' + escHtml(s.streak) + ' 天 · Lv.' + escHtml(s.level) + ' · 积分 ' + escHtml(s.points) + '</div></div>'
+      + '<div class="stats">🔥 ' + escHtml(s.streak) + ' 天 · Lv.' + escHtml(s.level) + ' · 里程 ' + escHtml(s.points) + '</div></div>'
       + '<div class="chat" id="chat"></div><div class="row"><input id="txt" placeholder="跟阿刺说点什么，做好被扎的准备"><button id="send">发送</button></div>'
       + '<details><summary>⚙️ 接入 AI 大脑（可选，留接口）</summary><div class="tip">不填也能聊，走离线规则。填 Key 后走你自己的兼容接口，Key 只存在这个 HTML 里，泄露自负。</div>'
       + '<input id="ep" placeholder="接口地址（OpenAI 兼容）"><input id="key" type="password" placeholder="API Key"><button id="save">保存</button></details>'
@@ -567,7 +567,7 @@
       return issueNewUrl(
         '[反馈] 阿刺状态有点不对劲',
         ['【阿刺证据】', '- 版本：v' + version, '- 系统：' + ua, '- 皮肤：' + s.skinName + '（' + (s.skinId || '未选') + '）',
-          '- 心情：' + moodText(s.mood), '- 连击：' + s.streak + ' 天 / 积分：' + s.points, '',
+          '- 心情：' + moodText(s.mood), '- 连击：' + s.streak + ' 天 / 里程：' + s.points, '',
           '【出了什么问题】', '（把操作步骤写这儿，别只写“用不了”）'].join('\n')
       );
     }
@@ -688,7 +688,7 @@
     var title = d.createElement('b');
     title.textContent = s.skinEmoji + ' ' + s.skinName + ' · ' + s.name;
     var meta = d.createElement('div');
-    meta.textContent = '心情：' + moodText(s.mood) + ' ｜ 🔥 ' + s.streak + ' 天 ｜ Lv.' + s.level + ' ｜ 积分 ' + s.points;
+    meta.textContent = '心情：' + moodText(s.mood) + ' ｜ 🔥 ' + s.streak + ' 天 ｜ Lv.' + s.level + ' ｜ 里程 ' + s.points;
     var line = d.createElement('div');
     line.className = 'pq-soc-line';
     line.textContent = '“' + lineOf(s) + '”';
@@ -824,7 +824,7 @@
       api.aciAction(c.action, { fromChat: true }).then(function (r) {
         say(r && r.ok ? ((r.message || c.verb + '成功') + ' 它大人赏脸了。') : ((r && r.message) || '它不领情，试试别的办法。'));
         if (r && r.ok) snapshot(true).then(function (s) { paint(s); refreshCareLabel(); });
-      }).catch(function () { say('照料没成功，八成是积分不够或被锁了。'); });
+      }).catch(function () { say('照料没成功，八成是里程不够或被锁了。'); });
     });
     /* 外派：限时 / 永久；访客斗嘴；到期返回 */
     function companionOp(op, payload) {

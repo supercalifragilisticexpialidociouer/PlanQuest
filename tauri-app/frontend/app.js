@@ -1409,6 +1409,7 @@ function renderToday() {
     <div class="view-head">
       <div class="view-title">${greeting()} </div>
       <div class="view-sub">${dateStr}${total ? ` · 今天还有 ${total - done} 项待完成` : ' · 今天没有安排，去「计划」里添加一个吧'}</div>
+      ${total ? '<button class="btn small smart-sched-btn" id="smart-sched" title="用 v5.8 引擎排今天的计划，排不下会给谈判方案">智能排期</button>' : ''}
     </div>
     ${(() => {
       try {
@@ -1507,6 +1508,10 @@ function renderToday() {
   if (addBtn) addBtn.onclick = () => openPlanForm();
   const fabAdd = $('#fab-add');
   if (fabAdd) fabAdd.onclick = () => openPlanForm();
+  const smartSched = $('#smart-sched');
+  if (smartSched) smartSched.onclick = () => {
+    if (window.PQScheduleUI && window.PQScheduleUI.open) window.PQScheduleUI.open();
+  };
   renderTaskPool();
   bindTodayActions();
   bindCogReview();
@@ -1915,6 +1920,32 @@ function hexBg(hex) {
 
 let draft = null;
 
+/* 计划放行软件：名称:分钟（≤60）的格式化与解析。旧数据 allowProcs 是字符串数组。 */
+function formatProcsWithMinutes(draft) {
+  const names = Array.isArray(draft && draft.allowProcs) ? draft.allowProcs : [];
+  const mins = (draft && draft.allowProcMinutes) || {};
+  return names.map((n) => {
+    const v = mins[n] != null ? mins[n] : mins[String(n).replace(/\.exe$/i, '')];
+    return v != null ? n + ':' + v : String(n);
+  }).join(', ');
+}
+function parseProcsWithMinutes(raw) {
+  const names = [], minutes = Object.create(null);
+  String(raw || '').split(/[,，;；\s]+/).forEach((tok) => {
+    const t = tok.trim();
+    if (!t) return;
+    const m = /^(.*?):(\d{1,3})$/.exec(t);
+    let name = t, min = null;
+    if (m) { name = m[1].trim(); min = Math.max(1, Math.min(60, Number(m[2]) || 60)); }
+    name = name.replace(/\.exe$/i, '');
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (!names.some((x) => x.toLowerCase() === key)) names.push(name);
+    if (min != null) minutes[name] = min;
+  });
+  return { names: names.slice(0, 12), minutes };
+}
+
 function openPlanForm(plan, contractId) {
   // 契约任务创建后不可修改：任何路径试图编辑都直接挡回（主进程还有第二道）
   if (plan && plan.contract) {
@@ -2003,9 +2034,9 @@ function openPlanForm(plan, contractId) {
         <select class="select" id="f-procs-pick" style="margin-bottom:8px">
           <option value="">从运行中的应用选择…</option>
         </select>
-        <input class="input" id="f-procs" maxlength="120" placeholder="例如：chrome, wechat, vscode（逗号分隔）"
-          value="${esc((draft.allowProcs || []).join(', '))}"/>
-        <div class="form-hint">计划时段内放行这些软件，累计使用不超过 <b>1 小时</b>；用满后按普通软件处理。<br/>不能与黑名单 / 灰名单重叠，重叠的会被自动剔除。<br/>只有这里<b>新增非白名单普通软件</b>时才扣 10 里程；改标题、时间、星期不扣分。
+        <input class="input" id="f-procs" maxlength="160" placeholder="例如：chrome:30, wechat:60（软件:分钟，上限60）"
+          value="${esc(formatProcsWithMinutes(draft))}"/>
+        <div class="form-hint">计划时段内放行这些软件，可给每个软件设时长（写 <b>软件名:分钟</b>，1~60，缺省或超上限按 60 分钟）。<br/>某软件用满自己的额度后，放行立即失效、回归普通软件规则并弹提示，守护页「惩罚规则」能看到每个进程还剩多少分钟。<br/>不能与黑名单 / 灰名单重叠；只有<b>新增非白名单普通软件</b>才扣 10 里程。
         </div>
       </div>
       ${contract || plan ? '' : '<div class="form-row"><label class="form-label">或者 · 从链接创建</label>' +
@@ -2127,11 +2158,9 @@ function openPlanForm(plan, contractId) {
         return;
       }
     }
-    const allowProcs = ($('#f-procs', mask).value || '')
-      .split(/[,，;；\s]+/)
-      .map((x) => x.trim().replace(/\.exe$/i, ''))
-      .filter(Boolean)
-      .slice(0, 12);
+    const parsedProcs = parseProcsWithMinutes($('#f-procs', mask).value || '');
+    const allowProcs = parsedProcs.names;
+    const allowProcMinutes = parsedProcs.minutes;
     const when = $('#f-when .sel', mask)?.dataset.v === 'boot' ? 'boot' : 'time';
     const planPayload = {
       id: draft.id || undefined,
@@ -2145,6 +2174,7 @@ function openPlanForm(plan, contractId) {
       days,
       needConfirm: !!$('#f-confirm .sel', mask),
       allowProcs,
+      allowProcMinutes,
       enabled: draft.enabled,
       contract: draft.contract || undefined,
       createdAt: draft.createdAt,
@@ -3080,6 +3110,7 @@ function renderStudy() {
           <span class="room-live-tag ${room.type === 'fun' ? 'fun' : ''}">${room.type === 'fun' ? '娱乐房' : '● 直播中'}</span>
           <span>房间码 <b>${esc(room.code || '')}</b>${room.isHost ? ` · 房主IP ${esc(room.ip || '')}` : ''} · 同一 WiFi 输入即可加入</span>${room.type === 'fun' ? `<span class="fun-left" id="fun-left">--:--</span>` : ''}
         </div>${muteSelf ? `<div class="mute-banner" id="mute-banner">你已被禁言：${esc(muteSelf.reason || '违反房间规则')} · 剩余 <b id="mute-left">--</b></div>` : ''}
+        ${(() => { const M = window.ChatMod; const mid = (state && state.room && state.room.myId) || 'me'; const bl = (M && M.blackboxLeft) ? M.blackboxLeft(mid) : 0; return bl > 0 ? `<div class="bb-banner" id="bb-banner">你在单人小黑屋里：消息只有自己看得见 · 冷静期剩余 <b id="bb-left">--</b><button class="btn small" id="bb-restore" style="margin-left:10px">承诺恢复</button></div>` : ''; })()}
         <div class="member-grid" id="member-grid"></div>
         <div class="cam-strip" id="cam-strip"></div>
         <div class="scr-strip" id="scr-strip"></div>
@@ -3187,6 +3218,18 @@ function renderStudy() {
 }
 
 function bindStudyView(room) {
+  /* 单人小黑屋：本人承诺后提前恢复（软恢复，禁言计数归零给一次改过机会） */
+  $('#bb-restore') && ($('#bb-restore').onclick = async () => {
+    const ok = await confirmDialog('承诺恢复发言？', '承诺遵守频道规则后提前离开小黑屋。禁言计数会归零，但再攒够 10 次仍会重新进屋。');
+    if (!ok) return;
+    const M = window.ChatMod;
+    const mid = (state && state.room && state.room.myId) || 'me';
+    if (M && M.restoreBlackbox) M.restoreBlackbox(mid);
+    toast('已恢复发言', '这次给你一次机会，别再刷屏或骂人了。');
+    if (funTickTimer) { clearInterval(funTickTimer); funTickTimer = null; }
+    renderStudy();
+  });
+
   // 番茄钟
   $('#pomo-start') && ($('#pomo-start').onclick = () => pomoStart());
   $('#pomo-pause') && ($('#pomo-pause').onclick = () => (pomo.timer ? pomoPause() : pomoResume()));
@@ -3257,7 +3300,7 @@ function bindStudyView(room) {
         if (typeof api.roomChat === 'function') {
           api.roomChat(`复核意见 #${fid}:${vote}`).catch(() => {});
           v.disabled = true;
-          toast('已投票', vote === 'agree' ? '认可这条翻案（≥1 票即转正）' : '不认可（2 票以上否决会直接作废）');
+          toast('已投票', vote === 'agree' ? '认可这条翻案（需过半认可才转正）' : '不认可（2 票以上否决会直接作废）');
         }
         return;
       }
@@ -3446,7 +3489,7 @@ function bindStudyView(room) {
       if (!text && !hasLink) return;
 
       /* 频道秩序：先看「有没有资格说」，再看「说的是什么」。
-         禁言是房间级的，不直接写信誉分账本；被禁言三次 → 单人小黑屋（只有自己看得见）。 */
+         禁言是房间级的，不直接写信誉分账本；被禁言十次以上（累犯）→ 单人小黑屋（只有自己看得见）。 */
       const mod = window.ChatMod;
       const mid = (state && state.room && state.room.myId) || 'me';
       if (mod) {
@@ -3463,11 +3506,36 @@ function bindStudyView(room) {
           alaScold('mute', `还剩 ${Math.ceil(left / 60e3)} 分钟`);
           return { ok: false, message: '禁言中' };
         }
+        /* 单人小黑屋（累犯）：消息只有自己看得见；冷静期满自动恢复，或本人承诺提前恢复 */
+        if (mod.isBlackboxed && mod.isBlackboxed(mid)) {
+          const bbLeft = mod.blackboxLeft ? mod.blackboxLeft(mid) : 0;
+          input.value = '';
+          pushChat({ sys: true, text: `【仅你可见 · 单人小黑屋】${text || '（转发内容）'}` });
+          toast('你在单人小黑屋里', '这条只有你自己看得见。' + (bbLeft > 0 ? `冷静期还剩约 ${Math.ceil(bbLeft / 3600e3)} 小时；` : '') + '在下方点「承诺恢复」可提前出来。', true);
+          if (typeof currentView !== 'undefined' && currentView === 'study') renderStudy();
+          return { ok: false, message: '小黑屋中' };
+        }
+        /* 团规（投票通过的生效约束）：真实限制发言，命中就地拦下 */
+        if (window.PQLegionBylaws && typeof govCache !== 'undefined' && govCache && Array.isArray(govCache.bylaws) && govCache.bylaws.length) {
+          const BL = window.PQLegionBylaws;
+          const hits = BL.check(govCache.bylaws, {
+            text,
+            recent: myRecent,
+            hasPlan: !!(state && Array.isArray(state.plans) && state.plans.some((p) => p && !p.done)),
+          });
+          if (hits) {
+            input.value = '';
+            if (hits.minutes > 0 && mod.mute) mod.mute(mid, hits.minutes, hits.reason);
+            toast('团规限制', hits.reason + (hits.minutes > 0 ? `（禁言 ${hits.minutes} 分钟）` : ''), true);
+            alaScold('mute', hits.reason);
+            return { ok: false, message: hits.reason };
+          }
+        }
         if (text) {
           const r = mod.scan(text, myRecent);
           if (r.level === 'mute') {
             mod.mute(mid, r.minutes, r.reason);
-            toast(`已禁言 ${r.minutes} 分钟`, r.reason + ' · 三次以上会进单人小黑屋（只有你自己看得见）', true);
+            toast(`已禁言 ${r.minutes} 分钟`, r.reason + ' · 累计十次以上会进单人小黑屋（只有你自己看得见）', true);
             alaScold('mute', `${r.reason} · 禁言 ${r.minutes} 分钟`);
             api.roomChat(`有人因${r.reason}被禁言 ${r.minutes} 分钟`).catch(() => {});
             return { ok: false, message: r.reason };
@@ -5403,13 +5471,19 @@ function handleReputationMsg(msg) {
   }
 }
 
-/* 房间公投回执：复核意见 #<flipId>:agree / deny —— 取多数，≥1 认可即转正 */
+/* 房间公投回执：复核意见 #<flipId>:agree / deny —— 须房间 50% 以上成员认可才转正 */
 function handleRoomVoteMsg(msg) {
   const m = /^复核意见 #([a-z0-9]+):(agree|deny)/i.exec(String((msg && msg.text) || '').trim());
   if (!m || !window.FlipGuard || !window.AITrain) return;
   const me = (state && state.room && state.room.myId) || '';
   const voter = msg.memberId || msg.from || 'anon';
   if (voter && voter === me) return; // 自己那一票不算
+  /* 翻案须房间 50% 以上的人认可：分母 = 有资格投票的其他成员数 */
+  const eligible = (roomMembers || []).filter((x) => {
+    const id = x && (x.id || x.name);
+    return id && id !== me && !String(x.name || '').replace(/（我）$/, '').trim().match(/^$/);
+  }).length;
+  if (typeof FlipGuard.setContext === 'function') FlipGuard.setContext({ eligible });
   const r = FlipGuard.addPeerVote(m[1], voter, m[2] === 'agree');
   if (!r.ok) return;
   if (r.status === 'rollback') {
@@ -5417,7 +5491,7 @@ function handleRoomVoteMsg(msg) {
     if (info && info.sampleId) AITrain.setSampleStatus(info.sampleId, 'rollback');
     toast('房间复核：翻案被否', `认可 ${r.yes} · 不认可 ${r.no}，样本已作废`, true);
     creditEvt('flip_bad', '翻案被房间多数否决');
-  } else if (r.yes >= 1 && r.yes > r.no) {
+  } else if (FlipGuard.peerApproved && FlipGuard.peerApproved(r, eligible || undefined)) {
     const c = FlipGuard.confirm(m[1]);
     if (c.ok) {
       if (c.sampleId) AITrain.setSampleStatus(c.sampleId, c.status || 'confirmed');
@@ -5463,7 +5537,9 @@ function startFunTick() {
   const room = state?.room || {};
   const needFun = roomJoined && room.type === 'fun' && room.funEndsAt;
   const needMute = !!muteSelf;
-  if (!needFun && !needMute) return;
+  const bbMid = (state && state.room && state.room.myId) || 'me';
+  let needBB = !!(window.ChatMod && window.ChatMod.blackboxLeft && window.ChatMod.blackboxLeft(bbMid) > 0);
+  if (!needFun && !needMute && !needBB) return;
   const tick = () => {
     if (needFun && $('#fun-left')) {
       const left = Math.max(0, room.funEndsAt - Date.now());
@@ -5481,6 +5557,18 @@ function startFunTick() {
     if (muteSelf && $('#mute-left')) {
       const left = Math.max(0, Math.ceil((muteSelf.until - Date.now()) / 1000));
       $('#mute-left').textContent = `${Math.floor(left / 60)} 分 ${left % 60} 秒`;
+    }
+    const M = window.ChatMod;
+    const bbLeft = (M && M.blackboxLeft) ? M.blackboxLeft(bbMid) : 0;
+    if (bbLeft > 0 && $('#bb-left')) {
+      const hrs = Math.floor(bbLeft / 3600e3);
+      const mins = Math.ceil((bbLeft % 3600e3) / 60e3);
+      $('#bb-left').textContent = `${hrs} 小时 ${mins} 分`;
+    } else if (needBB && bbLeft <= 0) {
+      /* 冷静期自然结束 → 恢复渲染 */
+      if (currentView === 'study') renderStudy();
+      toast('小黑屋已自动恢复', '冷静期结束，可以正常发言了。');
+      needBB = false;
     }
   };
   tick();
@@ -6161,9 +6249,12 @@ async function renderGuard() {
       <div class="set-row"><div class="set-info"><div class="st">唯一会扣里程的计划操作</div><div class="sd">计划里<b>新放行非白名单普通软件</b>扣 10 里程（修改标题 / 时间 / 星期、只放行白名单软件、暂停、重新启用、删除，全部不扣分）。</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">计划内需要的软件</div><div class="sd">计划里可以指定放行的进程，计划时段内可用；同一进程累计不超过 1 小时，用满后按普通软件处理。不能与黑/灰名单重叠。</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">里程为负 → 名单升级</div><div class="sd">强制模式下，里程变成负数时灰名单升级为黑名单、普通非白名单软件升级为灰名单、计划放行的普通进程全部禁用；里程转正后自动恢复。负分期间可在上方把灰名单软件兑换成临时计划（每项每天最多 30 分钟，第二天删除）。</div></div></div>
-      <div class="set-row"><div class="set-info"><div class="st">计划放行额度</div><div class="sd">${
+      <div class="set-row"><div class="set-info"><div class="st">计划放行额度（每个进程剩余分钟）</div><div class="sd">${
         Object.entries((g.planUsage && g.planUsage.remain) || {})
-          .map(([k, v]) => `${esc(k)} 剩余 ${v} 分钟`)
+          .map(([k, v]) => {
+            const total = (g.planUsage.budgets && g.planUsage.budgets[k]) || 60;
+            return `${esc(k)} 剩 ${v}/${total} 分钟`;
+          })
           .join(' · ') || '当前没有正在使用的计划放行软件（每个进程上限 60 分钟）'
       }</div></div></div>
       <div class="set-row"><div class="set-info"><div class="st">当前忽略计数</div><div class="sd">${Object.entries(g.strikes || {}).map(([k, v]) => `${esc(planName(k))}：${v} 次`).join(' · ') || '暂无忽略记录'}</div></div></div>
@@ -6880,7 +6971,7 @@ async function openContractProjectForm(preset) {
         </div>
         <div class="cp-hint">项目从今天开始，持续所选天数。子任务会出现在「今日」（金边），
         每天没全部完成就按完成度扣钱（最高 ¥<span id="cp-stake-v">10</span>/天）。
-        <b>项目与子任务到期前都不可删除</b>；创建任务不扣里程。
+        <b>项目与子任务到期前都不可删除</b>；子任务若新增了「计划内需要的软件」（非白名单），与普通计划一样扣 10 里程。
         <br/>拆成每天能做完的一小步，比只写一个远大目标更容易坚持。</div>
       </div>
       <div class="modal-btns">
@@ -7211,16 +7302,9 @@ function mirrorIcon() {
 }
 
 /* 认知档案数据：一次读齐，进页面就算（派生进页面算，不缓存）。 */
-function mirrorApi() {
-  /* 桌面端 preload 的 window.api 是 contextBridge 只读对象，认知档案这类纯本地接口
-     补不进去；api-bridge.js 已把完整桥对象挂到 window.PQBridge，从这里取。
-     web / 安卓没有只读桥，则照常用 api。 */
-  var B = (typeof window !== 'undefined' && window.PQBridge) || null;
-  return (B && typeof B.mirrorInfo === 'function') ? B : (window.api || api);
-}
 async function mirrorData() {
-  if (typeof mirrorApi().mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
-  try { return await mirrorApi().mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+  if (typeof api.mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
+  try { return await api.mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
 }
 
 function renderMe() {
@@ -7405,7 +7489,7 @@ function bindMirrorUI(root) {
         if (kind === 'me') { const r = await api.meExport('user_profile'); toast(r && r.ok ? '已导出 .pqme' : '导出取消', (r && r.reason) || '', !(r && r.ok)); }
         else if (kind === 'plan') { await planFileExport(); }
         else if (kind === 'pqc') { toast('请在阿刺面板点「导出阿刺」拿 .pqc', '那里能导出完整可导回的配置', false); }
-        else if (kind === 'html') { const r = await mirrorApi().mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
+        else if (kind === 'html') { const r = await api.mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
       } catch (e) { toast('导出失败', String(e && e.message || e), true); }
     };
   });
@@ -7439,7 +7523,7 @@ function bindMirrorUI(root) {
     }
     const ans = await mirrorQuiz('重新校准阿刺。', '三道题，改它怎么看你现在。', showCur);
     if (!ans) return;
-    const r = await mirrorApi().mirrorCalibrate(ans, 'manual_recalibrate');
+    const r = await api.mirrorCalibrate(ans, 'manual_recalibrate');
     if (r && r.ok) { toast('校准好了', '档位 ' + r.scored.tone + ' · 风险 ' + r.scored.risk, false); renderMe(); }
     else toast('校准失败', (r && r.reason) || '', true);
   };
@@ -7448,7 +7532,7 @@ function bindMirrorUI(root) {
     const info = await mirrorData();
     const yes = await confirmDialog('撤销上次校准？', '会把档位和风险取向退回上一次的值。走 v5.7 撤销语义。');
     if (!yes) return;
-    const r = await mirrorApi().mirrorUndo(info.declaration && info.declaration.logId);
+    const r = await api.mirrorUndo(info.declaration && info.declaration.logId);
     toast(r && r.ok ? '已撤销' : '撤销失败', (r && r.reason) || '', !(r && r.ok));
     if (r && r.ok) renderMe();
   };
@@ -7484,7 +7568,71 @@ async function maybeOnboardingQuiz() {
   try { localStorage.setItem(KEY, '1'); } catch (_) {}
   const ans = await mirrorQuiz('先认识一下。', '三道题，给阿刺一个初始档位。可跳过。', '');
   if (!ans) return; // 跳过/取消：不写声明，用默认档位
-  try { await mirrorApi().mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
+  try { await api.mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
+}
+
+/* 自适应节奏面板：显示当前负荷档 / 最近变更，重算与撤销走真实接口。
+   桌面端 window.api 只读，纯本地方法从 window.PQBridge 回退。 */
+function adaptiveApi() {
+  const B = (typeof window !== 'undefined' && window.PQBridge) || null;
+  const pick = (name) => (B && typeof B[name] === 'function') ? B[name].bind(B)
+    : (typeof api[name] === 'function' ? api[name].bind(api) : null);
+  return {
+    history: pick('adaptiveHistory'),
+    recompute: pick('adaptiveRecompute'),
+    undo: pick('adaptiveUndo'),
+  };
+}
+function bindAdaptivePanel() {
+  const tag = $('#adaptive-level');
+  const hist = $('#adaptive-history');
+  const rBtn = $('#adaptive-recompute');
+  const uBtn = $('#adaptive-undo');
+  if (!tag || !hist || !rBtn || !uBtn) return;
+  const A = adaptiveApi();
+  const LV = { ample: '充裕', normal: '正常', strained: '吃紧', critical: '濒危' };
+  const fmt = (v) => {
+    try { const o = JSON.parse(v); return LV[o.level] || o.level || '—'; } catch (_) { return '—'; }
+  };
+  async function load() {
+    if (!A.history) { tag.textContent = '当前端不支持'; hist.textContent = ''; uBtn.disabled = true; rBtn.disabled = true; return; }
+    let r;
+    try { r = await A.history(); } catch (e) { hist.textContent = '读取失败'; return; }
+    if (!r || !r.ok) { hist.textContent = '暂无记录'; return; }
+    tag.textContent = LV[r.level] || r.level || '正常';
+    if (r.last) {
+      hist.innerHTML = '<div class="adaptive-hist-row">最近一次：<b>' + esc(fmt(r.last.before)) + ' → ' + esc(fmt(r.last.after))
+        + '</b> · ' + esc(r.last.reason || '自动调整') + ' · 共 ' + r.count + ' 次</div>';
+      uBtn.disabled = false;
+    } else {
+      hist.textContent = '还没有自动调整过。攒够样本后会按你的实际节奏调。';
+      uBtn.disabled = true;
+    }
+  }
+  load();
+  rBtn.onclick = async () => {
+    if (!A.recompute) return toast('当前端不支持', '', true);
+    rBtn.disabled = true;
+    try {
+      const r = await A.recompute();
+      toast(r && r.ok ? '算好了' : '重算失败', r && r.levelChange ? ('档位：' + (LV[r.levelChange.level] || r.levelChange.level)) : '', !(r && r.ok));
+      await load();
+    } catch (e) { toast('重算失败', String(e && e.message || e), true); }
+    rBtn.disabled = false;
+  };
+  uBtn.onclick = async () => {
+    if (!A.undo) return toast('当前端不支持', '', true);
+    let r;
+    try { r = await A.history(); } catch (_) {}
+    if (!r || !r.ok || !r.last) return toast('没有可撤销的调整', '', true);
+    const yes = await confirmDialog('撤销上次调整？', '会把负荷档退回上一次的值。只能撤最近一次，走 v5.7 撤销语义。');
+    if (!yes) return;
+    try {
+      const res = await A.undo(r.last.table, r.last.targetId);
+      toast(res && res.ok ? '撤销好了' : '撤销失败', res && res.reason || '', !(res && res.ok));
+      await load();
+    } catch (e) { toast('撤销失败', String(e && e.message || e), true); }
+  };
 }
 
 function renderSettings() {
@@ -7723,6 +7871,20 @@ function renderSettings() {
         </div>
         <div class="switch ${(state.adaptive && state.adaptive.pressureEnabled !== false) ? 'on' : ''}" data-pg-set="pressure"></div>
       </div>
+    </div>
+    <div class="panel" id="adaptive-panel">
+      <h3>自适应节奏</h3>
+      <div class="set-row">
+        <div class="set-info">
+          <div class="st">当前负荷档 <span class="adaptive-level-tag" id="adaptive-level">…</span></div>
+          <div class="sd">根据你最近的实际完成 / 延期 / 活动量自动调整，只管任务疏密和堡垒仪式参数，不碰信誉等级与黑白名单。至少攒够 30 条样本才启用。</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn small" id="adaptive-recompute">重新计算</button>
+          <button class="btn small ghost" id="adaptive-undo">撤销上次调整</button>
+        </div>
+      </div>
+      <div class="adaptive-history" id="adaptive-history">正在读调整记录…</div>
     </div>${renderShopPanel()}
 
     <div class="panel">
@@ -7806,7 +7968,7 @@ function renderSettings() {
     if (!Guide.isActive()) Guide.start();
   };
 
-  $('[data-pg-set]').forEach((el) => {
+  $$('[data-pg-set]').forEach((el) => {
     el.onclick = async () => {
       const on = !el.classList.contains('on');
       try { if (typeof api.pressureSetEnabled === 'function') await api.pressureSetEnabled(on); } catch (e) {}
@@ -7814,7 +7976,8 @@ function renderSettings() {
       if (typeof toast === 'function') toast(on ? '压力提示已开' : '压力提示已关', on ? '只在异常时提醒，不会打扰。' : '以后不再出现这类提示。', false);
     };
   });
-  $('[data-set]').forEach((el) => {
+  bindAdaptivePanel();
+  $$('[data-set]').forEach((el) => {
     el.onclick = async () => {
       const key = el.dataset.set;
       const turningOn = !el.classList.contains('on');
@@ -11288,7 +11451,7 @@ function govInnerHTML(cache) {
   const banLeft = Number(c.bannedUntil) > Date.now() ? ` · 乱发投票禁发起中（约 ${Math.ceil((c.bannedUntil - Date.now()) / 3600e3)} 小时）` : '';
   const canRoleVote = self.isHost || (Array.isArray(self.perms) && self.perms.includes('assign.ask'));
   const typeOpts = Object.keys(G.TYPES)
-    .filter((k) => (k === 'role' ? canRoleVote : true))
+    .filter((k) => (k === 'role' ? canRoleVote : true) && k !== 'bylaw' && k !== 'bylawRepeal')
     .map((k) => `<option value="${k}">${G.TYPES[k].name}</option>`)
     .join('');
   const roleOpts = G.ROLE_LIST.map((r) => `<option value="${r.id}">${r.icon} ${r.name}</option>`).join('');
@@ -11306,6 +11469,7 @@ function govInnerHTML(cache) {
     ${govElectionHTML(c)}
 
     ${govCollectiveHTML(c)}
+    ${govBylawsHTML(c)}
     ${govSandboxHTML(c)}
     ${
       c.evicted
@@ -11394,6 +11558,35 @@ function govCollectiveHTML(c) {
     </div></div>`;
 }
 
+/* 团规卡：立规/废除都必须投票通过才生效——团长只能发起提案，不能独断。
+   模板一键取用，也可自定义；生效团规真实约束发言。 */
+function govBylawsHTML(c) {
+  const B = window.PQLegionBylaws;
+  if (!B) return '';
+  const isHost = c.self && c.self.isHost;
+  const list = Array.isArray(c.bylaws) ? c.bylaws : [];
+  const kindOpts = B.kindList().map((k) => `<option value="${k.id}">${k.name}</option>`).join('');
+  const tplOpts = B.templateList().map((t) => `<option value="${t.id}">${t.name} — ${t.desc}</option>`).join('');
+  const rows = list.length
+    ? list.map((b) => `<div class="lg-row"><div class="lg-row-main">
+        <b>${esc((b.title || (B.KINDS[b.kind] && B.KINDS[b.kind].name) || b.kind))}</b>
+        <span class="sd">${esc(B.describe(b))} · 投票通过后生效</span>
+      </div><div class="lg-row-ops"><button class="btn small ghost" data-bl-repeal="${esc(b.id)}" title="废除同样必须投票">废除（投票）</button></div></div>`).join('')
+    : '<div class="sd">还没有生效的团规。团长可用模板或自定义发起立规投票，全团通过才生效。</div>';
+  return `
+    <div class="lg-form-t" style="margin-top:16px">团规 <span class="sd" style="font-weight:400">· 真实约束发言；立规与废除都必须投票通过</span></div>
+    ${rows}
+    ${isHost ? `<div class="lg-fields" style="margin-top:8px">
+      <select class="input" id="bl-kind">${kindOpts}</select>
+      <select class="input" id="bl-template"><option value="">— 用模板 —</option>${tplOpts}</select>
+      <input class="input" id="bl-title" maxlength="40" placeholder="团规名（自定义时填，如：考前静音）" />
+      <input class="input" id="bl-words" maxlength="120" placeholder="禁词（逗号分隔，仅「频道禁词」用）" />
+      <button class="btn" id="bl-propose">发起立规投票</button>
+      <div class="sd">团长只能发起提案，不能自己拍板生效；须全团投票过半同意。废除同理。</div>
+    </div>` : ''}
+  `;
+}
+
 /* 沙箱卡：收到别人的计划包后，24 小时内转正或删除 */
 function govSandboxHTML(c) {
   const sb = c.sandbox;
@@ -11468,6 +11661,43 @@ async function govLeaveFlow() {
 }
 
 function bindGovControls() {
+  /* ---- 团规：立规 / 废除都发起投票，全团通过才生效 ---- */
+  const blPropose = $('#bl-propose');
+  if (blPropose)
+    blPropose.onclick = async () => {
+      const B = window.PQLegionBylaws;
+      if (!B) return;
+      const kind = ($('#bl-kind') || {}).value || 'no_words';
+      const tplId = ($('#bl-template') || {}).value || '';
+      let proposal;
+      if (tplId) {
+        proposal = { templateId: tplId };
+      } else {
+        const title = (($('#bl-title') || {}).value || '').trim();
+        if (!title) return toast('给团规起个名字', '或用上面的模板一键发起', true);
+        const words = (($('#bl-words') || {}).value || '').split(/[,，、]/).map((x) => x.trim()).filter(Boolean);
+        const params = kind === 'no_words' ? { words, minutes: 5 } : (B.KINDS[kind] && B.KINDS[kind].defaults) || {};
+        proposal = { rule: { kind, title, params } };
+      }
+      const rule = B.fromProposal(proposal);
+      if (!rule) return toast('团规内容不合法', '换个模板或检查填写', true);
+      const ok = await confirmDialog('发起立团规投票？', `「${rule.title}」· ${B.describe(rule)}。团长不能独断，须全团投票过半同意才生效。`);
+      if (!ok) return;
+      const r = await api.govCreate({ type: 'bylaw', bylawProposal: proposal });
+      toast(r && r.ok ? '立规投票已发起' : '没发起来', (r && r.message) || '10 分钟内有效，全团过半才生效', !(r && r.ok));
+      await refreshGov();
+    };
+  document.querySelectorAll('[data-bl-repeal]').forEach((b) => {
+    b.onclick = async () => {
+      const id = b.getAttribute('data-bl-repeal');
+      const ok = await confirmDialog('发起废除团规投票？', '废除同样必须全团投票通过，团长不能直接删。');
+      if (!ok) return;
+      const r = await api.govCreate({ type: 'bylawRepeal', repealId: id });
+      toast(r && r.ok ? '废除投票已发起' : '没发起来', (r && r.message) || '', !(r && r.ok));
+      await refreshGov();
+    };
+  });
+
   /* ---- 团长选举帧：别人的参选 / 投票 / 选举公告落到本地账上 ---- */
   const C = window.PQLegionChannel;
   if (C && typeof C.onGov === 'function') {
@@ -13132,6 +13362,15 @@ async function boot() {
 
   // AI 自训练：把「我的模型」装进两个识别模块（默认官方模型）
   if (window.AITrain) AITrain.applyActive();
+
+  /* 智能排期面板（v5.8）：把今日计划喂给排期引擎，出草案与谈判方案 */
+  if (window.PQScheduleUI && window.PQScheduleUI.install) {
+    PQScheduleUI.install({
+      get state() { return state; },
+      api, esc, toast, askPassword, confirmDialog,
+      refresh: async () => { try { state = await api.getState(); render(); } catch (_) {} },
+    });
+  }
 
   /* 毒舌小助手「阿刺 Pro」：3D 形象 + 查表对话 + 本地语音 + 打开功能 + 原有 AI 管家
    * bridge 给「接消息 / 排计划 / 改计划」用——模型只提议，用户点头才落到这些口子上 */

@@ -383,6 +383,85 @@ var __pqBridge = (() => {
   }
 
   const api = {
+    /* ---- v5.7 自适应算法 / 压力表 ---- */
+    pressureTask: async (task) => {
+      const s = await snapshot();
+      const st = (typeof window !== 'undefined' && window.PQPressure) || null;
+      if (!st) return { show: false };
+      if (st.isOff(s)) return { show: false, off: true };
+      return st.taskSignal(task, s, Date.now());
+    },
+    pressureLoad: async () => {
+      const s = await snapshot();
+      const st = (typeof window !== 'undefined' && window.PQPressure) || null;
+      if (!st || st.isOff(s)) return { show: false };
+      return st.loadSignal(s, Date.now());
+    },
+    pressureMaybePrompt: async () => {
+      const s = await snapshot();
+      const st = (typeof window !== 'undefined' && window.PQPressure) || null;
+      if (!st || st.isOff(s)) return { show: false };
+      return st.shouldPrompt(s, Date.now());
+    },
+    pressureSetEnabled: async (on) => {
+      /* 就地关闭：写 core 的 data.adaptive，随 saveNow 落盘；不进 updateSettings 的白名单 */
+      try {
+        data.adaptive = data.adaptive || {};
+        data.adaptive.pressureEnabled = !!on;
+        saveNow();
+        refresh();
+        return { ok: true, pressureEnabled: !!on };
+      } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+    },
+    adaptiveLevel: async () => {
+      const A = (typeof window !== 'undefined' && window.PQAdaptive) || null;
+      return A ? { level: A.currentLevel(), version: A.CONST.TARGET_VERSION } : { level: 'normal' };
+    },
+    adaptiveRecompute: async () => {
+      const A = (typeof window !== 'undefined' && window.PQAdaptive) || null;
+      if (!A) return { ok: false };
+      const rec = await A.userLoadRisk(Date.now(), {});
+      const s = await snapshot();
+      const ad = (s && s.adaptive) || {};
+      const r = await A.applyLoadLevel(rec, { now: Date.now(), pending: ad.pending });
+      return { ok: true, risk: rec, levelChange: r };
+    },
+    adaptivePlan: async (tasks, ctx) => {
+      const st = (typeof window !== 'undefined' && window.PQPressure) || null;
+      return st ? st.planToday(tasks || [], ctx || {}) : { tasks: [], g: 0 };
+    },
+    /* v5.8 更迭算法：L0–L5 智能排表草案（不写入，供按钮版 / 对话版共用） */
+    planDraft: async (tasks, ctx) => {
+      const S = (typeof window !== 'undefined' && window.PQScheduler) || null;
+      return S ? S.planDraft(tasks || [], ctx || {}) : { ok: false, reason: '排期引擎未加载' };
+    },
+    scheduleDraft: async (tasks, ctx) => {
+      const S = (typeof window !== 'undefined' && window.PQScheduler) || null;
+      return S ? S.planDraft(tasks || [], ctx || {}) : { ok: false, reason: '排期引擎未加载' };
+    },
+    adaptiveHistory: async () => {
+      const A = (typeof window !== 'undefined' && window.PQAdaptive) || null;
+      if (!A || !A.PQData) return { ok: false };
+      const rows = A.PQData._tables.adapt_log || [];
+      const levelEvents = rows.filter((r) => r && r.action === 'level_change' && !r.revoked)
+        .sort((a, b) => (b.id || 0) - (a.id || 0));
+      const last = levelEvents[0] || null;
+      return {
+        ok: true,
+        level: A.currentLevel ? A.currentLevel() : 'normal',
+        count: levelEvents.length,
+        last: last ? {
+          id: last.id, table: last.target_table || 'fortress_level_log',
+          targetId: last.target_id, before: last.state_before, after: last.state_after,
+          date: last.date, reason: last.reason,
+        } : null,
+      };
+    },
+    adaptiveUndo: async (table, id) => {
+      const A = (typeof window !== 'undefined' && window.PQAdaptive) || null;
+      if (!A) return { ok: false };
+      try { return await A.revert(table, id); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+    },
     /* 状态 */
     getState: async () => {
       const s = await snapshot();
@@ -439,6 +518,11 @@ var __pqBridge = (() => {
     stageCopy: async (id) => { const r = window.PQCoreStage ? window.PQCoreStage.copy(id) : { ok: false }; refresh(); return r; },
     stageMove: async (id, date) => { const r = window.PQCoreStage ? window.PQCoreStage.move(id, date) : { ok: false }; refresh(); return r; },
     stageStats: async (date) => (window.PQCoreStage ? window.PQCoreStage.stats(date) : { total: 0 }),
+    dailyOverview: async (date) => (window.PQCoreStage ? window.PQCoreStage.dailyOverview(date) : { ok: false }),
+    dailyEdit: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyEdit(p) : { ok: false }; refresh(); return r; },
+    dailyDelete: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyDelete(p) : { ok: false }; refresh(); return r; },
+    dailyClear: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyClear(p) : { ok: false }; refresh(); return r; },
+    dailyBatch: async (p) => { const r = window.PQCoreStage ? window.PQCoreStage.dailyBatch(p) : { ok: false }; refresh(); return r; },
     stageGroup: async () => (window.PQCoreStage ? window.PQCoreStage.group() : {}),
     stageHeat: async (date) => (window.PQCoreStage ? window.PQCoreStage.heat(date) : { level: 0 }),
     togglePlan: async (a, b) => {
@@ -497,9 +581,39 @@ var __pqBridge = (() => {
     },
     profileUpdate: async (patch) => {
       for (const k of ['name', 'avatar']) if (patch && k in patch) data.profile[k] = String(patch[k]).slice(0, 12);
+      if (patch && 'avatarImg' in patch) data.profile.avatarImg = String(patch.avatarImg || '').slice(0, 200000);
+      if (patch && 'gender' in patch) data.profile.gender = ['保密', '男', '女'].indexOf(patch.gender) >= 0 ? patch.gender : '保密';
+      if (patch && 'birthday' in patch) { const b = String(patch.birthday || '').trim(); data.profile.birthday = /^\d{4}-\d{2}-\d{2}$/.test(b) ? b : ''; }
+      if (patch && 'province' in patch) data.profile.province = String(patch.province || '').slice(0, 20);
+      if (patch && 'city' in patch) data.profile.city = String(patch.city || '').slice(0, 20);
+      if (patch && 'ageBand' in patch) data.profile.ageBand = ['hidden', 'student', 'fresh', 'years', 'veteran'].indexOf(patch.ageBand) >= 0 ? patch.ageBand : 'hidden';
+      if (patch && 'relationLevel' in patch) data.profile.relationLevel = Math.max(1, Math.min(4, Number(patch.relationLevel) || 1));
+      if (patch && 'createdAt' in patch && !data.profile.createdAt) data.profile.createdAt = String(patch.createdAt || '').slice(0, 10);
+      const SID = window.PQSocialId;
+      if (SID && 'socialId' in (patch || {})) {
+        const id = SID.normId(patch.socialId);
+        if (!id) return { ok: false, message: `ID 至少 ${SID.ID_MIN} 个字` };
+        data.profile.socialId = id;
+      }
+      if ('bio' in (patch || {})) data.profile.bio = SID ? SID.normBio(patch.bio) : String(patch.bio || '').slice(0, 80);
+      if ('share' in (patch || {})) data.profile.share = SID ? SID.normalizeShare(patch.share) : (patch.share || {});
       saveNow(); refresh();
-      return { ok: true };
+      return { ok: true, socialId: data.profile.socialId, bio: data.profile.bio, share: { ...data.profile.share } };
     },
+
+    /* 结缘匹配码：网页/安卓端同样要「先结缘才给码」；好友功能本身依赖桌面中继，
+       这里只做门禁判断 + 本地生成，粘贴结缘仍提示走中继。 */
+    friendMkcode: async (ctx) => {
+      const SID = window.PQSocialId;
+      const gate = SID ? SID.canMakeCode(ctx || {}) : { ok: false, reason: '社交身份模块未加载' };
+      if (!gate.ok) return { ok: false, message: gate.reason };
+      const uid = (SID && SID.normId(data.profile.socialId)) || '';
+      if (!uid) return { ok: false, message: '还没有你的社交 ID，去设置页设一个' };
+      const alias = String(data.profile.name || '我').slice(0, 12);
+      const code = 'PQ-' + Math.random().toString(36).slice(2, 6).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+      return { ok: true, uid, alias, code, via: gate.via };
+    },
+    friendBondCode: async () => ({ ok: false, message: '粘贴匹配码结缘要在电脑版完成' }),
 
     /* 守护 */
     guardInfo: async () => guardian.publicInfo(),
@@ -508,6 +622,10 @@ var __pqBridge = (() => {
     guardAttemptStatus: async () => (typeof guardian.attemptStatus === 'function' ? guardian.attemptStatus() : { locked: false, remainMs: 0, attemptsLeft: 3 }),
     guardSetup: (info) => guardSetup(info || {}),
     guardSetLists: (p) => guardSetLists(p || {}),
+    /* 违规处置等级 L1~L4：L1 提醒 / L2 遮挡 / L3 回桌面 / L4 加摩擦 */
+    guardSetEnforceLevel: (p) => (typeof guardSetEnforceLevel === 'function' ? guardSetEnforceLevel(p || {}) : { ok: false }),
+    guardEnforceInfo: async () => (window.NativeGuard && typeof window.NativeGuard.enforceInfo === 'function'
+      ? await window.NativeGuard.enforceInfo() : { level: (guardian.publicInfo().enforceLevel || 3), deviceAdmin: false }),
     /* 忘记守护密码：三重保险（网页端验证码在软件内显示，不发信） */
     guardForgotInfo: async () => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.info() : { hasHint: false, hasRecovery: false, cooldownMs: 0, meltdown: {}, archive: [] }),
     guardForgotAttempt: async (pw) => (window.PQCoreGuardForgot ? window.PQCoreGuardForgot.attempt(pw) : { ok: false }),
@@ -674,6 +792,9 @@ var __pqBridge = (() => {
     contractProjectAdd: async (p) => { const r = contractProjectAdd(p); refresh(); return r; },
     contractProjectDelete: async (id) => { const r = contractProjectDelete(id); refresh(); return r; },
     contractProjectPay: async (p) => { const r = contractProjectPay(p || {}); refresh(); return r; },
+    contractInvite: async (p) => { const r = contractInvite(p || {}); refresh(); return r; },
+    contractInviteAccept: async (p) => { const r = contractInviteAccept(p || {}); refresh(); return r; },
+    contractReport: async (p) => contractReport(p || {}),
 
     /* 小结 / 复盘 */
     diarySave: async (p) => { const r = diarySave(p || {}); refresh(); return r; },
@@ -752,8 +873,192 @@ var __pqBridge = (() => {
       return saveText('PlanQuest数据-' + dateKey() + '.json', 'application/json', json);
     },
 
+
+/* ===== 【我的】认知档案接口（镜子，不是表单）===== */
+    mirrorInfo: async () => {
+      const M = window.PQMirror;
+      const A = window.PQAdaptive;
+      if (!M) return { ok: false, reason: '认知档案模块未加载' };
+      const rows = (A && A.PQData && A.PQData._tables && A.PQData._tables.adapt_log) || [];
+      const ev = (A && A.PQData && A.PQData._tables && A.PQData._tables.behavior_event) || [];
+      const mem = M.aggregateMemory(ev, Date.now());
+      const p = (data && data.profile) || {};
+      const relation = M.relationLevel({
+        memoryCount: mem.count, chatDays: mem.chatDays,
+        previousLevel: Number(p.relationLevel) || 1,
+      });
+      const cur = M.currentDeclaration(rows);
+      const eff = M.effectiveValues(rows);
+      const can = M.canCalibrate(rows, Date.now());
+      return {
+        ok: true,
+        memory: { count: mem.count, firstAt: mem.firstAt, chatDays: mem.chatDays, firstText: M.formatFirst(mem.firstAt) },
+        relation: relation,
+        declaration: cur,
+        effective: eff,
+        canCalibrate: can,
+        levelName: M.levelName(relation.level),
+      };
+    },
+
+    /* 唯一写入口：写档位 + 风险取向声明到 adapt_log，走 v5.7 撤销语义。
+       source='onboarding' 入场问卷第一条；'manual_recalibrate' 校准问卷追加。 */
+    mirrorCalibrate: async (answers, source) => {
+      const M = window.PQMirror;
+      const A = window.PQAdaptive;
+      if (!M || !A) return { ok: false, reason: '认知档案模块未加载' };
+      const scored = M.score(answers || {});
+      const rows = A.PQData._tables.adapt_log || [];
+      const prev = M.currentDeclaration(rows);
+      if (source !== 'onboarding' && source !== 'manual_recalibrate') source = 'manual_recalibrate';
+      const row = M.buildDeclaration({
+        tone: scored.tone, risk: scored.risk, source: source,
+        now: Date.now(), previous: prev ? { tone: prev.tone, risk: prev.risk } : {},
+      });
+      try {
+        const id = await A.PQData.append('adapt_log', row);
+        row.id = id;
+        // 等级只升不降：把算出的最高等级落回 profile（静态字段，随 .pqme 走）
+        try {
+          const mem = M.aggregateMemory(A.PQData._tables.behavior_event || [], Date.now());
+          const rel = M.relationLevel({ memoryCount: mem.count, chatDays: mem.chatDays, previousLevel: Number(data.profile.relationLevel) || 1 });
+          if (rel.level > (Number(data.profile.relationLevel) || 1)) {
+            data.profile.relationLevel = rel.level;
+            saveNow();
+          }
+        } catch (_) {}
+        refresh();
+        return { ok: true, logId: id, scored: scored, declaration: M.currentDeclaration(A.PQData._tables.adapt_log) };
+      } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+    },
+
+    mirrorUndo: async (logId) => {
+      const A = window.PQAdaptive;
+      const M = window.PQMirror;
+      if (!A || !M) return { ok: false, reason: '认知档案模块未加载' };
+      const rows = A.PQData._tables.adapt_log || [];
+      const target = rows.find((r) => r.id === Number(logId) && r.action === 'calibration');
+      if (!target) return { ok: false, reason: '找不到这条声明' };
+      try {
+        // v5.7 revert 只允许撤最后一条未撤销行
+        const live = rows.filter((r) => !r.revoked).slice(-1)[0];
+        if (!live || live.id !== target.id) return { ok: false, reason: '只能撤销最近一次校准' };
+        const r = await A.revert('adapt_log', target.id);
+        refresh();
+        return { ok: true, reverted: r, now: M.effectiveValues(A.PQData._tables.adapt_log) };
+      } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+    },
+
+    /* 人类可读报告：不懂 JSON 的人双击就能看。内嵌关键数据，离线可读。 */
+    mirrorHtml: async () => {
+      try {
+        const info = await api.mirrorInfo();
+        const p = (data && data.profile) || {};
+        if (!info.ok) return info;
+        const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const d = info.declaration;
+        const toneTxt = { 0.3: '温和', 0.6: '中立', 0.9: '毒舌' }[info.effective.tone] || info.effective.tone;
+        const html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
+          '<title>阿刺对你的认知档案</title><style>' +
+          'body{font-family:-apple-system,"Segoe UI",sans-serif;max-width:640px;margin:48px auto;padding:0 24px;color:#23263c;line-height:1.7}' +
+          'h1{font-size:26px}h2{font-size:15px;letter-spacing:.05em;color:#8a8fa8;margin:32px 0 8px;border-bottom:1px solid #e3e5ee;padding-bottom:6px}' +
+          '.big{font-size:20px;font-weight:600}.kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #eceef4;font-size:14px}' +
+          '.foot{margin-top:40px;font-size:12px;color:#9aa0b5}</style></head><body>' +
+          '<h1>阿刺对你的认知档案</h1><p style="color:#8a8fa8">这里是镜子，不是表单。</p>' +
+          '<h2>基本信息</h2>' +
+          '<div class="kv"><span>昵称</span><span>' + esc(p.name || '我') + '</span></div>' +
+          '<div class="kv"><span>性别</span><span>' + esc(p.gender || '保密') + '</span></div>' +
+          '<div class="kv"><span>ID</span><span>' + esc(p.socialId || '') + '</span></div>' +
+          '<h2>关系刻度</h2>' +
+          '<div class="big">它记着你 ' + info.memory.count + ' 件事。</div>' +
+          '<p>' + (info.memory.firstText ? '最早的一条，是 ' + esc(info.memory.firstText) + '。' : '还没有最早的一条。') + '</p>' +
+          '<div class="kv"><span>关系等级</span><span>Lv.' + info.relation.level + ' ' + esc(info.levelName) + '</span></div>' +
+          '<div class="kv"><span>有记录的天数</span><span>' + info.memory.chatDays + ' 天</span></div>' +
+          '<h2>校准</h2>' +
+          '<div class="kv"><span>毒舌档位</span><span>' + esc(toneTxt) + '（' + info.effective.tone + '）</span></div>' +
+          '<div class="kv"><span>风险取向</span><span>' + esc(info.effective.risk) + '</span></div>' +
+          '<div class="kv"><span>来源</span><span>' + (info.effective.source === 'declaration' ? '你的声明' : '默认值') + '</span></div>' +
+          '<p class="foot">PlanQuest，一个会记住你的计划工具。数据在你本地，不上传。导出于 ' + esc(new Date().toLocaleString('zh-CN')) + '。</p>' +
+          '</body></html>';
+        const r = await saveText('阿刺的认知档案-' + dateKey() + '.html', 'text/html', html);
+        return { ok: !!(r && r.ok), name: '阿刺的认知档案-' + dateKey() + '.html', reason: r && r.reason };
+      } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+    },
+
     /* 同步码（跨设备迁移，纯本地） */
     syncCode: async () => { try { return { ok: true, code: encodeSyncCode() }; } catch (e) { return { ok: false, message: e.message }; } },
+
+    /* ===== .pqme 自适应数据（身份证 + 大脑）：导出 / 导入 / 与计划一起备份 ===== */
+    meExport: async (kind) => {
+      try {
+        const k = kind === 'params_only' ? 'params_only' : 'user_profile';
+        const r = meBuild(k);
+        if (!r.ok) return r;
+        const M = window.PQMe;
+        const name = M.fileName(k);
+        return await saveText(name, 'application/json', JSON.stringify(r.envelope, null, 2));
+      } catch (e) { return { ok: false, message: e.message }; }
+    },
+    mePick: () => new Promise(async (resolve) => {
+      const n = nat();
+      if (n) {
+        try {
+          const r = await n.pickFile({ mime: '*/*' });
+          if (r && r.ok) {
+            const parsed = window.PQMe ? window.PQMe.parse(r.text) : { ok: false, message: '模块没加载' };
+            resolve(parsed.ok ? { ...parsed, source: r.name, inspect: meInspect(parsed) } : parsed);
+            return;
+          }
+          if (r && r.cancelled) { resolve({ ok: false, cancelled: true }); return; }
+        } catch (e) {}
+      }
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.pqme,application/json';
+      inp.onchange = async () => {
+        const f = inp.files && inp.files[0];
+        if (!f) return resolve({ ok: false });
+        try {
+          const parsed = window.PQMe.parse(await f.text());
+          resolve(parsed.ok ? { ...parsed, source: f.name, inspect: meInspect(parsed) } : parsed);
+        } catch (e) { resolve({ ok: false, message: '文件读取失败：' + e.message }); }
+      };
+      inp.click();
+    }),
+    meApply: async ({ envelope, mode }) => {
+      try {
+        const M = window.PQMe;
+        if (!M) return { ok: false, message: '模块没加载' };
+        const parsed = M.parse(JSON.stringify(envelope));
+        if (!parsed.ok) return parsed;
+        const r = meApply(parsed, { mode: mode === 'replace' ? 'replace' : 'merge' });
+        refresh();
+        return r;
+      } catch (e) { return { ok: false, message: e.message }; }
+    },
+    meExportAll: async (legion) => {
+      /* 一次操作导出两份文件：.pqme（人）+ .pqplan（事）。
+       * 浏览器没有通用 zip 依赖，顺序触发两次下载，用户感知为一次「导出全部」。 */
+      try {
+        const now = new Date().toISOString();
+        const M = window.PQMe;
+        const meEnv = M.build(data, { kind: 'user_profile', now: now });
+        const meName = M.fileName('user_profile', now);
+        const planEnv = await planFileEnvelope('all', legion || null);
+        const planName = 'PlanQuest计划-' + dateKey() + '.pqplan';
+        const a = await saveText(meName, 'application/json', JSON.stringify(meEnv, null, 2));
+        const b = await saveText(planName, 'application/json', JSON.stringify(planEnv, null, 2));
+        return { ok: !!(a && a.ok) && !!(b && b.ok), me: meName, plan: planName, message: '自适应数据 + 计划文件已一起导出' };
+      } catch (e) { return { ok: false, message: e.message }; }
+    },
+    meBugReport: async () => {
+      try {
+        const r = meBugReport();
+        if (!r.ok) return r;
+        return await saveText(r.name, 'application/json', JSON.stringify(r.env, null, 2));
+      } catch (e) { return { ok: false, message: e.message }; }
+    },
+
     syncImport: async (text, mode) => { const r = importData(text, mode); refresh(); return r; },
 
     /* 计划文件（.pqplan）：导出下载 / 文件选择导入 / 应用 */
@@ -1424,7 +1729,17 @@ var __pqBridge = (() => {
       return new Uint8Array(await res.arrayBuffer());
     },
     /* 好友 / 身份 / 联机语音 / 认知：需要中继服务或桌面端背书，手机端先给明确答复不报错 */
-    friendState: async () => ({ ok: false, friends: {}, requests: [], message: '好友功能要走中继服务，手机版暂未接入' }),
+    friendState: async () => {
+      const SID = window.PQSocialId;
+      const me = {
+        uid: (SID && SID.normId(data.profile.socialId)) || '',
+        socialId: (SID && SID.normId(data.profile.socialId)) || '',
+        alias: String(data.profile.name || '我'),
+        bio: String(data.profile.bio || ''),
+        share: SID ? SID.normalizeShare(data.profile.share) : (data.profile.share || {}),
+      };
+      return { ok: false, friends: {}, requests: [], rates: { my: 0 }, limits: { RATE_GATE: 50 }, me, message: '好友列表要在电脑版查看' };
+    },
     friendSend: async () => ({ ok: false, message: '好友私聊要走中继服务，手机版暂未接入' }),
     friendMsgs: async () => ({ ok: false, msgs: [] }),
     friendPactSet: async () => ({ ok: false, message: '对赌契约要在电脑端发起' }),

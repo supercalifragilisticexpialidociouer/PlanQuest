@@ -3,7 +3,7 @@
  * 用户要求的三件套：
  *   1) 语音识别 —— 复用 VoiceASR（Vosk 中文小模型，本地 WebAssembly，音频不出设备）；
  *   2) 查表交互 —— 回答全部来自一张写死的规则表（正则 → 毒舌语录 / 动作），
- *      不联网、不调用大模型、不编造数据；问进度/积分/军团时从本机真实数据现算；
+ *      不联网、不调用大模型、不编造数据；问进度/里程/军团时从本机真实数据现算；
  *   3) 3D 形象 —— 纯 CSS 3D 仙人掌：多层切片拼出体积感，可拖动旋转，
  *      会眨眼、说话时嘴巴动、被骂了会翻脸、被夸了会得意。
  *
@@ -15,6 +15,17 @@
 
   var KEY = 'pq-buddy-v1';
   var STYLE_ID = 'pq-buddy-style';
+
+  /* 皮肤卡与标题统一用线稿带刺体（微倾），靠 theme.accent 区分五套皮肤。
+   * 全站不再用系统 Emoji 代表角色。 */
+  var SKIN_MARK = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter">'
+    + '<g transform="rotate(-7 20 22)">'
+    + '<rect x="15.5" y="9.5" width="9" height="23.5" rx="3.4"/>'
+    + '<path d="M24.5 21.5h4.2a2.6 2.6 0 0 1 2.6 2.6v2.4a2.6 2.6 0 0 1-2.6 2.6h-4.2"/>'
+    + '<path d="M15.5 26.5h-4a2.6 2.6 0 0 1-2.6-2.6v-3a2.6 2.6 0 0 1 2.6-2.6h4"/>'
+    + '<path d="M15.5 13.5l-2.4-.6M15.5 30.5l-2.4.6M24.5 12.5l2.4-.6M24.5 30.5l2.4.6M18 9.5V7M22 9.5V7"/>'
+    + '<path d="M19 17.4h1.6M22.4 17.4H24"/>'
+    + '</g></svg>';
 
   var mem = { name: '', roasts: 0, chats: 0 };
   var getState = null;
@@ -52,13 +63,13 @@
   function injectStyle() {
     if (document.getElementById(STYLE_ID)) return;
     var css = ''
-      /* 跟软件同一套设计令牌：面板 / 描边 / 文字 / 双主色（紫 #7c6cff · 青 #17cda8） */
+      /* 跟软件同一套设计令牌：面板 / 描边 / 文字 / 冷青主色 #2dd4bf（V2 方向 A） */
       + '#pqb-fab,#pqb-panel{--pqb-panel:#ffffff;--pqb-line:rgba(20,24,60,.08);--pqb-line2:rgba(20,24,60,.16);'
-      + '--pqb-text:#23263c;--pqb-dim:#9298b1;--pqb-accent:#6a5cf5;--pqb-teal:#10b894;--pqb-amber:#f59e0b;'
-      + '--pqb-shadow:0 18px 50px rgba(40,44,90,.16);--pqb-chip:rgba(16,184,148,.10)}'
+      + '--pqb-text:#23263c;--pqb-dim:#9298b1;--pqb-accent:#0d9488;--pqb-teal:#2dd4bf;--pqb-amber:#f59e0b;'
+      + '--pqb-shadow:0 18px 50px rgba(40,44,90,.16);--pqb-chip:rgba(45,212,191,.12)}'
       + '#app[data-theme="dark"] ~ #pqb-fab,#app[data-theme="dark"] ~ #pqb-panel{--pqb-panel:#171a2e;'
       + '--pqb-line:rgba(255,255,255,.09);--pqb-line2:rgba(255,255,255,.16);--pqb-text:#f2f1ff;--pqb-dim:#9aa0cc;'
-      + '--pqb-accent:#7c6cff;--pqb-teal:#17cda8;--pqb-amber:#ffb454;--pqb-shadow:0 18px 50px rgba(0,0,0,.45);'
+      + '--pqb-accent:#2dd4bf;--pqb-teal:#2dd4bf;--pqb-amber:#ffb454;--pqb-shadow:0 18px 50px rgba(0,0,0,.45);'
       + '--pqb-chip:rgba(23,205,168,.14)}'
       /* 浮标：圆形头像，可在软件任意位置拖动（位置会记住） */
       + '#pqb-fab{position:fixed;left:18px;bottom:18px;z-index:9997;width:58px;height:58px;border-radius:50%;'
@@ -68,6 +79,9 @@
       + 'transition:border-color .18s,box-shadow .18s;touch-action:none;user-select:none;-webkit-user-select:none}'
       + '#pqb-fab:hover{border-color:var(--pqb-teal);box-shadow:0 22px 56px rgba(40,44,90,.22)}'
       + '#pqb-fab.dragging{cursor:grabbing;transition:none;box-shadow:0 26px 60px rgba(40,44,90,.30);border-color:var(--pqb-teal)}'
+      /* 弹窗优先：任何 .modal-mask 出现时，浮标和面板让路，绝不抢按钮点击 */
+      + 'body.pq-modal-open #pqb-fab,body.pq-modal-open #pqb-panel{opacity:0;pointer-events:none;visibility:hidden}'
+      + '#pqb-fab[draggable="true"]{-webkit-user-drag:none;user-drag:none}'
       + '#pqb-fab .pqb-badge{position:absolute;top:-2px;right:-2px;background:#ef4444;color:#fff;font-size:10px;'
       + 'border-radius:9px;padding:1px 5px;display:none;z-index:2}'
       /* 3D 舞台 */
@@ -76,7 +90,10 @@
       + '.pqb-stage:active{cursor:grabbing}'
       + '.pqb-stage canvas{display:block;width:100%;height:100%;border-radius:12px}'
       + '#pqb-fab .pqb-stage canvas{border-radius:50%}'
-      + '.pqb-fallback{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:30px;filter:saturate(.9)}'
+      + '.pqb-fallback{position:absolute;inset:0;z-index:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--pqb-teal);pointer-events:none;filter:saturate(.9)}'
+      + '.pqb-fallback svg{width:76%;height:76%;display:block}'
+      + '.pqb-stage .pqb-gl{position:relative;z-index:1}'
+      + '.pqb-stage.gl-ready .pqb-fallback{display:none}'
       + '.pqb-stage.fab{width:58px;height:58px}'
       + '#pqb-fab .pqb-stage{width:56px;height:56px}'
       /* 面板：和软件面板同款圆角 / 描边 / 阴影 */
@@ -205,7 +222,7 @@
       + '.pqb-skincard{display:flex;gap:9px;align-items:center;border:1px solid var(--pqb-line);border-radius:10px;padding:7px 9px;cursor:pointer;background:color-mix(in srgb,var(--pqb-text) 3%,transparent);transition:border-color .15s,background .15s}'
       + '.pqb-skincard:hover{border-color:var(--pqb-teal)}'
       + '.pqb-skincard.sel{border-color:var(--pqb-teal);background:var(--pqb-chip)}'
-      + '.pqb-skincard .em{font-size:24px;line-height:1;flex:0 0 auto}'
+      + '.pqb-skincard .em{width:26px;height:26px;line-height:1;flex:0 0 auto}.pqb-skincard .em svg{width:26px;height:26px;display:block}'
       + '.pqb-skincard .info{flex:1;min-width:0}'
       + '.pqb-skincard b{font-size:12.5px;color:var(--pqb-text)}'
       + '.pqb-skincard .tg{font-size:10.5px;color:var(--pqb-dim);display:block;margin-top:1px}'
@@ -241,8 +258,9 @@
       + '.pqb-taunt-cols b{font-size:10.5px;color:var(--pqb-teal)}'
       + '.pqb-taunt-cols ul{margin:3px 0 0;padding-left:14px}'
       + '.pqb-taunt-cols li{font-size:10.5px;color:var(--pqb-dim);line-height:1.45;margin:2px 0}'
-      + '#pqb-fab{display:none !important;pointer-events:none !important}'
-      + '#pqb-panel{bottom:18px !important}';
+      /* 旧构建包里曾有 #pqb-fab{display:none!important} 把整个头像藏掉。
+         没弹窗时必须强行恢复；弹窗期间仍让路（上面 .pq-modal-open 规则优先）。 */
+      + 'body:not(.pq-modal-open) #pqb-fab{display:flex!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}';
     var st = document.createElement('style');
     st.id = STYLE_ID;
     st.textContent = css;
@@ -253,7 +271,11 @@
    * 画布交给 buddy3d.js 现场建模渲染（参数曲面 + 光照），这里只留一个 canvas */
 
   function cactusDOM(scaleCls) {
-    return '<div class="pqb-stage ' + (scaleCls || '') + '"><canvas class="pqb-gl"></canvas></div>';
+    /* 3D 画布底下永远垫一张线稿阿刺：WebGL 起不来、驱动黑屏、画布透明时
+       也还能看见一个明确的头像，而不是一个空白玻璃球。3D 真画出来后再隐藏它。 */
+    return '<div class="pqb-stage ' + (scaleCls || '') + '">'
+      + '<div class="pqb-fallback">' + SKIN_MARK + '</div>'
+      + '<canvas class="pqb-gl"></canvas></div>';
   }
 
   function setMood(m, holdMs) {
@@ -519,12 +541,13 @@
     while (alaHist.length && alaHist[0].role === 'assistant') alaHist.shift();
   }
 
-  /* 引擎模式（四选）：
+  /* 引擎模式（五选）：
    *   meituan = 查表 + LongCat（美团长猫，longcat.chat 开放平台，注册每日 10 万免费 token，走官方 OpenAI 兼容接口）
+   *   zhipu   = 查表 + 智谱 GLM-4.7-Flash（BigModel OpenAI 兼容 /v4，Bearer Key）
    *   qwen    = 查表 + 本机 Qwen3-4B（本机 Ollama）
    *   custom  = 查表 + 自定义模型（任意 Ollama / OpenAI 兼容）
    *   table   = 纯查表（手动选定的；模型不可用时也会自动落到这里兜底） */
-  var ALA_MODES = ['meituan', 'qwen', 'custom', 'table'];
+  var ALA_MODES = ['meituan', 'zhipu', 'qwen', 'custom', 'table'];
   function alaMode() {
     var m = alaCfg().mode;
     return ALA_MODES.indexOf(m) >= 0 ? m : 'qwen';
@@ -550,6 +573,7 @@
     var c = alaCfg();
     var lib = window.AlaLLM;
     var LC = (lib && lib.LONGCAT) || { endpoint: 'https://api.longcat.chat/openai', model: 'LongCat-Flash-Chat' };
+    var ZP = (lib && lib.ZHIPU) || { endpoint: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.7-flash' };
     var mode = alaMode();
     if (mode === 'table') return Object.assign({}, c, { mode: 'table', enabled: false });
     if (mode === 'meituan') {
@@ -560,6 +584,16 @@
         model: String(c.meituanModel || LC.model),
         apiKey: String(c.meituanKey || ''),
         enabled: c.enabled !== false && !!c.meituanKey,
+      });
+    }
+    if (mode === 'zhipu') {
+      return Object.assign({}, c, {
+        mode: 'zhipu',
+        kind: 'openai',
+        endpoint: String(c.zhipuEndpoint || ZP.endpoint),
+        model: String(c.zhipuModel || ZP.model),
+        apiKey: String(c.zhipuKey || ''),
+        enabled: c.enabled !== false && !!c.zhipuKey,
       });
     }
     if (mode === 'custom') {
@@ -654,7 +688,7 @@
 
     var base = [];
     base.push('【身份】' + (mem.name || pr.name || '未设置') + '；现在 ' + d.toLocaleString('zh-CN') + '（' + WD[d.getDay()] + '）');
-    base.push('【账户】积分 ' + (pr.points || 0)
+    base.push('【账户】里程 ' + (pr.points || 0)
       + '；等级 Lv' + (pr.level || 1) + (pr.levelNeed ? '（' + (pr.levelCur || 0) + '/' + pr.levelNeed + '）' : '')
       + '；连击 ' + (pr.streak || 0) + ' 天（最长 ' + (pr.bestStreak || 0) + '）'
       + '；累计完成 ' + (pr.totalDone || 0) + ' 件'
@@ -682,7 +716,7 @@
     if (wx) real.push(wx);
     secs.push({ k: 'real', text: '【现实条件】\n' + real.join('\n') });
 
-    /* 今日计划明细（状态 + 时间 + 积分）；动作模式带上 id，模型照着引用才不会改错 */
+    /* 今日计划明细（状态 + 时间 + 里程）；动作模式带上 id，模型照着引用才不会改错 */
     var today = ['【今日计划明细】' + (opts.withIds ? '（id 供改/停用引用，必须原样抄）' : '')];
     if (!t.plans.length) today.push('（今天没有计划）');
     for (var i = 0; i < t.plans.length && i < 12; i++) {
@@ -690,7 +724,7 @@
       var nm = p && (p.title || p.name);
       if (!nm) continue;
       today.push('· ' + (opts.withIds && p.id ? 'id=' + p.id + ' | ' : '')
-        + (p.status === 'done' ? '✅已完成' : p.status === 'missed' ? '⚠️已错过' : '⬜未完成')
+        + (p.status === 'done' ? '已完成' : p.status === 'missed' ? '已错过' : '未完成')
         + ' | ' + nm + ' | ' + (p.when === 'boot' ? '开机提醒' : (p.time || '—')) + ' | +' + (p.points || 0) + ' 分');
     }
     secs.push({ k: 'todayPlans', text: today.join('\n') });
@@ -827,6 +861,7 @@
     if (cfg.enabled === false) return Promise.resolve(null);
     if (cfg.mode === 'custom' && !cfg.endpoint) return Promise.resolve(null);
     if (cfg.mode === 'meituan' && !cfg.apiKey) return Promise.resolve(null);
+    if (cfg.mode === 'zhipu' && !cfg.apiKey) return Promise.resolve(null);
     var facts = alaFacts({ text: text }) + (extraFacts ? '\n\n' + extraFacts : '');
     var msgs = lib.buildMessages(text, facts, alaHist, alaPersona());
     return new Promise(function (resolve) {
@@ -856,9 +891,9 @@
 
   function alaModeLabel() {
     var m = alaMode();
-    if (m === 'table') return '⚡ 极速';
-    if (alaReady && alaReady.ok) return '🧠 ' + alaReady.model;
-    return '⚡ 未接模型';
+    if (m === 'table') return '极速';
+    if (alaReady && alaReady.ok) return alaReady.model;
+    return '未接模型';
   }
 
   function updateAlaUI() {
@@ -870,7 +905,7 @@
     var hint = document.getElementById('pqb-hint');
     if (hint) {
       if (alaMode() === 'table') {
-        hint.textContent = '极速模式：只答本机数据，不联网，答不了就直说不知道。去设置页可接美团 / Qwen3-4B / 自定义模型。';
+        hint.textContent = '极速模式：只答本机数据，不联网，答不了就直说不知道。去设置页可接美团 / GLM-4.7-Flash / Qwen3-4B / 自定义模型。';
       } else if (alaReady && alaReady.ok) {
         var can = [];
         if (capOn('plan')) can.push('排计划');
@@ -880,7 +915,7 @@
           + (can.length ? '，还能帮你' + can.join(' / ') + '——提议都得你点头才动手。' : '。')
           + '只说本机数据，答不了直说不知道。';
       } else {
-        hint.textContent = '模型没接上 → 极速模式（只答本机数据）。设置页可接 LongCat（美团长猫，longcat.chat，每日 10 万免费 token）/ 本机 Qwen3-4B / 自定义模型。';
+        hint.textContent = '模型没接上 → 极速模式（只答本机数据）。设置页可接 LongCat（美团长猫，longcat.chat，每日 10 万免费 token）/ GLM-4.7-Flash（智谱 BigModel）/ 本机 Qwen3-4B / 自定义模型。';
       }
     }
   }
@@ -898,6 +933,8 @@
     if (cfg.enabled === false) {
       if (mode === 'meituan' && !cfg.apiKey) {
         alaReady = { ok: false, detail: '还没填 LongCat API Key（美团长猫，longcat.chat 注册后自动有 default key）' };
+      } else if (mode === 'zhipu' && !cfg.apiKey) {
+        alaReady = { ok: false, detail: '还没填智谱 BigModel 的 API Key（open.bigmodel.cn 注册后在控制台建 Key）' };
       } else if (mode === 'custom' && !cfg.endpoint) {
         alaReady = { ok: false, detail: '自定义模型还没填接口地址（设置页里填）' };
       } else {
@@ -977,7 +1014,7 @@
     var t = String(text || '').trim();
     if (t.length < 2) return false;
     if (/^(嗯|哦|啊|哈|你好|在吗|谢谢|哈哈+)[！!。.~]*$/.test(t)) return false;
-    if (/进度|积分|分数|连击|打卡|计划|任务|军团|搭子|自习|专注|番茄|徽章|等级|目标|契约|守护/.test(t)) return false;
+    if (/进度|里程|分数|连击|打卡|计划|任务|军团|搭子|自习|专注|番茄|徽章|等级|目标|契约|守护/.test(t)) return false;
     if (/闭嘴|安静|醒醒|你是谁|骂|笨|蠢|笑话/.test(t)) return false;
     /* 方法论 / 通用知识（怎么写、为什么、是什么、有什么技巧）不是实时信息，
      * 搜出来也是一堆广告和标题党，还给答案添了无用的"参考"尾巴 */
@@ -1287,7 +1324,7 @@
     var b = document.getElementById('pqb-speak');
     if (!b) return;
     var on = ttsOn();
-    b.textContent = on ? '🔊' : '🔈';
+    b.textContent = on ? '朗读开' : '朗读关';
     b.title = on ? '朗读：开（阿刺的回答会念出来）' : '朗读：关（点一下让阿刺出声）';
     b.classList.toggle('on', on);
   }
@@ -1379,6 +1416,7 @@
         : '帮你把今天排成一条条能打勾的计划';
     return '「' + (CAP_NAME[kind] || '动手') + '」得接个模型才行——设置页「阿刺引擎」里接上就成：\n'
       + '· LongCat（美团长猫）：官方站 longcat.ai，开放平台 longcat.chat——注册后每日 10 万免费 token，填个 Key 就能用。搜「美团 LongCat」会被外卖淹，直接输网址；\n'
+      + '· GLM-4.7-Flash（智谱 BigModel）：open.bigmodel.cn 注册建 Key，填进去就能用；\n'
       + '· 本机 Qwen3-4B：装 Ollama 后 ollama pull qwen3:4b；\n'
       + '· 自定义模型：填任意 Ollama / OpenAI 兼容地址。\n'
       + '接上之后我就能' + what + '——不过每一条都得你点头我才动手。';
@@ -1566,7 +1604,7 @@
   }
 
   /* ---------- 改计划：不用叫模型的那几种 ----------
-   * 用户定的分工：排计划必须模型（见 alaAct）；改计划的「改到几点 / 积分改多少 / 停用哪条」
+   * 用户定的分工：排计划必须模型（见 alaAct）；改计划的「改到几点 / 里程改多少 / 停用哪条」
    * 从口令里就解析得出来，没必要烧 token、也不该因为模型没接就干不了。
    * 只有「看合不合理」这种要判断的，才回到模型那条路。 */
 
@@ -1623,7 +1661,7 @@
 
   function findPointsIn(text) {
     var t = String(text || '');
-    var m = /(?:积分|分数|分值)\s*(?:改|设|调|降|提|变|加|减)?\s*(?:成|为|到)?\s*(\d{1,3})/.exec(t)
+    var m = /(?:里程|分数|分值)\s*(?:改|设|调|降|提|变|加|减)?\s*(?:成|为|到)?\s*(\d{1,3})/.exec(t)
       || /(?:改成|改到|设为|调到|变成|给)\s*(\d{1,3})\s*分/.exec(t);
     if (!m) return null;
     var n = Number(m[1]);
@@ -1665,7 +1703,7 @@
   }
 
   function editAskBack(plan) {
-    return '「' + ((plan && (plan.title || plan.name)) || '这条') + '」要改成什么？说清楚：改到几点、积分改多少，或者直接说停用。'
+    return '「' + ((plan && (plan.title || plan.name)) || '这条') + '」要改成什么？说清楚：改到几点、里程改多少，或者直接说停用。'
       + '\n（想听我评一评整套计划合不合理，那个才需要模型。）';
   }
 
@@ -1794,7 +1832,7 @@
       var payload = {
         title: a.title,
         desc: a.desc || '',
-        icon: a.icon || '🎯',
+        icon: a.icon || 'dot',
         color: 'indigo',
         when: 'time',
         time: fixTime(a.time),
@@ -1899,7 +1937,7 @@
     if (scoldLast[kind] && now - scoldLast[kind] < 2 * 60e3) return; /* 同类提醒 2 分钟内不叠嘴 */
     scoldLast[kind] = now;
     var line = lines[Math.floor(Math.random() * lines.length)];
-    pushMsg('bud', '⚠️ ' + voiceOut(line, 'scold') + (detail ? '\n（' + detail + '）' : ''));
+    pushMsg('bud', voiceOut(line, 'scold') + (detail ? '\n（' + detail + '）' : ''));
     setMood('angry', 5200);
     var badge = document.querySelector('#pqb-fab .pqb-badge');
     if (badge && !open) badge.style.display = 'block';
@@ -1949,7 +1987,7 @@
     { k: 'alaplan', act: 'plan', mood: 'listen',
       re: /帮我排|给我排|排一下|排个计划|排计划|制定(个)?计划|定个计划|做个计划|规划一下|帮我安排|安排一下|今天怎么安排|列个清单|列一下今天/ },
     { k: 'alaedit', act: 'edit', mood: 'listen',
-      re: /改(一下|改)?计划|调整(一下)?计划|计划.*(不合理|有问题|太多|冲突|要改|改一下)|帮我(看看|过一遍).*计划|计划.*(建议|意见)|改到|改成|调到|挪到|提前到|推迟到|停用|暂停掉|删掉.{0,15}(计划|任务)|积分改|分数改/ },
+      re: /改(一下|改)?计划|调整(一下)?计划|计划.*(不合理|有问题|太多|冲突|要改|改一下)|帮我(看看|过一遍).*计划|计划.*(建议|意见)|改到|改成|调到|挪到|提前到|推迟到|停用|暂停掉|删掉.{0,15}(计划|任务)|里程改|分数改/ },
     { k: 'draft', re: /帮我回|代我回|代回|回复建议|怎么回/, mood: 'happy',
       fn: function () {
         var t = todayStats();
@@ -1965,7 +2003,7 @@
       } },
     { k: 'help', re: /你能干(什么|嘛)|怎么用|会什么|帮什么|功能/, mood: 'idle',
       fn: function () {
-        var head = '本机就干的四件事：\n① 带路 —— 说「打开计划」「去军团」直接跳页；\n② 汇报 —— 问进度 / 积分 / 连击 / 今天安排，全部现场算，不编数；\n'
+        var head = '本机就干的四件事：\n① 带路 —— 说「打开计划」「去军团」直接跳页；\n② 汇报 —— 问进度 / 里程 / 连击 / 今天安排，全部现场算，不编数；\n'
           + '③ 毒舌 —— 摆烂时接住你，给一条今天就能做的建议；\n④ 原有 AI 的管家 —— 闲聊雷达、AI 盯学、自训练的状态问我就行。\n';
         var act = actReady()
           ? '接上模型后多三件：\n· 接消息 —— 说「帮我看看消息」「帮我回一下」；\n· 排计划 —— 说「帮我排今天的计划」；\n· 改计划 —— 说「看看我的计划合不合理」。\n这三件我都只出提议，你点头才落地。\n'
@@ -2005,10 +2043,10 @@
         if (mem.roasts >= 2) return '又骂。我数着呢，已经 ' + mem.roasts + ' 次了——这账我记在花盆底下。';
         return '骂仙人掌，出息。有这力气把今天最后一个计划点完，我当你没说过。';
       } },
-    { k: 'points', re: /多少分|积分|分数|还剩几|分够/, mood: 'idle',
+    { k: 'points', re: /多少分|里程|分数|还剩几|分够/, mood: 'idle',
       fn: function () {
         var t = todayStats();
-        if (!t.total && !t.pts) return '本机还没有积分数据。先建个计划，别急着问我账本。';
+        if (!t.total && !t.pts) return '本机还没有里程数据。先建个计划，别急着问我账本。';
         var tone = t.pts >= 0 ? '正分' : '负分';
         return (t.pts < 0 ? '现在 ' + t.pts + ' 分，在坑里。' : '现在 ' + t.pts + ' 分，' + tone + '。') + '\n数据是本机的，我不会算错——也不会替你改。';
       } },
@@ -2033,7 +2071,7 @@
         for (var i = 0; i < t.plans.length && lines.length < 6; i++) {
           var p = t.plans[i];
           var nm = p && (p.title || p.name);
-          if (nm) lines.push((p.status === 'done' ? '✅ ' : '⬜ ') + nm);
+          if (nm) lines.push((p.status === 'done' ? '' : '') + nm);
         }
         return '今天 ' + t.total + ' 项：\n' + lines.join('\n') + (t.plans.length > 6 ? '\n…其余的自己看「今日」页。' : '');
       } },
@@ -2089,10 +2127,10 @@
         }
         if (/开启模型|打开模型/.test(q)) {
           alaSetCfg({ enabled: true });
-          return '好，正在连模型……状态条亮成 🧠 就是接上了。\n三个来源任选（设置页「阿刺引擎」）：LongCat（美团长猫，longcat.chat）——注册账号每日 10 万免费 token；本机 Qwen3-4B——装 Ollama 后 pull qwen3:4b；自定义模型——填任意 Ollama/OpenAI 兼容地址。\n也可以手动选极速模式。';
+          return '好，正在连模型……状态条显示模型名就是接上了。\n四个来源任选（设置页「阿刺引擎」）：LongCat（美团长猫，longcat.chat）——注册账号每日 10 万免费 token；GLM-4.7-Flash（智谱 BigModel）——open.bigmodel.cn 建 Key；本机 Qwen3-4B——装 Ollama 后 pull qwen3:4b；自定义模型——填任意 Ollama/OpenAI 兼容地址。\n也可以手动选极速模式。';
         }
         if (/怎么装模型|什么模型/.test(q)) {
-          return '我能答本机数据，也能接模型（设置页四选）：① LongCat（美团长猫）——longcat.chat 开放平台注册，每日 10 万免费 token，填 API Key 就能用；② 本机 Qwen3-4B——ollama.com 装 Ollama → ollama pull qwen3:4b；③ 自定义模型——填任意 Ollama/OpenAI 兼容地址；④ 极速模式——最快，不联网。\n不管哪档，我都只说本机数据，答不了就直说不知道，不编。';
+          return '我能答本机数据，也能接模型（设置页五选）：① LongCat（美团长猫）——longcat.chat 开放平台注册，每日 10 万免费 token，填 API Key 就能用；② GLM-4.7-Flash（智谱）——open.bigmodel.cn 建 Key 填进去；③ 本机 Qwen3-4B——ollama.com 装 Ollama → ollama pull qwen3:4b；④ 自定义模型——填任意 Ollama/OpenAI 兼容地址；⑤ 极速模式——最快，不联网。\n不管哪档，我都只说本机数据，答不了就直说不知道，不编。';
         }
         return alaReadyLine();
       } },
@@ -2100,12 +2138,12 @@
       fn: function () {
         switchAciTab('grow');
         aciDo('water').then(function (r) { if (r && r.ok) refreshAciGrow(); });
-        return '浇水要花 100 积分换成协作能量——我先把养成面板叫出来，你自己点「浇水」。放心，不浇我只会嘴毒，不会枯萎。';
+        return '浇水要花 100 里程换成协作能量——我先把养成面板叫出来，你自己点「浇水」。放心，不浇我只会嘴毒，不会枯萎。';
       } },
     { k: 'acipk', re: /^PK$|发起PK|约战|竞技场|挑战券|挑战赛|对战谁/, mood: 'smirk',
       fn: function () {
         switchAciTab('pk');
-        return '竞技场给你叫出来了。挑战券得用积分换（一张 = 完成 5 条计划的量），每次发起消耗 1 张；也能发到自习房或军团频道约人。战友制，不设全服榜。';
+        return '竞技场给你叫出来了。挑战券得用里程换（一张 = 完成 5 条计划的量），每次发起消耗 1 张；也能发到自习房或军团频道约人。战友制，不设全服榜。';
       } },
     { k: 'acistat', re: /查看属性|我的属性|阿刺属性|阿刺等级|我现在什么段位|综合战力/, mood: 'idle',
       fn: function () {
@@ -2133,8 +2171,8 @@
           ]);
         }
         var base = pick([
-          '这句话我看不懂，但我知道你想表达点什么。说点我能干的：问进度、问积分、问连击，或者直接说你今天打算干几件。',
-          '这段我没接住。\n能聊的都在:进度 / 积分 / 连击 / 计划 / 军团 / 累了想摆烂 / 打开某页。',
+          '这句话我看不懂，但我知道你想表达点什么。说点我能干的：问进度、问里程、问连击，或者直接说你今天打算干几件。',
+          '这段我没接住。\n能聊的都在:进度 / 里程 / 连击 / 计划 / 军团 / 累了想摆烂 / 打开某页。',
           '听不太懂。不过不管你想聊什么，今天的计划清完了吗？先答这个。'
         ]);
         /* 原有 AI（闲聊雷达）顺嘴评一句：只提醒不扣分，扣分只在自习房开麦时算 */
@@ -2512,7 +2550,7 @@
       kind: 'aci',
       convId: 'aci',
       name: companionName || '阿刺',
-      avatar: (sk && sk.emoji) || '🌵',
+      avatar: '刺',
       text: text,
       id: 'aci-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
     });
@@ -2649,6 +2687,7 @@
     if (cfg.enabled === false) return Promise.resolve(null);
     if (cfg.mode === 'custom' && !cfg.endpoint) return Promise.resolve(null);
     if (cfg.mode === 'meituan' && !cfg.apiKey) return Promise.resolve(null);
+    if (cfg.mode === 'zhipu' && !cfg.apiKey) return Promise.resolve(null);
     var extra = prev
       ? '\n\n【上一版回答（这次重写：换个说法、换个开头、别复读它）】\n' + String(prev).slice(0, 300)
       : '';
@@ -2774,7 +2813,7 @@
       if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
       listening = false;
       mic.classList.remove('on');
-      mic.textContent = '🎤';
+      mic.textContent = '话筒';
       pushMsg('sys', '语音已关');
       setMood('idle', 1500);
       return;
@@ -2807,12 +2846,12 @@
       });
       if (!ok) throw new Error('attach failed');
       listening = true;
-      mic.textContent = '🎙';
+      mic.textContent = '录音';
       pushMsg('sys', '在听了。说出来会写到下面的输入框，你确认了再发。语音在本机转文字，不出设备。');
       setMood('listen', 0);
     } catch (e) {
       mic.classList.remove('on');
-      mic.textContent = '🎤';
+      mic.textContent = '话筒';
       pushMsg('sys', '语音识别没起来：' + (e && e.message ? e.message : '未知错误'));
       if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
     }
@@ -2902,11 +2941,12 @@
     }
     var t = panel && panel.querySelector('#pqb-title');
     if (t) {
-      t.textContent = (sk ? sk.emoji + ' ' : '🌵 ') + companionName;
+      t.textContent = companionName;
       t.setAttribute('title', sk ? sk.name + ' · ' + sk.tagline : '阿刺');
     }
     document.querySelectorAll('.pqb-fallback').forEach(function (el) {
-      el.textContent = sk ? sk.emoji : '🌵';
+      /* 阿刺不用系统 Emoji 代表自己：兜底态也保持线稿仙人掌，只按皮肤换冷色 */
+      if (sk && sk.theme && sk.theme.accent) el.style.color = sk.theme.accent;
     });
     /* 浮标按钮的无障碍标签也跟着名字走 */
     if (fab) fab.setAttribute('aria-label', companionName + '（' + (sk ? sk.name : '未选皮肤') + '）');
@@ -3027,7 +3067,7 @@
     var cards = list.map(function (s) {
       var sel = pickSel === s.id ? ' sel' : '';
       return '<div class="pqb-skincard' + sel + '" data-sk="' + escA(s.id) + '">'
-        + '<div class="em">' + escA(s.emoji) + '</div>'
+        + '<div class="em" style="color:' + escA(s.theme && s.theme.accent || '#5a6470') + '">' + SKIN_MARK + '</div>'
         + '<div class="info"><b>' + escA(s.name) + '</b>'
         + '<span class="tg">' + escA(s.tagline) + '</span>'
         + '<span class="tr" style="color:' + escA(s.theme.accent) + '">' + escA(s.trait) + '</span></div>'
@@ -3041,7 +3081,7 @@
     var tauntHtml = '';
     if (pc && pc.taunt) {
       tauntHtml = '<div class="pqb-tauntbox" id="pqb-tauntbox">'
-        + '<div class="pqb-taunt-h">⚠ 先听本刺把话说完 · ' + escA(pc.alias) + '（' + escA(pc.role) + '）</div>'
+        + '<div class="pqb-taunt-h">先听本刺把话说完 · ' + escA(pc.alias) + '（' + escA(pc.role) + '）</div>'
         + '<div class="pqb-taunt-say">' + escA(pc.taunt) + '</div>'
         + '<div class="pqb-taunt-cols"><div><b>利</b><ul>'
         + (pc.pros || []).map(function (x) { return '<li>' + escA(x) + '</li>'; }).join('')
@@ -3109,7 +3149,7 @@
     var c = resetCostInfo || (window.PQSkin ? window.PQSkin.resetCost() : null) || { items: [], keep: '' };
     var li = (c.items || []).map(function (x) { return '<li>' + escA(x) + '</li>'; }).join('');
     mask.innerHTML = ''
-      + '<div class="pqb-resetbox"><h4>⚠️ ' + escA(c.title || '和阿刺两清') + '</h4>'
+      + '<div class="pqb-resetbox"><h4>' + escA(c.title || '和阿刺两清') + '</h4>'
       + '<ul>' + li + '</ul>'
       + '<div class="keep">' + escA(c.keep || '') + '</div>'
       + '<div class="row"><button class="pqb-btn" data-rst="no">算了</button>'
@@ -3178,12 +3218,12 @@
     var sk = window.PQSkin && window.PQSkin.get(skinId);
     var nameSuggest = dv.nameSuggestions || [];
     box.innerHTML = ''
-      + '<div class="pqb-card" id="pqb-idcard"><h4>' + (sk ? escA(sk.emoji) : '🌵') + ' 身份 '
+      + '<div class="pqb-card" id="pqb-idcard"><h4>' + '身份 '
       + '<span class="pqb-tag pqb-skinbadge" id="pqb-skinbadge" title="' + (sk ? escA(sk.tagline) : '还没选皮肤') + '">'
       + escA(sk ? sk.name : '未选皮肤') + '</span></h4>'
       + '  <div class="pqb-kv"><span>名字</span><b>' + escA(companionName) + '</b></div>'
       + (dv.voiceHint ? '  <div class="pqb-muted" style="margin-top:2px">语气：' + escA(dv.voiceHint) + '</div>' : '')
-      + '  <div class="pqb-row"><button class="pqb-btn" id="pqb-rename">✏ 在聊天里改名</button>'
+      + '  <div class="pqb-row"><button class="pqb-btn" id="pqb-rename">在聊天里改名</button>'
       + '  <button class="pqb-btn" id="pqb-skinchange">想换皮肤？在聊天里说</button>'
       + '  <button class="pqb-btn danger" id="pqb-reset" title="和阿刺两清：聊天记录、养成数据清零，从 1 级重来">↺ 重置（两清）</button></div>'
       + (nameSuggest.length ? '  <div class="pqb-sug">' + nameSuggest.map(function (n) {
@@ -3202,7 +3242,7 @@
         + '<div class="pqb-muted" style="margin-top:6px">心情 ' + escA(String((dv.sin && dv.sin.mood) != null ? dv.sin.mood : 3))
         + '（' + escA((dv.sin && dv.sin.moodLabel) || '一般') + '）· 顶罪：' + escA((dv.sin && dv.sin.note) || '扛不扛，本刺自己说了算。')
         + '（本刺已替你扛过 ' + ((dv.sin && dv.sin.total) || 0) + ' 次）</div></div>' : '')
-      + '<div class="pqb-card"><h4>' + (sk ? escA(sk.emoji) : '🌵') + ' ' + escA(companionName) + ' · 战友 <span class="pqb-tag">' + escA(dv.tierName || '新芽段') + '</span></h4>'
+      + '<div class="pqb-card"><h4>' + escA(companionName) + ' · 战友 <span class="pqb-tag">' + escA(dv.tierName || '新芽段') + '</span></h4>'
       + '  <div class="pqb-kv"><span>等级</span><b>Lv.' + (a.level || 1) + ' / ' + (r.MAX_LEVEL || 100) + '</b></div>'
       + '  <div class="pqb-bar"><i style="width:' + pct + '%"></i></div>'
       + '  <div class="pqb-kv"><span>经验</span><b>' + (a.exp || 0) + ' / ' + need + '</b></div>'
@@ -3210,12 +3250,12 @@
       + '  <div class="pqb-kv"><span>浇水次数</span><b>' + (a.waterCount || 0) + '</b></div>'
       + '  <div class="pqb-kv"><span>本周完成率</span><b>' + (dv.weekRate || 0) + '%</b></div>'
       + '  <div class="pqb-kv"><span>综合战力</span><b>' + (dv.power || 0) + '</b></div>'
-      + '  <div class="pqb-row"><button class="pqb-btn go" id="pqb-water">💧 浇水（' + (r.POINTS_PER_ENERGY || 100) + ' 积分）</button>'
-      + '  <button class="pqb-btn" id="pqb-buyticket">🎫 换挑战券（' + (dv.ticketPrice || 50) + ' 积分）</button></div>'
+      + '  <div class="pqb-row"><button class="pqb-btn go" id="pqb-water">浇水（' + (r.POINTS_PER_ENERGY || 100) + ' 里程）</button>'
+      + '  <button class="pqb-btn" id="pqb-buyticket">换挑战券（' + (dv.ticketPrice || 50) + ' 里程）</button></div>'
       + '  <div class="pqb-muted" style="margin-top:6px">浇水 = 战术注入，解锁强化态；不浇水只停止成长，阿刺永远不会枯萎。基础功能（查表/毒舌/排计划）一直免费。</div>'
       + '</div>'
-      + '<div class="pqb-card"><h4>⚡ 强化态补给</h4>' + suppliesHtml + '</div>'
-      + '<div class="pqb-card"><h4>🤝 战友特权</h4>'
+      + '<div class="pqb-card"><h4>强化态补给</h4>' + suppliesHtml + '</div>'
+      + '<div class="pqb-card"><h4>战友特权</h4>'
       + '  <div class="pqb-kv"><span>失望模式</span><b>' + ((a.privileges && a.privileges.disappointment && a.privileges.disappointment.enabled) ? '开' : '关') + '</b></div>'
       + '  <div class="pqb-kv"><span>代扣分（已用 ' + ((a.privileges && a.privileges.deductGuard && a.privileges.deductGuard.charges) || 0) + ' 次）</span>'
       + '  <button class="pqb-btn" data-priv="guardDeduct">代扣</button></div>'
@@ -3289,20 +3329,20 @@
           : '<b>' + escA(m.result || '—') + '</b>') + '</div>';
     }).join('') || '<div class="pqb-muted">还没有挑战记录。</div>';
     box.innerHTML = ''
-      + '<div class="pqb-card"><h4>🎫 挑战券 <span class="pqb-tag">' + tix + ' / ' + (r.MAX_TICKETS || 3) + '</span></h4>'
+      + '<div class="pqb-card"><h4>挑战券 <span class="pqb-tag">' + tix + ' / ' + (r.MAX_TICKETS || 3) + '</span></h4>'
       + '  <div class="pqb-kv"><span>段位</span><b>' + escA(dv.tierName || '新芽段') + '</b></div>'
       + '  <div class="pqb-kv"><span>综合战力</span><b>' + (dv.power || 0) + '</b></div>'
       + '  <div class="pqb-kv"><span>今日发起 / 应战</span><b>' + (a.pk ? a.pk.initiateToday : 0) + ' / ' + (a.pk ? a.pk.acceptToday : 0) + '</b></div>'
       + '  <div class="pqb-kv"><span>状态</span><b>' + (cooling ? '冷却中' : hidden ? '隐身中' : '可战') + '</b></div>'
-      + '  <div class="pqb-muted" style="margin:6px 0">战友制：券用积分换，每次消耗 1 张。发起每日 1 次、应战每日 2 次；同对手 48h 冷却；赛后 12h 冷却（可用 1 张券解除）。胜负 = 完成率×70% + 阿刺等级×30%。无全服榜，只看战绩。</div>'
-      + '  <div class="pqb-row"><button class="pqb-btn go" id="pqb-pk-local">⚔ 发起（本地）</button>'
+      + '  <div class="pqb-muted" style="margin:6px 0">战友制：券用里程换，每次消耗 1 张。发起每日 1 次、应战每日 2 次；同对手 48h 冷却；赛后 12h 冷却（可用 1 张券解除）。胜负 = 完成率×70% + 阿刺等级×30%。无全服榜，只看战绩。</div>'
+      + '  <div class="pqb-row"><button class="pqb-btn go" id="pqb-pk-local">发起（本地）</button>'
       + '  <button class="pqb-btn" id="pqb-pk-room">发到自习房</button>'
       + '  <button class="pqb-btn" id="pqb-pk-legion">发到军团</button></div>'
       + '  <div class="pqb-row"><label class="pqb-muted">时长 <select id="pqb-pk-days"><option value="1">1天</option><option value="3" selected>3天</option><option value="7">1周</option></select></label>'
       + '  <button class="pqb-btn" id="pqb-pk-hidden">' + (hidden ? '退出隐身' : '隐身24h') + '</button>'
       + (cooling ? '<button class="pqb-btn" id="pqb-pk-skip">用券解冷却</button>' : '') + '</div>'
       + '</div>'
-      + '<div class="pqb-card"><h4>📜 战绩 <span class="pqb-muted">' + (stats.wins || 0) + '胜 ' + (stats.draws || 0) + '平 ' + (stats.losses || 0) + '负</span></h4>'
+      + '<div class="pqb-card"><h4>战绩 <span class="pqb-muted">' + (stats.wins || 0) + '胜 ' + (stats.draws || 0) + '平 ' + (stats.losses || 0) + '负</span></h4>'
       + matchHtml + '</div>';
     function days() { var s = box.querySelector('#pqb-pk-days'); return s ? Number(s.value) : 3; }
     var mk = function (venue) { return function () { aciDo('createChallenge', { venue: venue, durationDays: days() }).then(function (r) { if (r && r.ok) refreshAciPk(); }); }; };
@@ -3322,6 +3362,7 @@
     var fab = document.createElement('div');
     fab.id = 'pqb-fab';
     fab.title = '阿刺 Pro · 点我聊两句（按住可拖到任意位置）';
+    fab.setAttribute('aria-label', '阿刺头像：点开聊天，按住可拖动');
     fab.innerHTML = cactusDOM('fab') + '<div class="pqb-badge">!</div>';
     document.body.appendChild(fab);
 
@@ -3376,19 +3417,19 @@
     panel.innerHTML = ''
       + '<div id="pqb-head">'
       + '  <div style="flex:0 0 auto">' + cactusDOM('head') + '</div>'
-      + '  <div class="pqb-tt"><b id="pqb-title">🌵 阿刺</b><div class="pqb-sub" title="带路 · 汇报 · 毒舌 · 接消息 · 排计划 · 本地语音">带路 · 毒舌 · 会动手</div>'
+      + '  <div class="pqb-tt"><b id="pqb-title">阿刺</b><div class="pqb-sub" title="带路 · 汇报 · 毒舌 · 接消息 · 排计划 · 本地语音">带路 · 毒舌 · 会动手</div>'
       + '    <div class="pqb-sub-row">'
-      + '      <div class="pqb-sub" id="pqb-aimode" title="引擎状态">⚡ 极速</div>'
-      + '      <button id="pqb-ro" aria-label="只读模式" title="闭嘴别动手（只读）：阿刺只看不动。右键点浮标也能切">🖐</button>'
+      + '      <div class="pqb-sub" id="pqb-aimode" title="引擎状态">极速</div>'
+      + '      <button id="pqb-ro" aria-label="只读模式" title="闭嘴别动手（只读）：阿刺只看不动。右键点浮标也能切">只看</button>'
       + '      <button id="pqb-clear" aria-label="清空对话记录" title="清空对话记录（只清屏幕和上下文，计划和打卡不动）">清空</button>'
       + '      <button id="pqb-close" aria-label="收起">×</button>'
       + '    </div>'
       + '  </div>'
       + '</div>'
       + '<div id="pqb-tabs">'
-      + '  <button data-view="chat" class="on">💬 聊天</button>'
-      + '  <button data-view="grow">🌵 养成</button>'
-      + '  <button data-view="pk">⚔ 竞技场</button>'
+      + '  <button data-view="chat" class="on">聊天</button>'
+      + '  <button data-view="grow">养成</button>'
+      + '  <button data-view="pk">竞技场</button>'
       + '</div>'
       + '<div id="pqb-view-chat" class="pqb-view on">'
       + '  <div id="pqb-msgs"></div>'
@@ -3397,8 +3438,8 @@
       + '  <div id="pqb-input">'
       + '    <input id="pqb-text" placeholder="说话，或者点右边麦克风…" maxlength="200" />'
       + '    <button id="pqb-send">发</button>'
-      + '    <button id="pqb-mic" title="语音识别（本地）">🎤</button>'
-      + '    <button id="pqb-speak" title="朗读：关（点一下让阿刺出声）">🔈</button>'
+      + '    <button id="pqb-mic" title="语音识别（本地）">话筒</button>'
+      + '    <button id="pqb-speak" title="朗读：关（点一下让阿刺出声）">朗读</button>'
       + '  </div>'
       + '  <div id="pqb-hint">对话与数据全部本机生成，不联网；接上模型后，复杂些的问题也能聊。</div>'
       + '</div>'
@@ -3416,12 +3457,12 @@
       } catch (e) { gl3d = gl3dFab = null; }
       if (gl3d) { gl3d.setMood(mood); gl3d.setRotY(rotY); gl3d.pause(); }
       if (gl3dFab) { gl3dFab.setMood(mood); gl3dFab.setRotY(rotY); }
-      /* 没有 WebGL 时退回一个静态剪影，至少不空着 */
-      if (!gl3d && !gl3dFab) {
-        document.querySelectorAll('.pqb-stage').forEach(function (st) {
-          st.innerHTML = '<div class="pqb-fallback">🌵</div>';
-        });
-      }
+      /* 3D 真出图后收起线稿兜底；只成功一半时，另一半继续显示兜底，绝不出现空白头像。
+         用 setTimeout 等一帧，避免画布还没画就把兜底藏了。 */
+      setTimeout(function () {
+        if (gl3dFab) { var sf = fab.querySelector('.pqb-stage'); if (sf) sf.classList.add('gl-ready'); }
+        if (gl3d) { var sp = panel.querySelector('.pqb-stage'); if (sp) sp.classList.add('gl-ready'); }
+      }, 400);
       /* 跟随软件明暗主题换配色 */
       var appEl = document.getElementById('app');
       if (appEl && window.MutationObserver) {
@@ -3472,7 +3513,7 @@
       if (!roBtn) return;
       var ro = alaReadOnly();
       roBtn.classList.toggle('on', ro);
-      roBtn.textContent = ro ? '只看' : '🖐';
+      roBtn.textContent = ro ? '只看' : '只看';
       roBtn.title = ro
         ? '现在只读：阿刺只看不动。点一下恢复原来的动手开关（右键点浮标也能切）'
         : '闭嘴别动手（只读）：阿刺只看不动，不排计划、不改计划、不发消息。右键点浮标也能切';
@@ -3707,6 +3748,18 @@
     if (opts && opts.bridge && typeof opts.bridge === 'object') bridge = opts.bridge;
     if (document.getElementById('pqb-fab')) return;
     buildUI();
+    /* 弹窗一开就让路：浮标不能再盖住「取消 / 确定」，也不能抢走点击。
+     * 用 MutationObserver 兜住所有弹窗创建方式（#modal-root 或直接挂 body）。 */
+    (function watchModals() {
+      function sync() {
+        try { document.body.classList.toggle('pq-modal-open', !!document.querySelector('.modal-mask')); } catch (e) {}
+      }
+      try {
+        var mo = new MutationObserver(sync);
+        mo.observe(document.body, { childList: true, subtree: true });
+        sync();
+      } catch (e) {}
+    })();
     /* 先拿主进程的身份状态；拿不到（网页版）才退回 localStorage，避免误判"未选皮肤" */
     aciFetch().then(function (d) { if (!d) loadLocalIdentity(); });
     alaProbeNow();   /* 探测外接模型，不可用就纯查表，不阻塞 UI */

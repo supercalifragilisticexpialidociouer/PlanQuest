@@ -40,16 +40,12 @@ const state = {
   strikeDeduct: 15,
   allowUntil: 0,        // 娱乐券生效截止时间戳（灰名单放行）
   points: 0,            // 当前积分（负分 → 名单升级）
-  /* 违规处置等级（全端同一口径）：L1 提醒 / L2 遮挡 / L3 回桌面 / L4 加摩擦。
-     桌面端的「回桌面/加摩擦」落地为整软查杀（比踢回桌面更强），
-     故 L1/L2 = 只提醒不杀，L3/L4 = 执行查杀。默认 L3，保持既有行为。 */
-  enforceLevel: 3,
 };
 
 /* 计划内放行的进程：累计使用额度（超过后按违规处理）
    PQ_PLAN_BUDGET_MS 仅用于自动化测试，正式运行固定 1 小时 */
 const PLAN_PROC_BUDGET_MS = Number(process.env.PQ_PLAN_BUDGET_MS) || 60 * 60 * 1000;
-const planUsage = { planId: '', ms: Object.create(null) };
+const planUsage = { planId: '', ms: Object.create(null), budgets: Object.create(null) };
 const overNotified = new Set();
 let lastUsageTick = 0;
 let planAllowFn = null;   // () => { procs: [], id: '' }
@@ -97,11 +93,14 @@ function setPlanAllowProvider(fn) {
 
 /* 计划放行进程的剩余时间（分钟），给界面展示 */
 function planUsageInfo() {
-  const out = {};
+  const remain = Object.create(null);
+  const budgets = Object.create(null);
   for (const k of Object.keys(planUsage.ms)) {
-    out[k] = Math.max(0, Math.round((PLAN_PROC_BUDGET_MS - planUsage.ms[k]) / 60000));
+    const b = (planUsage.budgets && planUsage.budgets[k]) || PLAN_PROC_BUDGET_MS;
+    remain[k] = Math.max(0, Math.round((b - planUsage.ms[k]) / 60000));
+    budgets[k] = Math.round(b / 60000);
   }
-  return { planId: planUsage.planId, remain: out, budgetMin: PLAN_PROC_BUDGET_MS / 60000 };
+  return { planId: planUsage.planId, remain, budgets, budgetMin: PLAN_PROC_BUDGET_MS / 60000 };
 }
 
 /* 未授权软件：累计提醒次数（按程序名） */
@@ -147,56 +146,6 @@ function verify(password) {
   }
 }
 
-/* ---------------- 反暴力试错：连续输错 3 次锁定 5 分钟 ----------------
- * 所有「需要守护密码」的高危操作统一走 verifyGuarded，而不是裸 verify：
- *  - 退出堡垒 / 关闭强制模式 / 改白名单 / 编辑已有任务 ...
- *  - 锁定期间直接拒绝，哪怕密码正确也不放行（不给暴力试错的机会）
- *  - 成功一次立刻清零，正常用户不受影响 */
-const ATTEMPT_LIMIT = 3;
-const LOCK_MS = 5 * 60 * 1000;
-const attempts = { failed: 0, until: 0 };
-
-function attemptStatus(now) {
-  now = Number(now) || Date.now();
-  if (attempts.until > now) {
-    return { locked: true, remainMs: attempts.until - now, attemptsLeft: 0 };
-  }
-  if (attempts.until && attempts.until <= now) {
-    // 锁定自然到期，重置计数
-    attempts.failed = 0;
-    attempts.until = 0;
-  }
-  return { locked: false, remainMs: 0, attemptsLeft: Math.max(0, ATTEMPT_LIMIT - attempts.failed) };
-}
-
-function verifyGuarded(password, now) {
-  const st = attemptStatus(now);
-  if (st.locked) return { ok: false, locked: true, remainMs: st.remainMs, attemptsLeft: 0 };
-  if (verify(password)) {
-    attempts.failed = 0;
-    attempts.until = 0;
-    return { ok: true };
-  }
-  // 空密码 = 用户还没输入，不算"输错"，不累计（避免没输就锁死）
-  if (password == null || String(password) === '') {
-    return { ok: false, locked: false, attemptsLeft: Math.max(0, ATTEMPT_LIMIT - attempts.failed) };
-  }
-  // 未设置密码时 verify 恒真，不会走到这里；只有真设了密码且输错才计失败
-  attempts.failed += 1;
-  if (attempts.failed >= ATTEMPT_LIMIT) {
-    const t = Number(now) || Date.now();
-    attempts.until = t + LOCK_MS;
-    attempts.failed = ATTEMPT_LIMIT;
-    return { ok: false, locked: true, remainMs: LOCK_MS, attemptsLeft: 0 };
-  }
-  return { ok: false, locked: false, attemptsLeft: ATTEMPT_LIMIT - attempts.failed };
-}
-
-function clearAttempts() {
-  attempts.failed = 0;
-  attempts.until = 0;
-}
-
 /* ---------------- 名单 ---------------- */
 
 const normName = (s) =>
@@ -232,16 +181,9 @@ function publicInfo() {
     blacklist: [...state.blacklist],
     allowUntil: state.allowUntil || 0,
     points: Number(state.points) || 0,
-    enforceLevel: state.enforceLevel || 3,
     escalated: isEscalated(),
     planUsage: planUsageInfo(),
   };
-}
-
-/* 违规处置等级 L1~L4（全端同一口径）。桌面端 L3/L4 才执行整软查杀。 */
-function setEnforceLevel(level) {
-  state.enforceLevel = Math.min(4, Math.max(1, Number(level) || 3));
-  return state.enforceLevel;
 }
 
 /* 娱乐券：minutes 分钟内灰名单放行 */
@@ -291,27 +233,10 @@ function isAdmin() {
   });
 }
 
-/* 应用处置分层（全端同一口径）：
- *  名单里配的是「应用名」，命中后【主策略】按应用名整软查杀 —— taskkill /IM + /T，
- *  一次结束该软件的全部实例与子进程树；【兜底】只有当按应用名杀不掉（进程名与应用名
- *  不一致、拒绝访问等）时，才按进程 PID 结束，且兜底同样带 /T 结束整棵进程树。
- *  绝不退化成「只杀一个孤立进程」——子进程/守护进程残留等于没关。 */
+/* 整软查杀：按程序名强制结束主进程+子进程+所有实例 */
 function killSoftware(imageName) {
   return new Promise((resolve) => {
     execFile('taskkill', ['/F', '/T', '/IM', imageName], { windowsHide: true }, (err, _out, stderr) => {
-      if (err) {
-        const msg = String(err.message || '') + String(stderr || '');
-        if (/没有找到进程|not found|找不到/i.test(msg)) return resolve({ ok: true, gone: true });
-        resolve({ ok: false, denied: /拒绝访问|Access is denied|\b5\b/i.test(msg) });
-      } else resolve({ ok: true });
-    });
-  });
-}
-
-/* 兜底：按 PID 结束整棵进程树（应用名查杀失败时用，仍带 /T） */
-function killProcessTree(pid) {
-  return new Promise((resolve) => {
-    execFile('taskkill', ['/F', '/T', '/PID', String(pid)], { windowsHide: true }, (err, _out, stderr) => {
       if (err) {
         const msg = String(err.message || '') + String(stderr || '');
         if (/没有找到进程|not found|找不到/i.test(msg)) return resolve({ ok: true, gone: true });
@@ -370,34 +295,49 @@ async function enforceNow(hasActivePlan) {
         tempOnly = !!r.tempOnly;
       } catch (_) {}
     }
+    /* 每软件可单独设时长（1~60 分钟，默认/上限 60）。兼容旧的字符串数组。 */
+    const allowDefs = allow.map((n) => {
+      if (n && typeof n === 'object') {
+        const mins = Math.max(1, Math.min(60, Number(n.minutes) || 60));
+        return { key: normName(n.name), budgetMs: mins * 60000 };
+      }
+      return { key: normName(n), budgetMs: PLAN_PROC_BUDGET_MS };
+    }).filter((d) => d.key);
+    const allowKeys = allowDefs.map((d) => d.key);
+    const budgetOf = (b) => {
+      const d = allowDefs.find((x) => x.key === b);
+      return d ? d.budgetMs : PLAN_PROC_BUDGET_MS;
+    };
     if (hasActivePlan && allowId) {
       if (planUsage.planId !== allowId) {
         planUsage.planId = allowId;
         planUsage.ms = Object.create(null);
+        planUsage.budgets = Object.create(null);
         overNotified.clear();
         lastUsageTick = nowTs;
       }
+      /* 每个进程记下自己的额度，供守护页展示剩余分钟 */
+      for (const d of allowDefs) planUsage.budgets[d.key] = d.budgetMs;
       const delta = lastUsageTick ? Math.min(nowTs - lastUsageTick, 15000) : 0;
       lastUsageTick = nowTs;
       const running = new Set(procs.map((p) => normName(p.name)));
-      for (const n of allow) {
-        const b = normName(n);
-        if (running.has(b)) planUsage.ms[b] = (planUsage.ms[b] || 0) + delta;
+      for (const d of allowDefs) {
+        if (running.has(d.key)) planUsage.ms[d.key] = (planUsage.ms[d.key] || 0) + delta;
       }
     } else {
       lastUsageTick = 0;
     }
     // 剩余额度 > 0 才放行；用完后回归“普通进程”，按名单外的规则处理
     const allowExempt = (base) =>
-      !!hasActivePlan && inList(allow, base) && (planUsage.ms[base] || 0) < PLAN_PROC_BUDGET_MS;
+      !!hasActivePlan && inList(allowKeys, base) && (planUsage.ms[base] || 0) < budgetOf(base);
 
-    /* 额度用尽提醒（每个进程每个计划只提醒一次） */
-    for (const n of allow) {
-      const b = normName(n);
-      if (!hasActivePlan || !inList(allow, b)) continue;
-      if ((planUsage.ms[b] || 0) >= PLAN_PROC_BUDGET_MS && !overNotified.has(b)) {
+    /* 额度用尽提醒（每个进程每个计划只提醒一次，用各自的额度） */
+    for (const d of allowDefs) {
+      const b = d.key;
+      if (!hasActivePlan) continue;
+      if ((planUsage.ms[b] || 0) >= d.budgetMs && !overNotified.has(b)) {
         overNotified.add(b);
-        emit('planProcOver', { name: b, budgetMin: PLAN_PROC_BUDGET_MS / 60000 });
+        emit('planProcOver', { name: b, budgetMin: Math.round(d.budgetMs / 60000) });
       }
     }
 
@@ -418,22 +358,9 @@ async function enforceNow(hasActivePlan) {
       // 灰名单：没有计划进行中、且没有娱乐券时才关闭
       if (!hasActivePlan && !ticketActive && inList(state.graylist, base)) shouldKill = true;
 
-      // 处置等级门槛：L1/L2 只提醒不杀；L3/L4 才执行强制查杀
-      if (shouldKill && (state.enforceLevel || 3) < 3) shouldKill = false;
       if (!shouldKill) continue;
-      // 主策略：按应用名整软查杀，覆盖该软件全部进程与子进程树
-      let r = await killSoftware(name);
-      if (!r.ok) {
-        // 兜底：按应用名杀不掉 → 按该应用名下每个 PID 结束整棵进程树
-        const hit = procs.find((p) => normName(p.name) === base);
-        if (hit && hit.pids && hit.pids.length) {
-          for (const pid of hit.pids) {
-            const pr = await killProcessTree(pid);
-            if (pr.ok) { r = { ok: true }; break; }
-            if (pr.denied) denied = true;
-          }
-        }
-      }
+      // 按映像名整树查杀：覆盖该软件的全部进程与子进程
+      const r = await killSoftware(name);
       if (!r.ok && r.denied) denied = true;
       else if (r.ok) killed.push(name);
     }
@@ -441,7 +368,7 @@ async function enforceNow(hasActivePlan) {
     /* 负积分升级（第二层）：普通“非白名单”的有窗口软件 升级为灰名单
        → 没有计划进行中时强制关闭（有计划时放行，符合灰名单语义；
          但只有临时计划生效时不放行——临时计划只放行兑换的那个灰名单软件） */
-    if (escalated && (state.enforceLevel || 3) >= 3 && (!hasActivePlan || tempOnly) && !ticketActive) {
+    if (escalated && (!hasActivePlan || tempOnly) && !ticketActive) {
       const winProcs = await listWindowProcesses();
       for (const raw of winProcs) {
         const base = normName(raw);
@@ -453,19 +380,7 @@ async function enforceNow(hasActivePlan) {
         if (allowExempt(base)) continue;
         const img = imageOf.get(base);
         if (!img) continue;
-        // 主策略：按应用名整软查杀
-        let r = await killSoftware(img);
-        if (!r.ok) {
-          // 兜底：按应用名杀不掉 → 按 PID 结束整棵进程树
-          const hit = procs.find((p) => normName(p.name) === base);
-          if (hit && hit.pids && hit.pids.length) {
-            for (const pid of hit.pids) {
-              const pr = await killProcessTree(pid);
-              if (pr.ok) { r = { ok: true }; break; }
-              if (pr.denied) denied = true;
-            }
-          }
-        }
+        const r = await killSoftware(img);
         if (!r.ok && r.denied) denied = true;
         else if (r.ok) killed.push(img);
       }
@@ -550,9 +465,6 @@ module.exports = {
   state,
   setPassword,
   verify,
-  verifyGuarded,
-  attemptStatus,
-  clearAttempts,
   hasPassword,
   setLists,
   publicInfo,
@@ -563,12 +475,10 @@ module.exports = {
   stopLoop,
   setEnabled,
   setEmitter,
-  setEnforceLevel,
   grantTicket,
   setAllowUntil,
   isAdmin,
   killSoftware,
-  killProcessTree,
   PROTECTED,
   normName,
   setPoints,
