@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fafafa">
+<title>PlanQuest · Gitee 分卷合并下载</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .merge-wrap{max-width:760px;margin:0 auto;padding:56px 24px 90px;min-height:60vh}
+  .merge-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:30px;box-shadow:var(--shadow)}
+  .merge-card h1{font-size:26px;margin:0 0 8px;letter-spacing:-.02em}
+  .merge-bar{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin:22px 0 10px}
+  .merge-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .merge-log{font-size:13px;color:var(--ink-soft);line-height:1.9;min-height:80px;white-space:pre-wrap}
+  .merge-log b{color:var(--ink)}
+  .merge-err{color:var(--thorn);font-weight:700}
+  .merge-ok{color:var(--ok);font-weight:700}
+  .merge-actions{margin-top:18px;display:flex;flex-wrap:wrap;gap:10px}
+  .merge-meta{font-size:12px;color:var(--ink-soft);border-top:1px dashed var(--line);margin-top:20px;padding-top:14px}
+</style>
+</head>
+<body>
+<div class="merge-wrap">
+  <div class="merge-card">
+    <span class="eyebrow">Gitee 国内源 · 分卷自动合并</span>
+    <h1 id="title">正在准备下载…</h1>
+    <p class="note" id="sub">阿刺在把切成几卷的安装包拼回原样，别关页面。</p>
+    <div class="merge-bar"><i id="bar"></i></div>
+    <div class="merge-log" id="log">准备中…</div>
+    <div class="merge-actions" id="actions"></div>
+    <div class="merge-meta" id="meta"></div>
+  </div>
+</div>
+<script>
+'use strict';
+/* Gitee 单附件上限 100MB，安装包被切成多卷。这里按 manifest.json 逐卷下载，
+   在内存里拼回原文件，用 Web Crypto 校验 SHA256，通过后触发保存。全程不落盘中间卷。 */
+const BASE = 'https://gitee.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/';
+const MANIFEST = 'gitee-parts-manifest.json';
+const ALIAS = { setup: 'PlanQuest-3.0.0-setup.exe', portable: 'PlanQuest-win64-portable.zip', apk: 'PlanQuest-3.0.0-android.apk', assistant: 'PlanQuest-安装助手.exe' };
+const $ = (id) => document.getElementById(id);
+const log = (html) => { $('log').innerHTML = html; };
+const file = ALIAS[new URLSearchParams(location.search).get('file')] || ALIAS.apk;
+
+async function fetchBuf(url, onProgress) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const len = Number(res.headers.get('content-length')) || 0;
+  const reader = res.body.getReader();
+  const chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    if (onProgress && len) onProgress(got / len);
+  }
+  const out = new Uint8Array(got); let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+
+(async () => {
+  $('title').textContent = '正在合并：' + file;
+  try {
+    const mf = await fetch(MANIFEST).then(r => { if (!r.ok) throw new Error('清单 HTTP ' + r.status); return r.json(); });
+    const item = mf.find(x => x.file === file);
+    if (!item) throw new Error('清单里没有这个文件：' + file);
+    const total = item.parts.reduce((a, p) => a + p.size, 0);
+    const buffers = []; let got = 0;
+    for (let i = 0; i < item.parts.length; i++) {
+      const part = item.parts[i];
+      log('<b>下载第 ' + (i + 1) + '/' + item.parts.length + ' 卷…</b> ' + part.name);
+      const buf = await fetchBuf(BASE + encodeURIComponent(part.name), (p) => {
+        $('bar').style.width = ((got + p * part.size) / total * 100).toFixed(1) + '%';
+      });
+      if (buf.length !== part.size) throw new Error(part.name + ' 大小不符：' + buf.length + ' ≠ ' + part.size);
+      buffers.push(buf); got += buf.length;
+      $('bar').style.width = (got / total * 100).toFixed(1) + '%';
+    }
+    log('<b>拼回原文件…</b> 共 ' + got + ' 字节');
+    const merged = new Uint8Array(got); let off = 0;
+    for (const b of buffers) { merged.set(b, off); off += b.length; }
+    if (item.sha256) {
+      log('<b>校验 SHA256…</b> 别急，阿刺在核对');
+      const digest = await crypto.subtle.digest('SHA-256', merged);
+      const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      if (hex.toLowerCase() !== String(item.sha256).toLowerCase()) {
+        throw new Error('SHA256 不符：拼出的文件可能损坏，别运行，去 GitHub Release 重下。');
+      }
+    }
+    $('bar').style.width = '100%';
+    log('<span class="merge-ok">✓ 合并完成且校验通过。点下面按钮保存。</span>');
+    const blob = new Blob([merged]);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = file;
+    a.className = 'btn btn-primary';
+    a.textContent = '保存 ' + file;
+    $('actions').appendChild(a);
+    $('meta').innerHTML = '大小 ' + (total / 1048576).toFixed(1) + ' MB · SHA256 <code>' + (item.sha256 || '无') + '</code><br>来源：Gitee 国内源分卷，逐字节等于 GitHub Release。';
+  } catch (e) {
+    log('<span class="merge-err">✗ ' + (e && e.message || e) + '</span><br>可以点下面去 Gitee 发行版手动下分卷，或用下载页的「加速直链」。');
+    const a = document.createElement('a');
+    a.href = 'https://gitee.com/supercalifragilisticexpialidociouer/PlanQuest/releases/tag/v3.0.0';
+    a.target = '_blank'; a.rel = 'noopener'; a.className = 'btn btn-ghost'; a.textContent = '去 Gitee 发行版';
+    $('actions').appendChild(a);
+  }
+})();
+</script>
+</body>
+</html>

@@ -329,3 +329,28 @@ h1{letter-spacing:-.045em;margin-bottom:26px;font-weight:800}
 @media(max-width:860px){.feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.feature.big{grid-column:span 2}}
 .product-shot{box-shadow:0 12px 34px rgba(16,20,28,.10)}
 
+
+/* ===== 智能下载卡片：自动识别设备 + 手动切换 + 官网根目录直链 ===== */
+.pq-smart{margin:8px 0 30px;border:1px solid var(--accent);border-radius:var(--radius);padding:24px 26px;background:linear-gradient(180deg,var(--surface),var(--accent-soft));box-shadow:var(--shadow)}
+.pq-smart-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 14px;margin-bottom:14px}
+.pq-smart-tag{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:800;letter-spacing:.02em;color:var(--accent-ink);background:var(--surface);border:1px solid var(--accent);border-radius:999px;padding:5px 12px}
+.pq-smart-tag:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(28,122,91,.15)}
+.pq-smart-chips{display:flex;flex-wrap:wrap;gap:6px}
+.pq-smart-chip{font-size:12px;font-weight:700;color:var(--ink-soft);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer;transition:all .15s}
+.pq-smart-chip:hover{border-color:var(--accent);color:var(--accent-ink)}
+.pq-smart-chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.pq-smart-title{font-size:22px;line-height:1.45;margin:2px 0 8px;color:var(--ink);letter-spacing:-.01em}
+.pq-smart-desc{font-size:14px;color:var(--ink-soft);margin:0 0 18px;max-width:800px}
+.pq-smart-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pq-smart-actions .btn{margin-top:0}
+.pq-smart-main{padding:15px 26px;font-size:15.5px;font-weight:800}
+.pq-smart-foot{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:20px;padding-top:16px;border-top:1px dashed var(--line);font-size:12px;color:var(--ink-soft)}
+.pq-smart-foot b{color:var(--ink);font-weight:800;margin-right:6px}
+.pq-smart-foot a{color:var(--accent-ink);border-bottom:1px solid var(--line);margin-right:2px}
+.pq-smart-foot a:hover{border-color:var(--accent)}
+@media(max-width:640px){
+  .pq-smart{padding:20px 18px}
+  .pq-smart-head{flex-direction:column;align-items:flex-start}
+  .pq-smart-title{font-size:19px}
+  .pq-smart-actions .btn{width:100%;text-align:center}
+}

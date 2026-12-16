@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "version": "3.0.0",
+  "channel": "stable",
+  "releasedAt": "2026-12-01",
+  "notes": "认知层 v3.0：把「知道自己怎么运转」做进产品，版本号一次跨到 3.0。新增生理节律卡（体力 23 / 情绪 28 / 智力 33 天正弦曲线，从中线往两边长，正值冷青负值琥珀，右侧标明日变化，只作娱乐参考、绝不影响里程）；七个小球——一天最多 7 件事，新建第 8 件时阿刺会拦一句「你脑子装得下吗」，可以硬加也可以先清旧任务，只在新建普通计划时触发；模糊任务检测——「好好学习」「努力」「早点睡」这类只有方向没有数字的标题会被追问「背 10 个单词算不算」，可改可坚持；今日全部交付后出现 30 秒复盘三问，答案只存本机、不写也不扣分；节律/七球/模糊/复盘的规则写在同一份纯函数里，桌面、网页、安卓三端同时生效；上一版的契约誓言坐标、阿刺四副面孔、里程与契约金口径、退出前契约金前置提醒、理想距离报告全部保留；data.json 新增字段全部可选，旧数据不用迁移",
+  "base": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0",
+  "installer": {
+    "admin": false,
+    "action": "unpack-only",
+    "file": "releases/PlanQuest-3.0.0-setup.exe",
+    "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-3.0.0-setup.exe",
+    "size": 244474696,
+    "sha256": "bef43f29a2317ca6d4f5edee16c9c453ae412fd3665e087cedd21dddb436d78f",
+    "built": true
+  },
+  "assistant": {
+    "admin": false,
+    "action": "bootstrap",
+    "file": "releases/PlanQuest-安装助手.exe",
+    "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-install-assistant.exe",
+    "size": 2125412,
+    "sha256": "ffa1edb70e2ccccbe224464b92afecba5356362707b5fe12cf4d44934a45de11",
+    "built": true
+  },
+  "portable": {
+    "file": "PlanQuest-win64-portable.zip",
+    "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-win64-portable.zip",
+    "size": 283863636,
+    "sha256": "1c8a3b1d48821f8c27dd149243d9d1c2a4ad180f1de9868719261d66b2ab46bd"
+  },
+  "portableBackup": {
+    "file": "releases/PlanQuest-win64-portable-backup.zip",
+    "url": "https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/v3.0.0/PlanQuest-win64-portable-backup.zip",
+    "size": 283863636,
+    "sha256": "1c8a3b1d48821f8c27dd149243d9d1c2a4ad180f1de9868719261d66b2ab46bd"
+  },
+  "data": {
+    "path": "%APPDATA%\\PlanQuest\\data.json",
+    "migration": "none",
+    "note": "换任何绿色版目录都自动沿用；安装器不碰这个目录。"
+  },
+  "components": [
+    {
+      "id": "ollama",
+      "name": "Ollama 绿色版 + Qwen2.5 3B",
+      "official": "https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-windows-amd64.zip",
+      "file": "ollama-windows-amd64.zip",
+      "size": 1618522644,
+      "sha256": null,
+      "checksumUrl": "https://github.com/ollama/ollama/releases/download/v0.40.17/sha256sum.txt",
+      "dest": "%LOCALAPPDATA%\\PlanQuest\\components\\ollama",
+      "admin": false,
+      "green": true,
+      "modelPull": "ollama pull qwen2.5:3b",
+      "modelSize": 1930000000,
+      "note": "官网 Windows 绿色 zip，解压即用；模型另由 ollama pull 拉取。无独显时 CPU 推理要等几十秒。"
+    },
+    {
+      "id": "melotts",
+      "name": "MeloTTS（本地中文语音合成）",
+      "official": "https://github.com/myshell-ai/MeloTTS/archive/refs/heads/main.zip",
+      "file": "MeloTTS-main.zip",
+      "size": null,
+      "sha256": null,
+      "dest": "%LOCALAPPDATA%\\PlanQuest\\components\\melotts",
+      "admin": false,
+      "green": false,
+      "runnable": false,
+      "requires": "Python <= 3.10 + torch<2.0",
+      "note": "官网只有源码，没有 Windows 运行包；本机 Python 3.13 装不上 torch 1.x，勾了也只会得到源码。"
+    }
+  ],
+  "policy": {
+    "defaultSelected": [],
+    "downloadFrom": "official",
+    "offlineWithoutComponents": true,
+    "autoStart": "app-only",
+    "autoStartScope": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+  }
+}

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f4f1">
+<meta name="description" content="刺窝 · PlanQuest 社区。生人勿近，熟人扎心。">
+<title>PlanQuest · 刺窝</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html#/home" aria-label="PlanQuest 首页">
+      <img src="icon.svg" alt="" class="brand-mark">
+      <span>PlanQuest</span>
+    </a>
+    <nav class="main-nav" aria-label="主导航">
+      <a href="index.html#/home">首页</a>
+      <a href="index.html#/download">下载</a>
+      <a href="index.html#/guide">驯刺手册</a>
+      <a href="community.html" class="active" title="刺窝：进来挨扎，出去变强。阿刺不陪你玩虚的。">刺窝</a>
+    </nav>
+    <a class="web-link" id="top-community-web" href="https://planquest-pwa-v2.app.workbuddy.host/?sharecode=HSCOLDEJ5A" aria-label="打开 PlanQuest 网页版">
+      <img src="icon.svg" alt="" class="top-app-icon"> 网页版 <span>（免安装，阿刺在线盯梢）</span>
+    </a>
+  </div>
+</header>
+
+<main id="app">
+  <section class="community-hero">
+    <span class="eyebrow" style="background:rgba(255,255,255,.12);color:#fff">刺窝</span>
+    <h1>刺窝 · 生人勿近，熟人扎心</h1>
+    <p>这里不是那种“大家互相鼓励加油哦”的温柔乡。这是 PlanQuest 用户的聚集地，一群被阿刺虐、还坚持打卡的硬核玩家。你可以吐槽、可以求饶、可以晒连击，但别指望谁会温柔哄你——毕竟连阿刺都不惯着你，我们更不会。</p>
+    <div class="btn-row">
+      <a class="btn btn-primary" href="#boards">进入刺窝</a>
+      <a class="btn btn-ghost" href="#share">晒今天的阿刺</a>
+      <a class="btn btn-ghost" href="https://github.com/supercalifragilisticexpialidociouer/PlanQuest/issues/new" target="_blank" rel="noopener">Bug 去这儿吼</a>
+    </div>
+  </section>
+
+  <section class="card section" id="share">
+    <h2>晒今天的阿刺</h2>
+    <p class="note">把软件里导出的状态文案贴进来，刺窝会把它变成一张卡片。别写小作文，阿刺不读。</p>
+    <div class="share-grid">
+      <div>
+        <label class="field-label" for="pq-share-input">状态文案 / 配置片段</label>
+        <textarea id="pq-share-input" class="postbox" placeholder="把软件里复制的状态贴这儿，或者粘贴朋友发来的配置片段。也可以直接 Ctrl+V 贴图。"></textarea>
+        <div class="postbox-img-tools">
+          <label class="btn btn-ghost" for="pq-share-image">🖼️ 添加图片</label>
+          <input type="file" id="pq-share-image" accept="image/*" multiple hidden>
+          <span class="note" id="pq-share-img-hint">支持直接粘贴截图（Ctrl+V）</span>
+        </div>
+        <div class="img-strip" id="pq-share-imgs"></div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="pq-share-render">生成卡片</button>
+          <button type="button" class="btn btn-ghost" id="pq-share-copy">复制文案</button>
+          <button type="button" class="btn btn-ghost" id="pq-share-post">带卡片去发帖</button>
+        </div>
+        <p class="note" id="pq-share-hint">也可以在软件里点「晒状态」，直接复制文案过来。</p>
+      </div>
+      <div class="share-preview" id="pq-share-preview" aria-live="polite">
+        <div class="empty">卡片还没生成。先贴点东西进来。</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card section" id="feed">
+    <div class="feed-head">
+      <div><h2>刺窝最新</h2><p class="note">翻帖、搜帖、点赞。别只会潜水。</p></div>
+      <a class="btn btn-primary" href="#guestbook">匿名留言</a>
+    </div>
+    <div class="feed-tools">
+      <input type="search" id="pq-feed-search" placeholder="搜帖：皮肤 / 连击 / 坑位……" aria-label="搜索帖子">
+      <div class="feed-sorts" role="tablist" aria-label="排序方式">
+        <button type="button" data-sort="time" class="active">最新</button>
+        <button type="button" data-sort="likes">点赞数</button>
+        <button type="button" data-sort="comments">评论数</button>
+      </div>
+    </div>
+    <div class="feed-grid" id="pq-feed-grid"><div class="empty">帖子加载中，阿刺正在翻墙找茬……</div></div>
+  </section>
+
+  <section class="card section" id="plans">
+    <div class="feed-head">
+      <div><h2>🔥 本周热门计划文件</h2><p class="note">别人踩过的坑，你直接抄作业。抄完别忘了回来晒战绩。</p></div>
+      <a class="btn btn-primary" href="#guestbook" data-board="计划分享" data-category="General">分享我的计划</a>
+    </div>
+    <div id="pq-plan-board"></div>
+    <h3 style="margin-top:28px">计划分享</h3>
+    <div class="plan-grid" id="pq-plan-grid"><div class="empty">计划加载中，阿刺正在挑刺……</div></div>
+    <div id="pq-plan-detail" hidden></div>
+  </section>
+
+  <section class="card section" id="guestbook">
+    <div class="feed-head">
+      <div><h2>匿名留言墙</h2><p class="note">不连账号、不留身份。留言匿名上传到刺窝，换台设备也看得见。</p></div>
+      <span class="tag">匿名互联 · 不连账号</span>
+    </div>
+    <div class="share-grid" style="grid-template-columns:1fr 1fr">
+      <div>
+        <label class="field-label" for="pq-guestbook-text">留言内容（可 Ctrl+V 贴图）</label>
+        <textarea id="pq-guestbook-text" class="postbox" style="min-height:140px" placeholder="想骂什么写什么，匿名刺友不会知道你是谁"></textarea>
+        <div class="postbox-img-tools">
+          <label class="btn btn-ghost" for="pq-guestbook-image">🖼️ 添加图片</label>
+          <input type="file" id="pq-guestbook-image" accept="image/*" multiple hidden>
+          <select id="pq-guestbook-board" style="padding:7px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+            <option>挨扎日记</option><option>驯刺补遗</option><option>发疯现场</option><option>晒晒阿刺</option><option>计划分享</option>
+          </select>
+        </div>
+        <div class="img-strip" id="pq-guestbook-imgs"></div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="pq-guestbook-send">投进刺窝</button>
+          <button type="button" class="btn btn-ghost" id="pq-guestbook-sync">刷新互联</button>
+          <button type="button" class="btn btn-ghost" id="pq-guestbook-export">导出留言</button>
+          <label class="btn btn-ghost" for="pq-guestbook-import">导入留言</label>
+          <input type="file" id="pq-guestbook-import" accept=".json" hidden>
+        </div>
+      </div>
+      <div>
+        <div class="pq-gb-wall" id="pq-guestbook-list"><div class="empty">还没人留言。第一个骂的，是你。</div></div>
+      </div>
+    </div>
+    <p class="note" style="margin-top:14px">讨论完全匿名：不连 GitHub、不显示用户名、不带设备信息。留言会匿名上传到刺窝，朋友和别的设备都能看到；图片会压缩后一起上传，最多 3 张。你依然可以导出留言文件自己留着。</p>
+  </section>
+
+  <section class="card section" id="rule-market">
+    <div class="feed-head">
+      <div><h2>🧩 规则集市</h2><p class="note">规则是 JSON 配置，不是代码——下载别人的规则直接用，不会有运行时风险。匿名分享，不连账号。</p></div>
+      <span class="tag">匿名互联 · 不连账号</span>
+    </div>
+    <div class="share-grid" style="grid-template-columns:1fr 1fr">
+      <div>
+        <label class="field-label" for="pq-rule-name">规则包名字</label>
+        <input id="pq-rule-name" class="postbox" style="min-height:auto;padding:10px" maxlength="40" placeholder="例：考研冲刺 · 晚间催促包">
+        <label class="field-label" for="pq-rule-cat" style="margin-top:8px">场景分类</label>
+        <select id="pq-rule-cat" style="padding:7px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+          <option>综合</option><option>考研</option><option>减肥</option><option>写作</option><option>早起</option><option>戒手机</option><option>专注</option><option>打卡</option>
+        </select>
+        <label class="field-label" for="pq-rule-tagline" style="margin-top:8px">一句话说明</label>
+        <input id="pq-rule-tagline" class="postbox" style="min-height:auto;padding:10px" maxlength="160" placeholder="这套规则是干嘛的，怎么用它">
+        <div class="btn-row" style="margin-top:10px">
+          <button type="button" class="btn btn-primary" id="pq-rule-share">分享规则包</button>
+          <button type="button" class="btn btn-ghost" id="pq-rule-refresh">刷新列表</button>
+          <label class="btn btn-ghost" for="pq-rule-import">从文件导入</label>
+          <input type="file" id="pq-rule-import" accept=".json" hidden>
+        </div>
+        <p class="note" style="margin-top:8px">在软件「设置 → 🧩 规则集市」里搭好规则、导出 JSON，再拖到这里分享。下载的规则包在软件里导入即可。</p>
+      </div>
+      <div>
+        <div id="pq-rule-list"><div class="empty">加载中……</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="boards" class="card section">
+    <h2>四个区，各扎各的</h2>
+    <p class="note">点进去就能看帖、发帖。发帖前把话说清楚，别留“啊啊啊”这种玩意儿。</p>
+
+    <div class="board section" style="margin-top:24px">
+      <h3><span class="num">01</span>挨扎日记</h3>
+      <ul>
+        <li>晒你今天被阿刺骂了啥（“豪猪今天又冷眼旁观我摆烂，气死”）</li>
+        <li>分享打卡连击，但别太得瑟，容易被其他刺友围攻</li>
+        <li>发帖前提醒：阿刺看着呢，别立 Flag 第二天就断</li>
+      </ul>
+      <div class="btn-row"><a class="btn btn-ghost" data-board="挨扎日记" data-category="General" href="#">去这个区发帖 →</a></div>
+    </div>
+
+    <div class="board section" style="margin-top:24px">
+      <h3><span class="num">02</span>驯刺补遗</h3>
+      <ul>
+        <li>五种皮肤实测：仙人掌到底比玫瑰嘴硬多少？刺猬养熟要几天？</li>
+        <li>文件同步骚操作：怎么让网页版 / 安卓 / Win 无缝切换还不丢连击</li>
+        <li>坑位预警：新建空白文件覆盖原计划的血泪史（欢迎投稿）</li>
+      </ul>
+      <div class="btn-row"><a class="btn btn-ghost" data-board="驯刺补遗" data-category="Show and tell" href="#">去这个区发帖 →</a></div>
+    </div>
+
+    <div class="board section" style="margin-top:24px">
+      <h3><span class="num">03</span>阿刺发疯 / 背锅现场</h3>
+      <ul>
+        <li>“阿刺居然替我扛了一次扣分”奇迹记录（限时发生，速来膜拜）</li>
+        <li>阿刺为什么冷眼旁观？排错可以，卖惨免谈</li>
+        <li>真·Bug 请去 Issues：<strong>系统 + 版本 + 操作步骤</strong>，别光骂“用不了”</li>
+      </ul>
+      <div class="btn-row">
+        <a class="btn btn-ghost" data-board="发疯现场" data-category="Q&A" href="#">去这个区发帖 →</a>
+        <a class="btn btn-warn" href="https://github.com/supercalifragilisticexpialidociouer/PlanQuest/issues/new" target="_blank" rel="noopener">去 Issues 吼一声 →</a>
+      </div>
+    </div>
+
+    <div class="board section" style="margin-top:24px">
+      <h3><span class="num">04</span>刺窝公告</h3>
+      <ul>
+        <li>版本更新：新皮肤？新惩罚机制？阿刺又变毒了？</li>
+        <li>社区规则：禁止卖惨、禁止无意义灌水、禁止求阿刺心软（求也没用）</li>
+        <li>贡献指南：想改阿刺脾气？自己来。</li>
+      </ul>
+      <div class="btn-row"><a class="btn btn-ghost" data-board="刺窝公告" data-category="Announcements" href="#">看看公告 →</a></div>
+    </div>
+  </section>
+
+  <section class="card section">
+    <h3>置顶规则（刻薄版）</h3>
+    <ol class="rules">
+      <li>不卖惨。打卡断了就断，别写小作文哭诉，阿刺不心疼，刺友更不。</li>
+      <li>不灌水。发“打卡第 1 天”可以，发“啊啊啊”直接沉。</li>
+      <li>不求饶。求阿刺心软、求别人鼓励，一律当笑话处理。</li>
+      <li>真反馈。Bug 请带截图 + 系统版本，骂街不带细节的忽略。</li>
+      <li>晒连击可以，但别炫耀过头——豪猪派会来扎你。</li>
+    </ol>
+    <p class="note" style="margin-top:16px">发帖框提示：“把你要说的写这儿，阿刺会看，刺友会扎。别废话，直接说。”<br>评论区提示：“留言前深呼吸，这里没有拥抱，只有刺。”</p>
+  </section>
+
+  <section class="card section">
+    <h2>刺窝出口</h2>
+    <div class="btn-row">
+      <a class="btn btn-ghost" href="https://github.com/supercalifragilisticexpialidociouer/PlanQuest/issues" target="_blank" rel="noopener">GitHub Issues（官方反馈，阿刺真会看）</a>
+      <a class="btn btn-ghost" href="https://github.com/supercalifragilisticexpialidociouer/PlanQuest" target="_blank" rel="noopener">源码地址（想改阿刺？自己来）</a>
+      <a class="btn btn-warn" href="mailto:zirc0656@agent.qq.com">邮箱：zirc0656@agent.qq.com（真急事才写，别卖惨）</a>
+    </div>
+    <p class="note">“带刺、记仇、偶尔背锅” —— PlanQuest 出品</p>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-col footer-brand">
+      <div class="footer-logo"><img src="icon.svg" alt=""><strong>PlanQuest</strong></div>
+      <p>带刺、记仇、偶尔背锅</p>
+    </div>
+    <div class="footer-col"><h3>帮助</h3><a href="index.html#/guide">驯刺手册（教程）</a><a href="index.html#/guide#usage">生存指南（使用说明）</a><a href="community.html">刺窝（反馈 / Issues）</a></div>
+    <div class="footer-col"><h3>联系</h3><a href="index.html#/about">关于（开源协议）</a><a href="mailto:zirc0656@agent.qq.com">zirc0656@agent.qq.com</a><a href="https://github.com/supercalifragilisticexpialidociouer/PlanQuest" target="_blank" rel="noopener">源码：GitHub</a></div>
+  </div>
+  <div class="footer-bottom">Powered by 阿刺 © 2024-2026（简体中文）</div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="pq-cloud-config.js"></script>
+<script src="pq-cloud-guestbook.js"></script>
+<script src="pq-cloud-rules.js"></script>
+<script src="pq-rules.js"></script>
+<script src="pq-rule-templates.js"></script>
+<script src="pq-pet.js"></script>
+<script src="pq-guestbook.js"></script>
+<script src="pq-banter.js"></script>
+<script src="pq-care.js"></script>
+<script src="pq-memory.js"></script>
+<script src="pq-emotion.js"></script>
+<script src="pq-companion.js"></script>
+<script src="pq-3d-inline.js"></script>
+<script src="pq-social.js"></script>
+<script src="pq-plans.js"></script>
+<script src="community-rules.js"></script>
+<script src="community.js"></script>
+</body>
+</html>

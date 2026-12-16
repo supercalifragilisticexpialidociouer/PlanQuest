@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fafafa">
+<meta name="description" content="PlanQuest — 带刺、记仇、偶尔背锅的战场战友。下载安装器，认领你的阿刺，开始被扎。">
+<title>PlanQuest · 带刺、记仇、偶尔背锅</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+<script src="sw-boot.js"></script>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#/home" aria-label="PlanQuest 首页">
+      <img src="icon.svg" alt="" class="brand-mark">
+      <span>PlanQuest</span>
+    </a>
+    <nav class="main-nav" aria-label="主导航">
+      <a href="#/home">首页</a>
+      <a href="#/download">下载</a>
+      <a href="#/guide">驯刺手册</a>
+      <a href="community.html" title="刺窝：进来挨扎，出去变强。阿刺不陪你玩虚的。">刺窝</a>
+    </nav>
+    <a class="web-link" id="top-web-link" href="#" target="_blank" rel="noopener">网页版 <span>（免安装，阿刺在线盯梢）</span></a>
+  </div>
+</header>
+
+<main id="app" tabindex="-1"></main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-col footer-brand">
+      <div class="footer-logo">
+        <img src="icon.svg" alt="">
+        <strong>PlanQuest</strong>
+      </div>
+      <p>带刺、记仇、偶尔背锅</p>
+    </div>
+    <div class="footer-col">
+      <h3>帮助</h3>
+      <a href="#/guide">驯刺手册（教程）</a>
+      <a href="#/guide#usage">生存指南（使用说明）</a>
+      <a href="community.html">刺窝（反馈 / GitHub Issues）</a>
+    </div>
+    <div class="footer-col">
+      <h3>联系</h3>
+      <a href="#/about">关于（开源协议）</a>
+      <a href="mailto:zirc0656@agent.qq.com">zirc0656@agent.qq.com</a>
+      <a href="https://github.com/supercalifragilisticexpialidociouer/PlanQuest" target="_blank" rel="noopener">源码：GitHub（别搞 QQ 群，极客范儿）</a>
+    </div>
+  </div>
+  <div class="footer-bottom">Powered by 阿刺 © 2024-2026（简体中文）</div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

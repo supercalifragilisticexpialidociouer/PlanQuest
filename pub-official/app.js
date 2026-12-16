@@ -166,6 +166,134 @@ function releaseInfo() {
   };
 }
 
+/* ---------------- 智能下载：按访问设备自动挑下载方式 ---------------- */
+/* 规则：UA 猜系统 → 首页/下载页顶部置顶推荐；用户手动切换后记在本机，下次沿用。
+   安装包体积很大，走 Gitee / 加速通道；轻量资源直接躺在官网根目录，点开即下。 */
+const PQ_DEVICE_KEY = 'pq-download-device';
+function detectDevice() {
+  // UA 优先，navigator.platform 仅作兜底（部分 WebView / 测试环境二者会不一致）。
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  const pf = String(navigator.platform || '').toLowerCase();
+  if (/android/.test(ua)) return 'android';
+  if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+  if (/windows|win32|win64/.test(ua)) return 'windows';
+  if (/cros/.test(ua)) return 'linux';
+  if (/macintosh|mac os x|macintel/.test(ua)) return 'macos';
+  if (/linux|x11/.test(ua)) return 'linux';
+  // 到这里 UA 没给出信号，再看 platform。
+  if (/ipad|iphone|ipod/.test(pf)) return 'ios';
+  if (/mac/.test(pf)) return 'macos';
+  if (/win/.test(pf)) return 'windows';
+  if (/linux|x11/.test(pf)) return 'linux';
+  return 'windows';
+}
+function currentDevice() {
+  if (state.siteDevice) return state.siteDevice;
+  try { const v = localStorage.getItem(PQ_DEVICE_KEY); if (v) return v; } catch (_) {}
+  return detectDevice();
+}
+/* 加速直链生成器：gh-proxy 带 CORS、支持 Range，已对真实资产验证 206。
+   只拼 Release 里真实存在的资产名，杜绝 404。 */
+function accUrl(tag, name) {
+  return `https://gh-proxy.com/https://github.com/${REPO}/releases/download/${tag}/${encodeURIComponent(name)}`;
+}
+function androidFile(info, v) {
+  return (info.android && info.android.file) || `PlanQuest-${v}-android.apk`;
+}
+function devicePlan(device, info) {
+  const v = info.version || state.version;
+  /* 只指向 Release 里真实存在的资产。之前 mac/Linux/Tauri 的链接指向从未上传的包，
+     点了就是 404——这次按实际资产表重写，加速通道用 gh-proxy（带 CORS，Range 正常）。 */
+  const acc = accUrl;
+  const stable = (name) => acc(`v${v}`, name);
+  const tauri = (name) => acc(`v${TAURI_VERSION}`, name);
+  const plans = {
+    windows: {
+      label: 'Windows',
+      title: '检测到你在用 Windows，阿刺把最合适的挑出来了',
+      primary: { label: '下载安装助手（新手推荐）', href: GITEE_ASSISTANT },
+      note: '全中文向导，自动下载主程序，无需管理员权限。想要离线包或便携版，点右边（加速通道）。',
+      secondary: [
+        { label: '安装包 exe', href: stable(`PlanQuest-${v}-setup.exe`) },
+        { label: '便携版 ZIP', href: stable('PlanQuest-win64-portable.zip') },
+        { label: 'Tauri 轻量版', href: tauri(`PlanQuest-tauri-${TAURI_VERSION}-setup.exe`) },
+      ],
+    },
+    macos: {
+      label: 'macOS',
+      title: '检测到你在用 macOS，先用网页版，原生包还在路上',
+      primary: { label: '打开网页版（可加到桌面，免安装）', href: WEB_APP_URL, external: true },
+      note: 'macOS 原生安装包目前还没上传 Release（点旧链接会 404，阿刺不骗你）。网页版功能一致、能全屏当 App 用；想要原生版去 Issue 催更。',
+      secondary: [
+        { label: '去看源码自己编译', href: SOURCE_URL, external: true },
+      ],
+    },
+    linux: {
+      label: 'Linux',
+      title: '检测到你在用 Linux，Tauri 轻量版能直接跑',
+      primary: { label: '下载 Tauri 轻量版 AppImage', href: tauri(`PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage`) },
+      note: 'chmod +x 后运行。Electron 稳定线的 Linux 包还没上传 Release（旧链接 404），当前提供 Tauri 版；也可以直接用网页版。',
+      secondary: [
+        { label: '网页版（免安装）', href: WEB_APP_URL, external: true },
+        { label: 'Tauri Windows 版', href: tauri(`PlanQuest-tauri-${TAURI_VERSION}-setup.exe`) },
+      ],
+    },
+    android: {
+      label: '安卓',
+      title: '检测到你在用安卓，APK 直接装',
+      primary: { label: '下载安卓 APK（加速通道）', href: stable(androidFile(info, v)) },
+      note: '提示风险是阿刺在扎你，不是毒。微信 / QQ 内置浏览器不让装，点「…」→「在浏览器打开」再下。走 gh-proxy 加速，与 GitHub 原文件逐字节一致。',
+      secondary: [
+        { label: '备用加速', href: `https://ghproxy.net/https://github.com/${REPO}/releases/download/v${v}/${encodeURIComponent(androidFile(info, v))}` },
+        { label: '网页版（免安装）', href: WEB_APP_URL, external: true },
+      ],
+    },
+    ios: {
+      label: 'iPhone / iPad',
+      title: 'iPhone 上直接用网页版，阿刺照样盯着你',
+      primary: { label: '打开网页版（加到主屏幕当 App）', href: WEB_APP_URL, external: true },
+      note: 'iOS 不上架商店，也不需要——网页版能加到主屏幕，全屏运行、断网能撑一会儿。',
+      secondary: [],
+    },
+  };
+  return plans[device] || plans.windows;
+}
+function smartDownloadCard() {
+  const info = releaseInfo();
+  const device = currentDevice();
+  const plan = devicePlan(device, info);
+  const chips = [['windows', 'Windows'], ['macos', 'macOS'], ['linux', 'Linux'], ['android', '安卓'], ['ios', 'iPhone']]
+    .map(([id, label]) => `<button type="button" class="pq-smart-chip${id === device ? ' active' : ''}" data-pq-device="${id}" aria-pressed="${id === device}">${label}</button>`)
+    .join('');
+  const sec = plan.secondary.map((s) => `<a class="btn btn-ghost" href="${s.href}"${s.external ? ' target="_blank" rel="noopener"' : ''}>${s.label}</a>`).join('');
+  return `
+  <section class="pq-smart" id="pq-smart" aria-label="智能下载">
+    <div class="pq-smart-head">
+      <span class="pq-smart-tag">智能识别 · 已为你切到 ${plan.label}</span>
+      <div class="pq-smart-chips" role="group" aria-label="手动切换下载平台">${chips}</div>
+    </div>
+    <h2 class="pq-smart-title">${plan.title}</h2>
+    <p class="pq-smart-desc">${plan.note}</p>
+    <div class="pq-smart-actions">
+      <a class="btn btn-primary pq-smart-main" href="${plan.primary.href}"${plan.primary.external ? ' target="_blank" rel="noopener"' : ''}>${plan.primary.label} →</a>
+      ${sec}
+    </div>
+    <div class="pq-smart-foot">
+      <span><b>仓库</b> <a href="${SOURCE_URL}" target="_blank" rel="noopener">GitHub 源码</a> · <a href="${GITEE_RELEASE}" target="_blank" rel="noopener">Gitee 镜像</a> · <a href="${RELEASES_URL}" target="_blank" rel="noopener">全部版本</a></span>
+      <span><b>官网直链</b> <a href="version.json">version.json</a> · <a href="使用说明.txt">使用说明</a> · <a href="PlanQuest-完整手册.pdf">完整手册 PDF</a> · <a href="PlanQuest-快速上手.pdf">快速上手 PDF</a></span>
+    </div>
+  </section>`;
+}
+function bindSmartDownload() {
+  document.querySelectorAll('[data-pq-device]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      try { localStorage.setItem(PQ_DEVICE_KEY, btn.dataset.pqDevice); } catch (_) {}
+      state.siteDevice = btn.dataset.pqDevice;
+      route();
+    });
+  });
+}
+
 /* ---------------- 视图 ---------------- */
 function navHtml(active) {
   return `
@@ -184,7 +312,7 @@ function homeView() {
     <h1>把计划写下来，<br>让阿刺盯着你做完。<span class="aci-jab">别光看，写下来。</span></h1>
     <p class="lead">写下今天要做的事，没做完按规则扣里程；里程变负，守护名单自动升级。它嘴毒，但账算得清楚。</p>
     <div class="hero-actions btn-row">
-      <a class="btn btn-primary" href="#/download">下载 v3.0.0</a>
+      <a class="btn btn-primary" href="#/download">下载 v3.0.0（智能选版）</a>
       <a class="hero-link" href="#/guide">先看阿刺使用指南 →</a>
     </div>
     <div class="dl-line">
@@ -192,6 +320,8 @@ function homeView() {
       <span class="privacy-note"><span class="dot"></span>仅存本地，不上传，阿刺不卖数据</span>
     </div>
   </section>
+
+  ${smartDownloadCard()}
 
   <section class="card section" id="what-it-does">
     <h2>它能干嘛</h2>
@@ -247,8 +377,9 @@ function downloadView() {
   <section class="hero" style="padding-bottom:12px">
     <span class="eyebrow">下载中心</span>
     <h1>选你的系统，下载就能用</h1>
-    <p class="lead">稳定版 v3.0.0（Electron）覆盖 Windows / macOS / Linux；轻量版（Tauri）与安卓、网页版在下方。每个包都标了平台和大小。</p>
+    <p class="lead">已自动识别你的设备并把最合适的下载放在最上面。要换平台点卡片上的按钮，下面还有全部版本和校验值。</p>
   </section>
+  ${smartDownloadCard()}
   <div id="pq-download-root"></div>`;
 }
 
@@ -290,7 +421,7 @@ function downloadRootHtml() {
 
   const android = info.android || {};
   const apkName = android.file || `PlanQuest-${info.version}-android.apk`;
-  const apkUrl = mirrorOf(info, apkName);
+  const apkUrl = mirrorOf(info, apkName, 1); // 备用通道用 ghproxy.net，与主按钮 gh-proxy 异构
   const apkDirect = android.url
     || `${RELEASES_URL}/download/v${info.version}/${encodeURIComponent(apkName)}`;
   const apkMeta = [
@@ -335,8 +466,8 @@ function downloadRootHtml() {
       <p>${setupName} · ${fmtSize((info.installer || {}).size)}</p>
       <p class="note">解包即用，适合离线安装或重复部署。</p>
       <p class="note warn">同样的拦截：点「…」→ 保留；双击后弹蓝框就点「更多信息」→「仍要运行」。</p>
-      <a class="btn btn-primary" href="${GITEE_MERGE}?file=setup">Gitee 下载</a>
-      <a class="btn btn-ghost" href="${mirrorOf(info, setupName)}">加速直链</a>
+      <a class="btn btn-primary" href="${accUrl(`v${info.version}`, setupName)}">加速下载</a>
+      <a class="btn btn-ghost" href="${assetOf(info, setupName)}">GitHub 直链</a>
       ${altLinks(info, setupName)}
     </div>
     <div class="download-option">
@@ -344,60 +475,57 @@ function downloadRootHtml() {
       <p>PlanQuest-win64-portable.zip · ${fmtSize((info.portable || {}).size)}</p>
       <p class="note">解压即用，数据存 %APPDATA%，换目录自动沿用。</p>
       <p class="note good">ZIP 不触发浏览器的「通常不会下载」，被拦到烦就走这条。</p>
-      <a class="btn btn-primary" href="${GITEE_MERGE}?file=portable">Gitee 下载</a>
-      <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-win64-portable.zip')}">加速直链</a>
+      <a class="btn btn-primary" href="${accUrl(`v${info.version}`, 'PlanQuest-win64-portable.zip')}">加速下载</a>
+      <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-win64-portable.zip')}">GitHub 直链</a>
       ${altLinks(info, 'PlanQuest-win64-portable.zip')}
       <a class="mirror" href="${assetOf(info, 'PlanQuest-win64-portable-backup.zip')}">便携版备用镜像（双源冗余，SHA256 一致）</a>
     </div>
   </div>
   <section class="card" id="electron-other-os">
-    <h2>稳定版 · macOS / Linux <span class="pill">全平台</span></h2>
-    <p class="note">Electron 稳定线已覆盖三大桌面系统，功能与 Windows 版完全一致，共用同一份 <code>data.json</code>。macOS 提供 Apple Silicon（arm64）与 Intel（x64）双架构，Linux 提供 AppImage 与 deb。</p>
+    <h2>macOS / Linux <span class="pill">看这里</span></h2>
+    <p class="note">阿刺不挂没上传的链接骗你点。Release 里真正有的包才摆出来——mac / Linux 目前用下面的 Tauri 轻量版或网页版，功能一致。</p>
     <div class="download-cards">
       <div class="download-option">
-        <span class="pill">macOS</span><h3>稳定版 · macOS（Apple Silicon）</h3>
-        <p>macOS · v${info.version} · Electron 稳定版 · 大小以 Release 页为准</p>
-        <p class="note">M1/M2/M3 直接装；Intel 版见下方 zip。首次打开若提示「无法验证」，去 系统设置 → 隐私与安全性 点「仍要打开」。</p>
-        <a class="btn btn-ghost" href="${assetOf(info, `PlanQuest-${info.version}-electron-mac.dmg`)}">下载 DMG</a>
-        <a class="mirror" href="${assetOf(info, `PlanQuest-${info.version}-electron-mac-x64.zip`)}">Intel（x64）ZIP</a>
+        <span class="pill">macOS</span><h3>macOS · 用网页版 / 自己编译</h3>
+        <p>原生 DMG 还没上传 Release，旧链接是 404，已撤掉。</p>
+        <p class="note">网页版能加到 Dock 当 App 用，功能与桌面版一致；想要原生包，去源码仓自己编译或在 Issue 催更。</p>
+        <a class="btn btn-primary" href="${WEB_APP_URL}" target="_blank" rel="noopener">打开网页版</a>
+        <a class="mirror" href="${SOURCE_URL}" target="_blank" rel="noopener">源码自己编译</a>
       </div>
       <div class="download-option">
-        <span class="pill">Linux</span><h3>稳定版 · Linux（x64）</h3>
-        <p>Linux x64 · v${info.version} · Electron 稳定版 · 大小以 Release 页为准</p>
-        <p class="note">AppImage 下载后 <code>chmod +x</code> 即可运行；要装进系统用 deb 版。</p>
-        <a class="btn btn-ghost" href="${assetOf(info, `PlanQuest-${info.version}-electron-linux.AppImage`)}">下载 AppImage</a>
-        <a class="mirror" href="${assetOf(info, `PlanQuest-${info.version}-electron-linux-amd64.deb`)}">Debian / Ubuntu（deb）</a>
+        <span class="pill">Linux</span><h3>Linux x64 · Tauri AppImage</h3>
+        <p>PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage · 约 16 MB</p>
+        <p class="note">下载后 <code>chmod +x</code> 即可运行。走加速通道，与 GitHub 原文件逐字节一致。</p>
+        <a class="btn btn-primary" href="${accUrl(`v${TAURI_VERSION}`, `PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage`)}">下载 AppImage</a>
+        <a class="mirror" href="${WEB_APP_URL}" target="_blank" rel="noopener">或用网页版</a>
       </div>
     </div>
-    <p class="note warn">mac / Linux 资产由云端矩阵编译生成，需等 CI 跑完并上传；若链接暂时 404，说明该平台还在出包，可先用「网页版（PWA，能装到桌面）」或 Windows 稳定版。</p>
   </section>
   <section class="card tauri-card" id="tauri-download">
     <h2>轻量版（Tauri Edition · Snapshot）<span class="pill">预览</span></h2>
-    <p class="note">全新架构，体积更小、启动更快，正在逐步完善中。大小约 10 MB（Windows）/ 50 MB（macOS）。Windows / macOS / Linux 三端原生支持，系统守护走各平台原生端口（Windows 计划任务/注册表、macOS launchd、Linux systemd）。</p>
-    <p class="note">注：此版本基于 Tauri 重构，功能与稳定版基本一致。如遇到任何问题，请通过 <a href="" target="_blank" rel="noopener">Issue / 反馈渠道</a> 告知。</p>
+    <p class="note">全新架构，体积更小、启动更快。当前 Release 里真实有 Windows（约 7 MB）与 Linux AppImage（约 16 MB）两个包；macOS 版还没上传，不挂空链接。系统守护走各平台原生端口。</p>
+    <p class="note">注：此版本基于 Tauri 重构，功能与稳定版基本一致。如遇到任何问题，请通过 <a href="${ISSUES_URL}" target="_blank" rel="noopener">Issue / 反馈渠道</a> 告知。</p>
     <div class="download-cards tauri-cards">
       <div class="download-option">
         <span class="pill">Windows</span><h3>Tauri Edition · Windows</h3>
-        <p>PlanQuest-tauri-${TAURI_VERSION}-setup.exe</p>
+        <p>PlanQuest-tauri-${TAURI_VERSION}-setup.exe · 约 7 MB</p>
         <p class="note">原生端口：计划任务守护 + 注册表自启 + ACL 目录保护。</p>
-        <a class="btn btn-ghost" href="${mirrorOf(info, 'PlanQuest-tauri-${TAURI_VERSION}-setup.exe')}">下载</a>
-        ${altLinks(info, 'PlanQuest-tauri-${TAURI_VERSION}-setup.exe')}
+        <a class="btn btn-ghost" href="${accUrl(`v${TAURI_VERSION}`, `PlanQuest-tauri-${TAURI_VERSION}-setup.exe`)}">下载</a>
+        <a class="mirror" href="${RELEASES_URL}/download/v${TAURI_VERSION}/PlanQuest-tauri-${TAURI_VERSION}-setup.exe">GitHub 直链</a>
       </div>
       <div class="download-option">
-        <span class="pill">macOS</span><h3>Tauri Edition · macOS</h3>
-        <p>PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg</p>
-        <p class="note">原生端口：launchd KeepAlive 守护 + chflags 目录保护。支持 Apple Silicon。</p>
-        <p class="note warn">macOS Sequoia 首次打开会弹「Apple 无法验证」，别删：去 <b>系统设置 → 隐私与安全性</b>，找到 PlanQuest 点一次「仍要打开」即可。没交 Apple 公证费才会这样，不是报毒。</p>
-        <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg')}">下载</a>
+        <span class="pill">macOS</span><h3>Tauri Edition · macOS（未发布）</h3>
+        <p>还没上传 Release，没有可下的包。</p>
+        <p class="note warn">之前这里的 dmg 链接是空的，点了 404。要 macOS 原生版请去 Issue 催更，先用网页版顶着。</p>
+        <a class="btn btn-ghost" href="${WEB_APP_URL}" target="_blank" rel="noopener">用网页版</a>
       </div>
       <div class="download-option">
         <span class="pill">Linux</span><h3>Tauri Edition · Linux</h3>
-        <p>PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage</p>
+        <p>PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage · 约 16 MB</p>
         <p class="note">原生端口：systemd Restart=always 守护 + chattr 目录保护。</p>
-        <a class="btn btn-ghost" href="${assetOf(info, 'PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage')}">下载</a>
+        <a class="btn btn-ghost" href="${accUrl(`v${TAURI_VERSION}`, `PlanQuest-tauri-${TAURI_VERSION}-amd64.AppImage`)}">下载</a>
       </div>
     </div>
-    <p class="note warn">轻量版正在陆续打包上传；若上面链接暂时 404，说明该平台资产还没发布，先用上面的稳定版，或关注 GitHub Release。</p>
   </section>
 
   <section class="card trust-card" id="browser-warning">
@@ -412,7 +540,7 @@ function downloadRootHtml() {
     <p class="note">想彻底消掉提示只能给 exe 买代码签名证书（每年几百到几千），个人项目暂时没这预算，所以请认准本页 + SHA256，别从别处下。</p>
   </section>
 
-  <p class="note good"><b>下载源顺序：Gitee（国内直连，首选）→ 加速通道 → GitHub 原始地址。</b>Gitee 单附件上限 100 MB，所以大文件切成几卷，点「Gitee 下载」后页面会自动抓齐并拼回原文件；所有文件与 GitHub Release 逐字节一致，SHA256 见下方。<a href="${GITEE_RELEASE}" target="_blank" rel="noopener">去 Gitee 发行版看分卷</a></p>
+  <p class="note good"><b>下载源顺序：加速通道（gh-proxy，首选）→ 备用加速（ghproxy.net）→ GitHub 原始地址。</b>三个源指向同一个文件、逐字节一致，SHA256 见下方。加速通道支持断点续传；打不开就换备用，都不行用 GitHub 直链。<a href="${RELEASES_URL}" target="_blank" rel="noopener">去 GitHub Release 核对</a></p>
 
   <details class="components-box">
     <summary>可选组件（勾选后一并下载，默认一个都不选）</summary>
@@ -440,10 +568,10 @@ function downloadRootHtml() {
       <p class="note">安卓 APK 直装，提示风险那是阿刺在扎你。不想装？直接开网页版，同一只阿刺盯着你。</p>
       <p class="note">${apkName}${apkMeta ? ` · ${apkMeta}` : ''}</p>
       <p class="note good">v3.0 安卓版已接原生：精确闹钟 + 通知按钮、系统 TTS、剪贴板、文件选择器、分享、震动、APK 自更新、手机开自习房。</p>
-      <p class="note warn">手机上下不动？多半是两件事：① 微信 / QQ 内置浏览器不让装 APK——点右上角「…」→「在浏览器打开」再下；② 网络不顺——主按钮走 Gitee 国内源（自动合并分卷，约 147 MB），不行再点「加速直链」或「备用通道」。</p>
+      <p class="note warn">手机上下不动？多半是两件事：① 微信 / QQ 内置浏览器不让装 APK——点右上角「…」→「在浏览器打开」再下；② 网络不顺——主按钮走 gh-proxy 加速通道（约 147 MB，与 GitHub 原文件逐字节一致），不行再点备用通道。</p>
       <div class="btn-row">
-        <a class="btn btn-primary" href="${GITEE_MERGE}?file=apk">Gitee 下载 APK</a>
-        <a class="btn btn-ghost" href="${apkUrl}">加速直链</a>
+        <a class="btn btn-primary" href="${accUrl(`v${info.version}`, apkName)}">加速下载 APK</a>
+        <a class="btn btn-ghost" href="${apkUrl}">备用通道</a>
         <a class="btn btn-ghost" href="${mirrorOf(info, apkName, 1)}">备用通道</a>
         <a class="btn btn-ghost" href="${WEB_APP_URL}" target="_blank" rel="noopener">打开网页版（免安装）</a>
       </div>
@@ -623,6 +751,7 @@ function route() {
   ensureBetaBadge(page === 'download');
   document.title = `PlanQuest · ${{ home: '带刺、记仇、偶尔背锅', download: '下载', guide: '阿刺使用指南', about: '关于' }[page]}`;
 
+  bindSmartDownload();
   if (page === 'download') renderDownload();
   if (raw.startsWith('community')) { location.href = 'community.html'; return; }
   if (anchor) {
