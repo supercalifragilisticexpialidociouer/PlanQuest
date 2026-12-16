@@ -573,13 +573,21 @@ async function showVowModal(onDone) {
 
 /* 使用介绍要排在「设置锚点」之后：先让用户写下要成为谁，再教他怎么用。
  * 所以引导不自己抢跑，由誓言流程结束时调用一次。 */
-/* ===== 首启三步编排：定锚点 → 填名片 → 新手说明（串行，跳过不卡顿） ===== */
+/* ===== 首启四步编排：定锚点 → 填名片 → 入场问卷 → 新手说明（串行，跳过不卡顿） =====
+ * 入场问卷（认知档案三题）必须在首启就弹，不再等「创建第一个计划」——
+ * 之前挂在 savePlan 成功回调里，很多用户首启就关掉，问卷永远不出现。 */
 function runFirstBootFlow(idn) {
   return new Promise((resolve) => {
     const afterVow = () => {
       const SET = window.PQProfileSetup;
       const doneKey = 'pq.profileSetupDone';
-      const next = () => { maybeStartGuide(500); setTimeout(resolve, 0); };
+      const next = () => {
+        (async () => {
+          try { await maybeOnboardingQuiz(true); } catch (_) {}
+          maybeStartGuide(500);
+          setTimeout(resolve, 0);
+        })();
+      };
       if (!SET || localStorage.getItem(doneKey)) { next(); return; }
       showProfileStep(SET, next);
     };
@@ -1409,7 +1417,11 @@ function renderToday() {
     <div class="view-head">
       <div class="view-title">${greeting()} </div>
       <div class="view-sub">${dateStr}${total ? ` · 今天还有 ${total - done} 项待完成` : ' · 今天没有安排，去「计划」里添加一个吧'}</div>
-      ${total ? '<button class="btn small smart-sched-btn" id="smart-sched" title="用 v5.8 引擎排今天的计划，排不下会给谈判方案">智能排期</button>' : ''}
+      <button type="button" class="pq-autoplan-btn" id="smart-sched" title="按 v5.8 智能排表 + v5.7 自适应负荷，把今天的计划自动排进时间轴；排不下会给三个谈判方案">
+        <span class="pq-autoplan-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9h18M8 2.8v3.4M16 2.8v3.4M7.5 13h3M7.5 16.5h6"/><path d="M14.5 12.5l1.4 1.4 2.6-3"/></svg></span>
+        <span class="pq-autoplan-copy"><b>自动排计划</b><small>智能排表 v5.8 · 自适应 v5.7</small></span>
+        <span class="pq-autoplan-go">现在排 →</span>
+      </button>
     </div>
     ${(() => {
       try {
@@ -7295,10 +7307,16 @@ function mirrorIcon() {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter"><path d="M12 3.2c-5 0-8.6 3.4-9.6 8.2 1 4.8 4.6 8.2 9.6 8.2s8.6-3.4 9.6-8.2C20.6 6.6 17 3.2 12 3.2z"/><path d="M12 3.2v17.4M8.4 8.2c0 2 1.6 3.4 3.6 3.4M15.6 8.2c0 2-1.6 3.4-3.6 3.4"/><circle cx="9.6" cy="10.2" r=".7" fill="currentColor"/><circle cx="14.4" cy="10.2" r=".7" fill="currentColor"/></svg>';
 }
 
-/* 认知档案数据：一次读齐，进页面就算（派生进页面算，不缓存）。 */
+/* 认知档案数据：一次读齐，进页面就算（派生进页面算，不缓存）。
+ * 桌面端 preload 的 window.api 是 contextBridge 只读对象，纯本地接口补不进去；
+ * api-bridge.js 已把完整桥对象挂到 window.PQBridge，从这里取。web / 安卓照常用 api。 */
+function mirrorApi() {
+  const B = (typeof window !== 'undefined' && window.PQBridge) || null;
+  return (B && typeof B.mirrorInfo === 'function') ? B : (window.api || api);
+}
 async function mirrorData() {
-  if (typeof api.mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
-  try { return await api.mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+  if (typeof mirrorApi().mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
+  try { return await mirrorApi().mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
 }
 
 function renderMe() {
@@ -7483,7 +7501,7 @@ function bindMirrorUI(root) {
         if (kind === 'me') { const r = await api.meExport('user_profile'); toast(r && r.ok ? '已导出 .pqme' : '导出取消', (r && r.reason) || '', !(r && r.ok)); }
         else if (kind === 'plan') { await planFileExport(); }
         else if (kind === 'pqc') { toast('请在阿刺面板点「导出阿刺」拿 .pqc', '那里能导出完整可导回的配置', false); }
-        else if (kind === 'html') { const r = await api.mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
+        else if (kind === 'html') { const r = await mirrorApi().mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
       } catch (e) { toast('导出失败', String(e && e.message || e), true); }
     };
   });
@@ -7517,7 +7535,7 @@ function bindMirrorUI(root) {
     }
     const ans = await mirrorQuiz('重新校准阿刺。', '三道题，改它怎么看你现在。', showCur);
     if (!ans) return;
-    const r = await api.mirrorCalibrate(ans, 'manual_recalibrate');
+    const r = await mirrorApi().mirrorCalibrate(ans, 'manual_recalibrate');
     if (r && r.ok) { toast('校准好了', '档位 ' + r.scored.tone + ' · 风险 ' + r.scored.risk, false); renderMe(); }
     else toast('校准失败', (r && r.reason) || '', true);
   };
@@ -7526,7 +7544,7 @@ function bindMirrorUI(root) {
     const info = await mirrorData();
     const yes = await confirmDialog('撤销上次校准？', '会把档位和风险取向退回上一次的值。走 v5.7 撤销语义。');
     if (!yes) return;
-    const r = await api.mirrorUndo(info.declaration && info.declaration.logId);
+    const r = await mirrorApi().mirrorUndo(info.declaration && info.declaration.logId);
     toast(r && r.ok ? '已撤销' : '撤销失败', (r && r.reason) || '', !(r && r.ok));
     if (r && r.ok) renderMe();
   };
@@ -7551,18 +7569,21 @@ function compressAvatar(file) {
   });
 }
 
-/* 入场问卷：首次完成「最小可用流程」（创建第一个计划）后弹一次，可跳过。 */
-async function maybeOnboardingQuiz() {
+/* 入场问卷：首启编排里直接弹一次（不再等创建第一个计划），可跳过。
+ * force=true 由首启流程调用，跳过计划数门槛；普通路径（建完第一个计划）仍走。 */
+async function maybeOnboardingQuiz(force) {
   const KEY = 'pq.mirror.onboardDone';
   let done = false;
   try { done = !!localStorage.getItem(KEY); } catch (_) {}
   if (done) return;
-  const planCount = (state.plans || []).length;
-  if (planCount < 1) return;
+  if (!force) {
+    const planCount = (state.plans || []).length;
+    if (planCount < 1) return;
+  }
   try { localStorage.setItem(KEY, '1'); } catch (_) {}
   const ans = await mirrorQuiz('先认识一下。', '三道题，给阿刺一个初始档位。可跳过。', '');
   if (!ans) return; // 跳过/取消：不写声明，用默认档位
-  try { await api.mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
+  try { await mirrorApi().mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
 }
 
 /* 自适应节奏面板：显示当前负荷档 / 最近变更，重算与撤销走真实接口。

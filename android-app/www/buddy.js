@@ -72,7 +72,7 @@
       + '--pqb-accent:#2dd4bf;--pqb-teal:#2dd4bf;--pqb-amber:#ffb454;--pqb-shadow:0 18px 50px rgba(0,0,0,.45);'
       + '--pqb-chip:rgba(23,205,168,.14)}'
       /* 浮标：圆形头像，可在软件任意位置拖动（位置会记住） */
-      + '#pqb-fab{position:fixed;left:18px;bottom:18px;z-index:9997;width:58px;height:58px;border-radius:50%;'
+      + '#pqb-fab{position:fixed;right:26px;bottom:92px;left:auto;z-index:9997;width:58px;height:58px;border-radius:50%;'
       + 'cursor:grab;perspective:300px;background:var(--pqb-panel);border:1px solid var(--pqb-line);'
       + 'box-shadow:var(--pqb-shadow);display:flex;align-items:center;justify-content:center;'
       + 'background-image:radial-gradient(circle at 30% 20%,var(--pqb-chip),transparent 62%);'
@@ -97,7 +97,7 @@
       + '.pqb-stage.fab{width:58px;height:58px}'
       + '#pqb-fab .pqb-stage{width:56px;height:56px}'
       /* 面板：和软件面板同款圆角 / 描边 / 阴影 */
-      + '#pqb-panel{position:fixed;left:18px;bottom:84px;z-index:9998;width:334px;max-width:calc(100vw - 32px);'
+      + '#pqb-panel{position:fixed;right:26px;bottom:160px;left:auto;z-index:9998;width:334px;max-width:calc(100vw - 32px);'
       + 'height:446px;max-height:calc(100vh - 120px);display:none;flex-direction:column;border-radius:16px;'
       + 'background:var(--pqb-panel);border:1px solid var(--pqb-line);box-shadow:var(--pqb-shadow);'
       + 'color:var(--pqb-text);font-size:13px;line-height:1.55;overflow:hidden;'
@@ -3379,6 +3379,17 @@
       mem.fx = x;
       mem.fy = y;
     }
+    /* 一次性迁移：旧默认浮标在左下角（left:18,bottom:18），正好压住侧边栏的
+       设置/我的菜单。把它挪到右下角 + 新建按钮上方，之后随用户拖动记忆。 */
+    if (!mem.posMigrated) {
+      if (typeof mem.fx === 'number' && typeof mem.fy === 'number'
+          && mem.fx < 220 && mem.fy > (window.innerHeight - 150)) {
+        mem.fx = Math.max(8, window.innerWidth - 84);
+        mem.fy = Math.max(8, window.innerHeight - 150);
+      }
+      mem.posMigrated = true;
+      saveMem();
+    }
     if (typeof mem.fx === 'number' && typeof mem.fy === 'number') applyFabPos(mem.fx, mem.fy);
     ['mousedown', 'touchstart'].forEach(function (ev) {
       fab.addEventListener(ev, function (e) {
@@ -3626,8 +3637,8 @@
     var p = document.getElementById('pqb-panel');
     if (!p) return;
     var pw = p.offsetWidth || 334, ph = p.offsetHeight || 446;
-    var fx = typeof mem.fx === 'number' ? mem.fx : 18;
-    var fy = typeof mem.fy === 'number' ? mem.fy : (window.innerHeight - 76);
+    var fx = typeof mem.fx === 'number' ? mem.fx : Math.max(8, window.innerWidth - 84);
+    var fy = typeof mem.fy === 'number' ? mem.fy : (window.innerHeight - 150);
     var fw = 58;
     var left = Math.min(Math.max(8, fx + fw / 2 - pw / 2), Math.max(8, window.innerWidth - pw - 8));
     var top = fy - ph - 12;

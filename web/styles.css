@@ -3220,9 +3220,31 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 
 /* ===== 智能排期 v5.8 入口按钮（PQ-SCHEDULE-UI） ===== */
 .view-head{position:relative}
-.smart-sched-btn{position:absolute;right:0;top:0;border-color:var(--accent-2,#ff9d5c);color:var(--accent-2,#ff9d5c)}
+/* ===== 今日页：自动排计划主按钮（v5.8 智能排表 + v5.7 自适应） ===== */
+.pq-autoplan-btn{
+  position:absolute;right:0;top:-6px;display:inline-flex;align-items:center;gap:11px;
+  padding:9px 15px 9px 11px;border-radius:12px;cursor:pointer;
+  border:1px solid rgba(45,212,191,.42);color:var(--text);
+  background:linear-gradient(135deg,rgba(45,212,191,.14),rgba(124,108,255,.12));
+  box-shadow:0 6px 18px rgba(45,212,191,.12);
+  transition:transform .16s,box-shadow .16s,border-color .16s;font-family:var(--font);
+}
+.pq-autoplan-btn:hover{transform:translateY(-2px);border-color:#2dd4bf;box-shadow:0 10px 26px rgba(45,212,191,.22)}
+.pq-autoplan-ico{
+  flex:0 0 auto;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
+  background:rgba(45,212,191,.18);color:#0d9488;
+}
+.pq-autoplan-ico svg{width:20px;height:20px}
+.pq-autoplan-copy{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25}
+.pq-autoplan-copy b{font-size:14px;font-weight:600}
+.pq-autoplan-copy small{font-size:11px;color:var(--text-3);margin-top:2px}
+.pq-autoplan-go{font-size:12px;color:#0d9488;font-weight:600;white-space:nowrap;margin-left:2px}
+@media(max-width:760px){
+  .pq-autoplan-btn{position:static;display:flex;width:100%;margin-top:12px;padding:11px 13px}
+  .pq-autoplan-go{margin-left:auto}
+}
 .smart-sched-btn:hover{background:rgba(255,157,92,.12)}
-@media(max-width:760px){.smart-sched-btn{position:static;display:inline-block;margin-top:8px}}
+
 
 /* ===== 自适应节奏面板（v5.7 档位 / 重算 / 撤销） ===== */
 .adaptive-level-tag{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:10px;font-size:12px;background:rgba(45,212,191,.14);color:#0d9488;border:1px solid rgba(45,212,191,.35)}
