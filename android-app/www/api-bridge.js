@@ -181,6 +181,20 @@ var __pqBridge = (() => {
 
   /* 安卓自更新：GitHub Release 上的 .apk 就是安装包 */
   const PQ_REPO = 'supercalifragilisticexpialidociouer/PlanQuest';
+  /* GitHub 直链 / api.github.com 在国内常年超时，统一挂加速代理。
+   * 与桌面主进程 sources.js 的 MIRRORS 同源；gh-proxy.com / ghproxy.net 已实测
+   * 支持 releases 直链 Range 分段与 api.github.com 反代。下载逐个候选回退。 */
+  const DL_MIRRORS = ['https://gh-proxy.com/', 'https://ghproxy.net/', 'https://ghfast.top/'];
+  function isGithubUrl(u) {
+    return /^https:\/\/(api\.github\.com|github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com)\//i.test(String(u || ''));
+  }
+  /* 展开为「原始直链 + 各加速镜像」候选，非 GitHub 原样返回 */
+  function acceleratedUrls(u) {
+    const s = String(u || '').trim();
+    if (!isGithubUrl(s)) return s ? [s] : [];
+    return [s].concat(DL_MIRRORS.map((m) => m + s));
+  }
+  function accelerated(u) { const a = acceleratedUrls(u); return a[0] || u; }
   let updateApk = null;
   let updateApkPath = '';
   const updateStageCbs = [];
@@ -188,10 +202,17 @@ var __pqBridge = (() => {
     updateStageCbs.forEach((cb) => { try { cb({ message: msg }); } catch (e) {} });
   }
   async function fetchLatestRelease() {
-    const res = await fetch('https://api.github.com/repos/' + PQ_REPO + '/releases/latest', {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const api = 'https://api.github.com/repos/' + PQ_REPO + '/releases/latest';
+    const opts = { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) };
+    let res = null, lastErr = null;
+    for (const u of acceleratedUrls(api)) {
+      try {
+        const r = await fetch(u, opts);
+        if (r.ok) { res = r; break; }
+        lastErr = new Error('HTTP ' + r.status);
+      } catch (e) { lastErr = e; }
+    }
+    if (!res) throw lastErr || new Error('查不到 Release');
     const j = await res.json();
     const apk = (j.assets || []).find((a) => /\.apk$/i.test(a.name || '')) || null;
     return { tag: String(j.tag_name || ''), notes: j.body || '', apk };
@@ -1478,6 +1499,7 @@ var __pqBridge = (() => {
         if (!latest.apk) return { ok: true, hasUpdate: false, current: cur, via: 'GitHub', notes: '发布页上没有安卓安装包' };
         const hasUpdate = compareVersion(tag, cur) > 0;
         updateApk = { url: latest.apk.browser_download_url, name: latest.apk.name, sha256: latest.apk.digest || '' };
+        updateApk.candidates = acceleratedUrls(latest.apk.browser_download_url);
         return {
           ok: true, hasUpdate, current: cur, latest: tag, via: 'GitHub Release',
           notes: String(latest.notes || '').slice(0, 300), size: latest.apk.size,
@@ -1496,10 +1518,20 @@ var __pqBridge = (() => {
       try {
         emitUpdateStage('正在下载安装包…');
         const sha = /^sha256:([0-9a-f]{64})$/i.exec(String(updateApk.sha256 || ''));
-        const r = await n.downloadApk({ url: updateApk.url, sha256: sha ? sha[1] : '' });
+        const candidates = (updateApk.candidates && updateApk.candidates.length) ? updateApk.candidates : acceleratedUrls(updateApk.url);
+        let r = null; const errs = [];
+        for (let i = 0; i < candidates.length; i++) {
+          const u = candidates[i];
+          emitUpdateStage('正在下载安装包…' + (i ? '（加速通道 ' + i + '/' + (candidates.length - 1) + '）' : ''));
+          try {
+            const got = await n.downloadApk({ url: u, sha256: sha ? sha[1] : '' });
+            if (got && got.ok) { r = got; break; }
+            errs.push((got && got.message) || '下载失败');
+          } catch (e) { errs.push(String((e && e.message) || e)); }
+        }
         if (r && r.ok) updateApkPath = r.path;
-        emitUpdateStage(r && r.ok ? '下载完成' : (r && r.message) || '下载失败');
-        return { ok: !!(r && r.ok), message: (r && r.message) || (r && r.ok ? '安装包已就绪，点「一键更新」继续' : '下载失败') };
+        emitUpdateStage(r && r.ok ? '下载完成' : (errs[0] || '下载失败'));
+        return { ok: !!(r && r.ok), message: (r && r.message) || (errs[0] || '下载失败') };
       } catch (e) {
         return { ok: false, message: String(e) };
       }
