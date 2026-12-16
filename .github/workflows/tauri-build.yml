@@ -52,19 +52,19 @@ jobs:
             label: Windows
             rust_target: x86_64-pc-windows-msvc
             bundle: nsis
-            src_name: 'PlanQuest Tauri Edition_3.1.0-snapshot.1_x64-setup.exe'
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_x64-setup.exe
             out_name: PlanQuest-tauri-3.1.0-snapshot.1-setup.exe
           - os: macos-latest
             label: macOS-ARM
             rust_target: aarch64-apple-darwin
             bundle: dmg
-            src_name: 'PlanQuest Tauri Edition_3.1.0-snapshot.1_aarch64.dmg'
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_aarch64.dmg
             out_name: PlanQuest-tauri-3.1.0-snapshot.1-aarch64.dmg
           - os: ubuntu-22.04
             label: Linux
             rust_target: x86_64-unknown-linux-gnu
             bundle: appimage
-            src_name: 'PlanQuest Tauri Edition_3.1.0-snapshot.1_amd64.AppImage'
+            src_name: PlanQuest_Tauri_Edition_3.1.0-snapshot.1_amd64.AppImage
             out_name: PlanQuest-tauri-3.1.0-snapshot.1-amd64.AppImage
 
     steps:
@@ -154,8 +154,8 @@ jobs:
           CHANNEL=$(node tools/check-version.js --channel)
           if [ "$CHANNEL" != "stable" ]; then
             PRE_FLAG="--prerelease"
-            LATEST_FLAG="--latest=false"
-            echo "预览通道（$CHANNEL）→ prerelease:true, latest:false"
+            LATEST_FLAG="--make-latest=false"
+            echo "预览通道（$CHANNEL）→ prerelease:true, make_latest:false"
           else
             PRE_FLAG=""
             LATEST_FLAG=""
