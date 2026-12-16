@@ -221,11 +221,11 @@ function devicePlan(device, info) {
     },
     macos: {
       label: 'macOS',
-      title: '检测到你在用 macOS，先用网页版，原生包还在路上',
-      primary: { label: '打开网页版（可加到桌面，免安装）', href: WEB_APP_URL, external: true },
-      note: 'macOS 原生安装包目前还没上传 Release（点旧链接会 404，阿刺不骗你）。网页版功能一致、能全屏当 App 用；想要原生版去 Issue 催更。',
+      title: '检测到你在用 macOS，Apple Silicon 原生版已经备好',
+      primary: { label: '下载 macOS 原生版（Apple Silicon · DMG）', href: tauri(`PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg`) },
+      note: 'M1/M2/M3 直接装（约 8 MB）。首次打开若提示「无法验证开发者」，去 系统设置 → 隐私与安全性 点「仍要打开」——没交 Apple 公证费才会这样，不是报毒。Intel 机先用网页版。',
       secondary: [
-        { label: '去看源码自己编译', href: SOURCE_URL, external: true },
+        { label: '网页版（免安装）', href: WEB_APP_URL, external: true },
       ],
     },
     linux: {
@@ -483,14 +483,14 @@ function downloadRootHtml() {
   </div>
   <section class="card" id="electron-other-os">
     <h2>macOS / Linux <span class="pill">看这里</span></h2>
-    <p class="note">阿刺不挂没上传的链接骗你点。Release 里真正有的包才摆出来——mac / Linux 目前用下面的 Tauri 轻量版或网页版，功能一致。</p>
+    <p class="note">Release 里真正有的包才摆出来。macOS（Apple Silicon）与 Linux 都有 Tauri 原生版，功能一致、走加速通道。</p>
     <div class="download-cards">
       <div class="download-option">
-        <span class="pill">macOS</span><h3>macOS · 用网页版 / 自己编译</h3>
-        <p>原生 DMG 还没上传 Release，旧链接是 404，已撤掉。</p>
-        <p class="note">网页版能加到 Dock 当 App 用，功能与桌面版一致；想要原生包，去源码仓自己编译或在 Issue 催更。</p>
-        <a class="btn btn-primary" href="${WEB_APP_URL}" target="_blank" rel="noopener">打开网页版</a>
-        <a class="mirror" href="${SOURCE_URL}" target="_blank" rel="noopener">源码自己编译</a>
+        <span class="pill">macOS</span><h3>macOS（Apple Silicon）· Tauri DMG</h3>
+        <p>PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg · 约 8 MB</p>
+        <p class="note">M1/M2/M3 直接装。首次打开被拦：系统设置 → 隐私与安全性 → 仍要打开（没交 Apple 公证费，不是报毒）。Intel 机请用网页版。</p>
+        <a class="btn btn-primary" href="${accUrl(`v${TAURI_VERSION}`, `PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg`)}">下载 DMG</a>
+        <a class="mirror" href="${WEB_APP_URL}" target="_blank" rel="noopener">或用网页版</a>
       </div>
       <div class="download-option">
         <span class="pill">Linux</span><h3>Linux x64 · Tauri AppImage</h3>
@@ -503,7 +503,7 @@ function downloadRootHtml() {
   </section>
   <section class="card tauri-card" id="tauri-download">
     <h2>轻量版（Tauri Edition · Snapshot）<span class="pill">预览</span></h2>
-    <p class="note">全新架构，体积更小、启动更快。当前 Release 里真实有 Windows（约 7 MB）与 Linux AppImage（约 16 MB）两个包；macOS 版还没上传，不挂空链接。系统守护走各平台原生端口。</p>
+    <p class="note">全新架构，体积更小、启动更快。当前 Release 里真实有 Windows（约 7 MB）、macOS（Apple Silicon，约 8 MB）与 Linux AppImage（约 16 MB）三个包。系统守护走各平台原生端口。</p>
     <p class="note">注：此版本基于 Tauri 重构，功能与稳定版基本一致。如遇到任何问题，请通过 <a href="${ISSUES_URL}" target="_blank" rel="noopener">Issue / 反馈渠道</a> 告知。</p>
     <div class="download-cards tauri-cards">
       <div class="download-option">
@@ -514,10 +514,11 @@ function downloadRootHtml() {
         <a class="mirror" href="${RELEASES_URL}/download/v${TAURI_VERSION}/PlanQuest-tauri-${TAURI_VERSION}-setup.exe">GitHub 直链</a>
       </div>
       <div class="download-option">
-        <span class="pill">macOS</span><h3>Tauri Edition · macOS（未发布）</h3>
-        <p>还没上传 Release，没有可下的包。</p>
-        <p class="note warn">之前这里的 dmg 链接是空的，点了 404。要 macOS 原生版请去 Issue 催更，先用网页版顶着。</p>
-        <a class="btn btn-ghost" href="${WEB_APP_URL}" target="_blank" rel="noopener">用网页版</a>
+        <span class="pill">macOS</span><h3>Tauri Edition · macOS（Apple Silicon）</h3>
+        <p>PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg · 约 8 MB</p>
+        <p class="note">原生端口：launchd KeepAlive 守护 + chflags 目录保护。首次打开被拦去「隐私与安全性」点仍要打开。</p>
+        <a class="btn btn-ghost" href="${accUrl(`v${TAURI_VERSION}`, `PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg`)}">下载 DMG</a>
+        <a class="mirror" href="${RELEASES_URL}/download/v${TAURI_VERSION}/PlanQuest-tauri-${TAURI_VERSION}-aarch64.dmg">GitHub 直链</a>
       </div>
       <div class="download-option">
         <span class="pill">Linux</span><h3>Tauri Edition · Linux</h3>
