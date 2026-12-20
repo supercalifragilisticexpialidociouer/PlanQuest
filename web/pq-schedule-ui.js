@@ -69,13 +69,37 @@
   function renderOptions(out, esc) {
     const opts = out.options || [];
     if (!opts.length) return '';
+    const v2Name = { A: '保交付', B: '保轻松', C: '保连贯' };
     return '<div class="pq-sched-opts">' + opts.map((o) => {
-      const label = { A: '砍低优先级', B: '延后截止', C: '加时段' }[o.id] || o.action;
-      return '<div class="pq-sched-opt"><div class="pq-sched-opt-h"><b>' + esc(o.id) + ' · ' + esc(label) + '</b>'
+      const isV2 = out.engineVersion && out.engineVersion.indexOf('v2') === 0;
+      const label = (isV2 && v2Name[o.id]) ? v2Name[o.id]
+        : ({ A: '砍低优先级', B: '延后截止', C: '加时段' }[o.id] || o.action || o.name || '');
+      return '<div class="pq-sched-opt' + (o.recommended ? ' recommended' : '') + '"><div class="pq-sched-opt-h"><b>' + esc(o.id) + ' · ' + esc(label) + '</b>'
+        + (o.recommended ? '<span class="pq-sched-opt-rec">上次选过</span>' : '')
         + '<span class="pq-sched-opt-cost">' + esc(o.cost || '') + '</span></div>'
         + '<div class="pq-sched-opt-detail">' + esc(o.detail || '') + '</div>'
         + '<div class="pq-sched-opt-effect">' + esc(o.effect || '') + '</div></div>';
     }).join('') + '</div>';
+  }
+
+  /* 引擎信息条：只读显示当前引擎 + 校准来源。切换入口在「设置 → 智能排期引擎」。 */
+  function engineBar(out, esc, engine) {
+    const ver = out.engineVersion || '';
+    const isV2 = engine ? engine === 'v2' : ver.indexOf('v2') === 0;
+    let info;
+    if (isV2) {
+      const riskTxt = { '-1': '保守', 0: '平衡', 1: '激进' };
+      const risk = riskTxt[out.riskOrientation] || out.riskOrientation;
+      const kTags = out.kByTag || {};
+      const kSrc = Object.keys(kTags).length
+        ? '估时系数：' + Object.keys(kTags).map((t) => t + ' ' + kTags[t]).join('、') + '（问卷「' + esc(risk) + '」校准，无完成数据时按风险取向兜底）'
+        : '按问卷风险取向「' + esc(risk) + '」校准估时';
+      info = '排期引擎 ' + esc(ver) + ' · ' + kSrc;
+    } else {
+      info = '排期引擎 ' + esc(ver || 'v5.8') + ' · 经典规则排表';
+    }
+    return '<div class="pq-sched-engine"><span class="pq-sched-engine-info">' + info + '</span>'
+      + '<span class="pq-sched-engine-tip" title="在「设置 → 智能排期引擎」里切换">切引擎</span></div>';
   }
 
   /* 打开排期面板 */
@@ -113,71 +137,101 @@
       return;
     }
 
-    /* 时段：今天 09:00–18:00，并行 1；都来自真实规则，不臆造 */
-    let out;
+    /* 当前引擎：api 偏好优先；老端无接口时读 localStorage，默认 v2 */
+    let engine = 'v2';
     try {
-      out = await api.planDraft(tasks, {
-        origin: origin,
-        window: { start: origin + 9 * 60, end: origin + 18 * 60 },
-        parallelism: 1,
-        defaultDeadline: origin + 18 * 60,
-      });
-    } catch (e) {
-      body.innerHTML = '<div class="sd">排期失败：' + esc(String(e && e.message || e)) + '</div>';
-      return;
-    }
-    if (!out || out.ok === false) {
-      body.innerHTML = '<div class="sd">' + esc((out && out.reason) || '排期引擎没给出结果') + '</div>';
-      return;
-    }
-
-    const feasible = out.verdict !== 'infeasible';
-    const gap = out.gap;
-    const head = feasible
-      ? '<div class="pq-sched-verdict ok">排得下 · ' + (out.draft || []).length + ' / ' + tasks.length + ' 项</div>'
-      : '<div class="pq-sched-verdict no">排不下 · 需要谈判</div>';
-    const gapHtml = gap
-      ? '<div class="pq-sched-gap">' + esc(out.insight || '') + '</div>'
-      : '';
-    const dropHtml = (out.dropped || []).length
-      ? '<div class="pq-sched-dropped">没排进去：' + (out.dropped || []).map((x) => esc(x.title || x.id || x.taskId)).join('、') + '</div>'
-      : '';
-
-    body.innerHTML = head + gapHtml
-      + '<div class="pq-sched-sec">按建议时间排布</div>'
-      + renderDraft(out.draft, origin, esc)
-      + dropHtml
-      + (!feasible ? ('<div class="pq-sched-sec">三个可以谈的方案</div>' + renderOptions(out, esc)) : '')
-      + '<div class="pq-sched-actions">'
-      + (feasible ? '<button class="btn primary" id="pq-sched-apply">按这个时间重排</button>' : '')
-      + '<button class="btn ghost" id="pq-sched-close">先不改</button></div>';
-
-    const closeBtn = body.querySelector('#pq-sched-close');
-    if (closeBtn) closeBtn.onclick = () => mask.remove();
-
-    /* 落地：只改时间，逐条 savePlan；守护密码按需验证。砍任务方案由用户明确点选才执行。 */
-    const applyBtn = body.querySelector('#pq-sched-apply');
-    if (applyBtn) applyBtn.onclick = async () => {
-      const yes = await confirmDialog('按建议时间重排？', '会把上面这些计划的提醒时间改成排期建议的时间。改计划要走守护验证（如果设了密码）。');
-      if (!yes) return;
-      let changed = 0, failed = 0, pw = null;
-      for (const x of (out.draft || [])) {
-        const plan = (state.plans || []).find((p) => String(p.id) === String(x.id));
-        if (!plan) { failed++; continue; }
-        const patch = { ...plan, time: minToHHMM(x.start), password: pw };
-        let r = await api.savePlan(patch);
-        if (r && r.needPassword) {
-          const input = await askPassword('重排计划需要验证守护密码');
-          if (!input) return toast('已取消重排', '', true);
-          pw = input.password != null ? input.password : input;
-          r = await api.savePlan({ ...patch, password: pw });
-        }
-        if (r && r.ok) changed++; else failed++;
+      if (typeof api.schedEngine === 'function') {
+        const r = await api.schedEngine();
+        if (r && r.engine) engine = r.engine;
+      } else {
+        try { engine = localStorage.getItem('pq-sched-engine') === 'v58' ? 'v58' : 'v2'; } catch (_) {}
       }
-      mask.remove();
-      try { await H.refresh(); } catch (_) {}
-      toast('重排完成', '成功 ' + changed + ' 项' + (failed ? ' · 跳过 ' + failed + ' 项' : ''), failed > 0);
+    } catch (_) {}
+
+    /* 时段：今天 09:00–18:00，并行 1；都来自真实规则，不臆造 */
+    const baseCtx = {
+      origin: origin,
+      window: { start: origin + 9 * 60, end: origin + 18 * 60 },
+      parallelism: 1,
+      defaultDeadline: origin + 18 * 60,
     };
+
+    /* 可重入：切换引擎时重算并重绘，交互在每次重绘后重新绑定 */
+    async function computeAndRender() {
+      body.innerHTML = '<div class="sd">正在算…</div>';
+      let out;
+      try {
+        out = await api.planDraft(tasks, Object.assign({}, baseCtx, { engine: engine }));
+      } catch (e) {
+        body.innerHTML = '<div class="sd">排期失败：' + esc(String(e && e.message || e)) + '</div>';
+        return;
+      }
+      if (!out || out.ok === false) {
+        body.innerHTML = '<div class="sd">' + esc((out && out.reason) || '排期引擎没给出结果') + '</div>';
+        return;
+      }
+      /* 以实际生效引擎为准：偏好引擎失败时可能自动兜底到另一个 */
+      const used = out.engine === 'v58' ? 'v58'
+        : ((out.engine === 'v2' || (out.engineVersion || '').indexOf('v2') === 0) ? 'v2' : 'v58');
+      engine = used;
+
+      const feasible = out.verdict !== 'infeasible';
+      const gap = out.gap;
+      const head = feasible
+        ? '<div class="pq-sched-verdict ok">排得下 · ' + (out.draft || []).length + ' / ' + tasks.length + ' 项</div>'
+        : '<div class="pq-sched-verdict no">排不下 · 需要谈判</div>';
+      const gapHtml = gap
+        ? '<div class="pq-sched-gap">' + esc(out.insight || '') + '</div>'
+        : '';
+      const dropHtml = (out.dropped || []).length
+        ? '<div class="pq-sched-dropped">没排进去：' + (out.dropped || []).map((x) => esc(x.title || x.id || x.taskId)).join('、') + '</div>'
+        : '';
+
+      body.innerHTML = engineBar(out, esc, used) + head + gapHtml
+        + '<div class="pq-sched-sec">按建议时间排布</div>'
+        + renderDraft(out.draft, origin, esc)
+        + dropHtml
+        + (!feasible ? ('<div class="pq-sched-sec">三个可以谈的方案</div>' + renderOptions(out, esc)) : '')
+        + '<div class="pq-sched-actions">'
+        + (feasible ? '<button class="btn primary" id="pq-sched-apply">按这个时间重排</button>' : '')
+        + '<button class="btn ghost" id="pq-sched-close">先不改</button></div>';
+
+      /* 切引擎入口已挪到「设置 → 智能排期引擎」；这里只做一键跳转 */
+      const engTip = body.querySelector('.pq-sched-engine-tip');
+      if (engTip) engTip.onclick = () => {
+        mask.remove();
+        if (typeof H.gotoSettings === 'function') H.gotoSettings();
+      };
+
+      const closeBtn = body.querySelector('#pq-sched-close');
+      if (closeBtn) closeBtn.onclick = () => mask.remove();
+
+      /* 落地：只改时间，逐条 savePlan；守护密码按需验证。砍任务方案由用户明确点选才执行。 */
+      const applyBtn = body.querySelector('#pq-sched-apply');
+      if (applyBtn) applyBtn.onclick = async () => {
+        const yes = await confirmDialog('按建议时间重排？', '会把上面这些计划的提醒时间改成排期建议的时间。改计划要走守护验证（如果设了密码）。');
+        if (!yes) return;
+        let changed = 0, failed = 0, pw = null;
+        for (const x of (out.draft || [])) {
+          const plan = (state.plans || []).find((p) => String(p.id) === String(x.id));
+          if (!plan) { failed++; continue; }
+          const patch = { ...plan, time: minToHHMM(x.start), password: pw };
+          let r = await api.savePlan(patch);
+          if (r && r.needPassword) {
+            const input = await askPassword('重排计划需要验证守护密码');
+            if (!input) return toast('已取消重排', '', true);
+            pw = input.password != null ? input.password : input;
+            r = await api.savePlan({ ...patch, password: pw });
+          }
+          if (r && r.ok) changed++; else failed++;
+        }
+        mask.remove();
+        try { await H.refresh(); } catch (_) {}
+        toast('重排完成', '成功 ' + changed + ' 项' + (failed ? ' · 跳过 ' + failed + ' 项' : ''), failed > 0);
+      };
+    }
+
+    await computeAndRender();
   }
 
   function injectStyles() {
@@ -206,6 +260,12 @@
       + '.pq-sched-opt-cost{font-size:11.5px;color:#b45309}'
       + '.pq-sched-opt-detail{font-size:12px;color:var(--text-2);margin-top:3px}'
       + '.pq-sched-opt-effect{font-size:11.5px;color:var(--text-3);margin-top:2px}'
+      + '.pq-sched-opt.recommended{border-color:#0d9488;background:rgba(45,212,191,.06)}'
+      + '.pq-sched-opt-rec{font-size:11px;color:#0d9488;margin-left:6px}'
+      + '.pq-sched-engine{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3);background:rgba(127,127,127,.06);padding:6px 10px;border-radius:8px;margin-bottom:10px;line-height:1.5}'
+      + '.pq-sched-engine-info{flex:1 1 60%;min-width:0}'
+      + '.pq-sched-engine-tip{flex:0 0 auto;color:var(--accent,#0d9488);cursor:pointer;border-bottom:1px dashed currentColor;white-space:nowrap}'
+      + '.pq-sched-engine-tip:hover{opacity:.8}'
       + '.pq-sched-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}';
     document.head.appendChild(s);
   }

@@ -2,7 +2,7 @@
    策略：导航请求走「网络优先」（保证更新能拿到），静态资源走「缓存优先」。 */
 'use strict';
 
-const CACHE = 'planquest-pwa-v66';
+const CACHE = 'pq-web-v55';
 const ASSETS = [
   './',
   './index.html',
@@ -30,8 +30,6 @@ const ASSETS = [
   './vendor/three.min.js',
   './hr.js',
   './api-bridge.js',
-  './voice-lk.js',
-  './vendor/livekit-client.umd.js',
   './native-guard.js',
   './core/pq-core.js',
   './core/pq-cloud.js',
@@ -51,17 +49,11 @@ const ASSETS = [
   './assets/ind/04.png',
   './assets/ind/05.png',
   './manifest.webmanifest',
-  './pq-web-notify.js',
-  './msg-center.js',
-  './pq-textlink.js',
-  './pq-stage-tasks.js',
-  './pq-stage-ui.js',
-  './pq-stage-banter.js',
 ];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((c) => Promise.all(ASSETS.map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting())
+    caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
   );
 });
 
@@ -85,8 +77,6 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          // 网关 502/503/504 是错误页，不缓存也不透传；抛给 catch 回落缓存页面
-          if (res && res.status >= 500) throw new Error('gateway-' + res.status);
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
           return res;
@@ -101,35 +91,12 @@ self.addEventListener('fetch', (e) => {
     caches.match(req).then((hit) => {
       if (hit) return hit;
       return fetch(req).then((res) => {
-        if (res && res.status >= 500) throw new Error('gateway-' + res.status);
         if (res && res.status === 200) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
         }
         return res;
-      }).catch(() => hit || new Response('', { status: 502 }));
-    })
-  );
-});
-
-/* 系统通知点击：完成打卡 / 稍后，回传给页面执行；否则只把页面带到前台 */
-self.addEventListener('notificationclick', (e) => {
-  const n = e.notification;
-  const data = n.data || {};
-  const action = e.action || 'open';
-  n.close();
-  e.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      const client = list.find((c) => c.focus) || null;
-      if (client && (action === 'done' || action === 'snooze')) {
-        client.postMessage({
-          type: 'pq-notify-action', action,
-          planId: data.planId || '',
-        });
-        return client.focus();
-      }
-      if (client) return client.focus();
-      return self.clients.openWindow('./index.html');
+      }).catch(() => hit);
     })
   );
 });

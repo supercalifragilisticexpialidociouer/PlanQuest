@@ -128,7 +128,7 @@ function collect() {
   console.log('==> tree: ' + tree.length + ' 项');
   const createdTree = await api('POST', '/git/trees', Object.assign({ tree }, baseTree ? { base_tree: baseTree } : {}));
   console.log('==> commit');
-  const commitBody = { message: 'PlanQuest v2.9.11: 源码与文档', tree: createdTree.sha };
+  const commitBody = { message: 'chore: 同步桌面最新源码（链接回退重发链接 + v2 双引擎 + Tauri 同步）', tree: createdTree.sha };
   if (parentSha) commitBody.parents = [parentSha];
   const commit = await api('POST', '/git/commits', commitBody);
   console.log('    ' + commit.sha.slice(0, 8));

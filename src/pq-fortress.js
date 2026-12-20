@@ -23,8 +23,8 @@
 
   var COOLING_MS = 24 * 3600 * 1000;      // 冷静期 24h
   var MELTDOWN_MS = 48 * 3600 * 1000;     // 熔断等待 48h
-  var MAX_ATTEMPTS = 3;                   // 连错锁定的次数
-  var LOCK_MS = 5 * 60 * 1000;            // 连续输错锁定 5 分钟
+  var MAX_ATTEMPTS = 5;                   // 连错锁定的次数
+  var LOCK_MS = 30 * 60 * 1000;           // 锁定 30 分钟
 
   /* ---------- 全局守护密码适配器（一把钥匙） ----------
    * 各端启动时注入 guardian 的 hasPassword / verify：
@@ -40,22 +40,6 @@
   }
   function guardVerify(pw) {
     try { return !!(guardAdapter && typeof guardAdapter.verify === 'function' && guardAdapter.verify(pw)); } catch (_) { return false; }
-  }
-  /* 统一反暴力：适配器提供 verifyGuarded 时，失败计数/锁定与全局守护共享 */
-  function guardVerifyGuarded(pw) {
-    if (guardAdapter && typeof guardAdapter.verifyGuarded === 'function') {
-      try { return guardAdapter.verifyGuarded(pw); } catch (_) {}
-    }
-    var ok = guardVerify(pw);
-    return ok ? { ok: true } : { ok: false };
-  }
-  /* 统一反暴力：适配器提供 verifyGuarded 时，失败计数/锁定与全局守护共享 */
-  function guardVerifyGuarded(pw) {
-    if (guardAdapter && typeof guardAdapter.verifyGuarded === 'function') {
-      try { return guardAdapter.verifyGuarded(pw); } catch (_) {}
-    }
-    var ok = guardVerify(pw);
-    return ok ? { ok: true } : { ok: false };
   }
 
   /* ---------- 紧凑同步 SHA-256（标准常量表，短输入够用） ---------- */
@@ -145,7 +129,6 @@
   }
 
   /* ---------- 台词（铁面守将人格） ---------- */
-  var LOCK_LINE = '密码错误次数过多，请等待 5 分钟';
   var LINES = {
     setupDone: '堡垒落成。从现在开始，你没有退路了。把恢复码收好——弄丢了我可不会再发一张。',
     coolingCancel: '冷静期取消，堡垒拆除。这次不算数——但只有这一次。下次再建，就没有回头路了。',
@@ -318,20 +301,11 @@
     /* 完全一把钥匙：只要设了全局守护密码，堡垒和强制模式就只认这一把，
      * 旧堡垒密码一律不认（fortressData() 在每次读取时已自动 migrate 清掉）。 */
     if (guardHasPassword()) {
-      var gv = guardVerifyGuarded(pwStr);
-      if (gv.ok) {
+      if (guardVerify(pwStr)) {
         migrate(c, now);
         c.attempts = 0; c.lockedUntil = 0;
         return { ok: true, unified: true };
       }
-      if (gv.locked) return { ok: false, locked: true, lockRemain: gv.remainMs, line: LOCK_LINE };
-      /* 输错计数以 guardian 全局为准，堡垒自身 attempts 同步展示剩余次数 */
-      c.attempts = Math.max(0, MAX_ATTEMPTS - (gv.attemptsLeft != null ? gv.attemptsLeft : Math.max(0, MAX_ATTEMPTS - c.attempts - 1)));
-      if (gv.attemptsLeft != null && gv.attemptsLeft <= 0) {
-        c.lockedUntil = now + LOCK_MS;
-        return { ok: false, locked: true, lockRemain: LOCK_MS, line: LOCK_LINE };
-      }
-      return { ok: false, attemptsLeft: gv.attemptsLeft != null ? gv.attemptsLeft : (MAX_ATTEMPTS - c.attempts), line: LINES.verifyFail };
     } else if (localOK) {
       /* 没接全局适配器（离线组件 / 老单测）的兼容分支，真实三端走不到 */
       c.attempts = 0; c.lockedUntil = 0;
@@ -342,7 +316,7 @@
     if (remain <= 0) {
       c.attempts = 0;
       c.lockedUntil = now + LOCK_MS;
-      archivePush(c, 'escape-attempt', '连续输错守护密码，锁定 5 分钟', now);
+      archivePush(c, 'escape-attempt', '连续输错守护密码，锁定 30 分钟', now);
       return { ok: false, locked: true, lockRemain: LOCK_MS, line: LINES.verifyLocked };
     }
     return { ok: false, attemptsLeft: remain, line: LINES.verifyFail };

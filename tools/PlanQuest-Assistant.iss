@@ -47,7 +47,7 @@ SolidCompression=yes
 WizardStyle=modern
 OutputDir=..\dist\releases
 OutputBaseFilename=PlanQuest-安装助手
-SetupIconFile=..\assets\icon-app.ico
+SetupIconFile=..\dist\PlanQuest-win64\PlanQuest.ico
 ; 只有桌面快捷方式（见 [Code] 里的 CreateDesktopShortcut）；无 [Registry] / [Run]
 ; —— 不写注册表、不写自启。
 
@@ -63,8 +63,6 @@ const
   DEFAULT_SOURCE = 'https://github.com/supercalifragilisticexpialidociouer/PlanQuest/releases/latest';
   { GitHub API 资产接口：代理/网络拦 releases/download 时仍可下载，首选 }
   API_RELEASES = 'https://api.github.com/repos/supercalifragilisticexpialidociouer/PlanQuest/releases';
-  { Gitee 国内源：Release 单附件限 100 MB，便携包切成 3 卷，助手下载后自动按序拼回 ZIP }
-  GITEE_RELEASES = 'https://gitee.com/supercalifragilisticexpialidociouer/PlanQuest/releases/download/';
   { 可选组件：只下不解压，放到安装目录下的 components\ }
   OLLAMA_URL = 'https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-windows-amd64.zip';
   MELOTTS_URL = 'https://github.com/myshell-ai/MeloTTS/archive/refs/heads/main.zip';
@@ -276,165 +274,6 @@ begin
   Result := HeadOk and TailOk;
 end;
 
-{ Gitee 分卷下载：单附件限 100 MB，便携包按 95 MiB 切成 3 卷。
-  按 part01→03 顺序下载到本地临时目录，再二进制拼接成完整 ZIP，最后校验头尾签名。
-  断点续传：半截卷不删，用 curl -C - 接着下；已完整的卷直接跳过。 }
-function GiteePartSize(I: Integer): Int64;
-begin
-  case I of
-    0: Result := 99614720;
-    1: Result := 99614720;
-    2: Result := 72882143;
-  else
-    Result := 0;
-  end;
-end;
-
-function FileSize64(const Path: string): Int64;
-var
-  FS: TFileStream;
-begin
-  Result := -1;
-  if not FileExists(Path) then Exit;
-  try
-    FS := TFileStream.Create(Path, fmOpenRead or fmShareDenyNone);
-    try
-      Result := FS.Size;
-    finally
-      FS.Free;
-    end;
-  except
-  end;
-end;
-
-{ 带实时进度的大文件下载（仅用于 Gitee 分卷）：
-  原来的 ewWaitUntilTerminated 会冻结向导，70MB 分卷下载期间界面毫无变化，用户以为卡死。
-  这里用 ewNoWait 启动 curl，轮询目标文件大小实时更新状态文字；curl 完成写标记文件，
-  据此判断成功/失败（失败保留半截文件供下次 continue-at 续传）。CfgExtra 是 curl config 行，
-  例如 'continue-at = -' 表示断点续传，空串表示从头下。 }
-function DownloadToProgress(const Url, Target, CfgExtra, LabelText: string): Boolean;
-var
-  Bat, Cfg, Mark, ErrFile: string;
-  RC, Ticks: Integer;
-  Size: Int64;
-  L: TStringList;
-begin
-  Result := False;
-  Mark := Target + '.ok';
-  DeleteFile(Mark);
-  ErrFile := AddBackslash(ExpandConstant('{localappdata}')) + 'Temp\pq-curl-last.log';
-  Cfg := AddBackslash(ExpandConstant('{tmp}')) + 'pq-dl.cfg';
-  Bat := AddBackslash(ExpandConstant('{tmp}')) + 'pq-dl.bat';
-
-  L := TStringList.Create;
-  try
-    L.Add('url = "' + Url + '"');
-    L.Add('output = "' + Target + '"');
-    L.Add('stderr = "' + ErrFile + '"');
-    L.Add('location');
-    L.Add('fail');
-    L.Add('silent');
-    L.Add('show-error');
-    L.Add('retry = 3');
-    L.Add('retry-delay = 3');
-    L.Add('retry-all-errors');
-    L.Add('connect-timeout = 15');
-    L.Add('speed-time = 30');
-    L.Add('speed-limit = 1024');
-    L.Add('max-time = 7200');
-    if CfgExtra <> '' then L.Add(CfgExtra);
-    L.SaveToFile(Cfg);
-
-    L.Clear;
-    L.Add('@echo off');
-    L.Add('"' + ExpandConstant('{sys}') + 'curl.exe" --config "' + Cfg + '"');
-    L.Add('if not errorlevel 1 echo ok > "' + Mark + '"');
-    L.SaveToFile(Bat);
-  finally
-    L.Free;
-  end;
-
-  if not Exec(Bat, '', ExpandConstant('{tmp}'), SW_HIDE, ewNoWait, RC) then Exit;
-  Ticks := 0;
-  repeat
-    Sleep(200);
-    Inc(Ticks);
-    Size := FileSize64(Target);
-    WizardForm.StatusLabel.Caption := LabelText + ' · 已下载 ' + IntToStr(Size div 1048576) + ' MB…';
-    WizardForm.StatusLabel.Update;
-    if Ticks > 36000 then Break; { 200ms × 36000 = 2 小时兜底，避免死循环 }
-  until FileExists(Mark);
-  DeleteFile(Bat);
-  DeleteFile(Cfg);
-  Result := FileExists(Mark) and FileExists(Target);
-end;
-
-function DownloadGiteeZip(const Ver, Target: string): Boolean;
-var
-  TmpDir, Base, Part, Name, CfgExtra, StatusText: string;
-  Names: array[0..2] of string;
-  I, N: Integer;
-  Buf: string;
-  CurSize, ExpSize: Int64;
-  Src, Dst: TFileStream;
-begin
-  Result := False;
-  if Ver <> '3.0.0' then Exit;
-  TmpDir := AddBackslash(ExpandConstant('{tmp}'));
-  Base := GITEE_RELEASES + 'v' + Ver + '/';
-  Names[0] := 'PlanQuest-win64-portable.zip.part01';
-  Names[1] := 'PlanQuest-win64-portable.zip.part02';
-  Names[2] := 'PlanQuest-win64-portable.zip.part03';
-  for I := 0 to 2 do
-  begin
-    Name := Names[I];
-    Part := TmpDir + Name;
-    ExpSize := GiteePartSize(I);
-    CurSize := FileSize64(Part);
-    if CurSize = ExpSize then Continue; { 上一轮已下完，不重复拉 }
-    if CurSize > ExpSize then DeleteFile(Part);
-    CfgExtra := '';
-    if FileSize64(Part) > 0 then CfgExtra := 'continue-at = -';
-    StatusText := '正在从 Gitee 下载 ' + Ver + ' 绿色包（分卷 ' +
-      IntToStr(I + 1) + '/3，失败会自动换源）';
-    if not DownloadToProgress(Base + Name, Part, CfgExtra, StatusText) then
-    begin
-      { 断流保留半截文件，下一轮/下一次运行可续传 }
-      Exit;
-    end;
-    if FileSize64(Part) <> ExpSize then Exit;
-  end;
-  DeleteFile(Target);
-  SetLength(Buf, 1024 * 1024);
-  try
-    Dst := TFileStream.Create(Target, fmCreate);
-    try
-      for I := 0 to 2 do
-      begin
-        Part := TmpDir + Names[I];
-        Src := TFileStream.Create(Part, fmOpenRead or fmShareDenyWrite);
-        try
-          while True do
-          begin
-            N := Src.Read(Buf, Length(Buf));
-            if N <= 0 then Break;
-            Dst.WriteBuffer(Buf, N);
-          end;
-        finally
-          Src.Free;
-        end;
-      end;
-    finally
-      Dst.Free;
-    end;
-  except
-    Exit;
-  end;
-  if FileSize64(Target) <> 272111583 then Exit;
-  for I := 0 to 2 do DeleteFile(TmpDir + Names[I]);
-  Result := LooksLikeZip(Target);
-end;
-
 function UnescapeJsonSlashes(const S: string): string;
 var
   I: Integer;
@@ -621,9 +460,7 @@ begin
   Srcs := LoadSources;
   try
     S := Srcs[0];
-    if Pos('gitee.com', S) > 0 then
-      S := GITEE_RELEASES + 'v3.0.0/version.json'
-    else if Pos('api.github.com', S) = 0 then
+    if Pos('api.github.com', S) = 0 then
       S := 'https://api.github.com/repos/supercalifragilisticexpialidociouer/PlanQuest/releases/latest';
     if not DownloadTo(S, JsonFile) then Exit;
     L := TStringList.Create;
@@ -634,11 +471,9 @@ begin
       L.Free;
     end;
     Ver := ExtractJsonString(S, 'tag_name');
-    if Ver = '' then Ver := ExtractJsonString(S, 'version'); { Gitee version.json }
     if (Length(Ver) > 0) and (Ver[1] = 'v') then Ver := Copy(Ver, 2, Length(Ver) - 1);
     if Ver = '' then Exit;
     Notes := ExtractJsonString(S, 'name');
-    if Notes = '' then Notes := ExtractJsonString(S, 'notes'); { Gitee version.json }
     if Length(AvailVersions) > 0 then
       AvailVersions[0] := Ver + '|' + Notes
     else
@@ -741,20 +576,9 @@ var
   LogFile, ErrFile, Direct: string;
 begin
   Result := False;
-  Urls := nil;
+  Urls := BuildDownloadUrls(Ver);
   Failed := TStringList.Create;
   try
-    { Gitee 国内源优先：分卷下载后自动拼回 ZIP，再由下面的通用流程解压 }
-    if Ver = '3.0.0' then
-    begin
-      if DownloadGiteeZip(Ver, Target) then
-      begin
-        Result := True;
-        Exit;
-      end;
-      Failed.Add('失败源 Gitee 分卷（改用其它源）: ' + GITEE_RELEASES + 'v' + Ver + '/');
-    end;
-    Urls := BuildDownloadUrls(Ver);
     for I := 0 to Urls.Count - 1 do
     begin
       WizardForm.StatusLabel.Caption := '正在下载 ' + Ver + ' 绿色包（源 ' + IntToStr(I + 1) + '/' + IntToStr(Urls.Count) + '）…';
@@ -793,7 +617,7 @@ begin
     LogFile := AddBackslash(ExpandConstant('{app}')) + 'pq-download.log';
     try Failed.SaveToFile(LogFile); except end;
   finally
-    if Urls <> nil then Urls.Free;
+    Urls.Free;
     Failed.Free;
   end;
 end;

@@ -217,7 +217,6 @@ RENDER_FILES = ['app.js', 'styles.css', 'buddy.js', 'api-bridge.js', 'buddy3d.js
                 'pq-guestbook.js', 'pq-companion.js', 'pq-banter.js', 'pq-care.js',
                 'pq-memory.js', 'pq-emotion.js', 'pq-social.js', 'legion-chat.js',
                 'ala-llm.js', 'ala-act.js', 'pq-gist-sync.js', 'index.html',
-                'pq-stage-tasks.js', 'pq-stage-banter.js', 'pq-stage-ui.js',
                 'reminder.html', 'reminder.js', 'eyecare.html', 'eyecare.js']
 
 MAIN_DIRS = [
@@ -231,8 +230,7 @@ MAIN_FILES = ['main.js', 'preload.js', 'aci-core.js', 'aci-skin.js', 'aci-perk.j
               'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-mailer.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'pq-cognition.js', 'pq-identity.js',
               'plan-overwrite.js', 'plan-guard.js', 'pq-companion.js',
               'version-hash.js', 'ala-llm.js', 'pq-gist-sync.js',
-              'pq-vault.js', 'pq-passkey.js', 'pq-passkey-flow.js', 'pq-eyecare.js',
-              'pq-stage-tasks.js']
+              'pq-vault.js', 'pq-passkey.js', 'pq-passkey-flow.js', 'pq-eyecare.js']
 
 CORE_DIRS = [
     p('android-app', 'www', 'core'),
@@ -353,7 +351,7 @@ def main():
     def mounted(dirs):
         return [d for d in dirs if os.path.isdir(os.path.splitdrive(d)[0] + os.sep)]
     print('=== 0. 生成渲染层 UMD 副本（src/*.js → src/renderer/*.js） ===')
-    for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'ala-llm.js', 'pq-identity.js', 'pq-gist-sync.js', 'pq-stage-tasks.js']:
+    for f in ['plan-overwrite.js', 'aci-perk.js', 'contract-fine.js', 'pq-fortress.js', 'pq-guard-recovery.js', 'pq-rules.js', 'pq-rule-templates.js', 'onboarding.js', 'ala-llm.js', 'pq-identity.js', 'pq-gist-sync.js']:
         all_ok &= copy(p('src', f), p('src', 'renderer', f), 'src/renderer/' + f)
 
     print('=== 1. 渲染层镜像（含桌面运行副本） ===')

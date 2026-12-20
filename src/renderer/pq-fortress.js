@@ -187,39 +187,75 @@
     return line;
   }
 
+  /* ---------- 老账户合并：堡垒不再单独持有密码 ----------
+   * 把旧密码哈希、旧提示/密保/恢复码一次性清掉，此后只认全局守护密码。
+   * 访客码与守护密码无关，保留；没有 salt 时补一个给访客码用。 */
+  function migrate(c, now) {
+    c = ensure(c);
+    now = now || Date.now();
+    var had = !!(c.passHash || (c.recovery && c.recovery.code) || c.answerHash || c.hint || c.question);
+    c.unified = true;
+    c.salt = c.salt || genSalt();
+    c.passHash = '';
+    c.hint = '';
+    c.question = '';
+    c.answerHash = '';
+    c.recovery = { code: '', used: true, usedAt: now, global: true };
+    if (had) archivePush(c, 'merge', '堡垒密码已合并到全局守护密码，旧密码与旧恢复码作废', now);
+    return { ok: true, merged: had };
+  }
+  function needsMerge(c) {
+    c = ensure(c);
+    return !!(guardHasPassword() && !c.unified && (c.passHash || (c.recovery && c.recovery.code) || c.answerHash));
+  }
+
   /* ---------- 开启（进入 24h 冷静期） ---------- */
   function setup(c, opts, now) {
     c = ensure(c);
     now = now || Date.now();
     var st = status(c, now);
     if (st.state !== 'off') return { ok: false, reason: '堡垒已在守护中', state: st.state };
-    var pw = String((opts && opts.password) || '');
-    /* 已设全局密码时，强度是那把密码的事（可能只有 4 位）；没设过才要求 8 位 */
+    /* 一把钥匙：堡垒不另设密码。没建全局守护密码就先去「设置 → 守护」建，
+     * 否则会出现两套密码，正是这次要收掉的口子。 */
     var hasGuard = guardHasPassword();
-    if (hasGuard ? !pw : pw.length < 8) {
-      return { ok: false, reason: hasGuard ? '请输入你的守护密码' : '守护密码至少 8 位' };
+    if (!hasGuard && guardAdapter) {
+      return { ok: false, reason: '请先到「设置 → 守护」创建全局守护密码。堡垒不另设密码，和强制模式共用同一把。' };
     }
-    /* 一把钥匙：全局守护密码已存在时，堡垒必须用同一把，不另立门户 */
-    var unified = false;
-    if (hasGuard) {
-      if (!guardVerify(pw)) {
-        return { ok: false, reason: '这不是你现在的守护密码。堡垒和强制模式共用同一把钥匙——用你解除强制模式那个。' };
-      }
-      unified = true;
+    var pw = String((opts && opts.password) || '');
+    if (!hasGuard) {
+      /* 未接全局适配器（离线组件 / 老单测）的兼容分支：保留旧的自带密码逻辑。
+       * 桌面主进程、网页、安卓启动时都会注入适配器，真实用户走不到这里。 */
+      if (pw.length < 8) return { ok: false, reason: '守护密码至少 8 位' };
+      var legacyCode = genRecoveryCode();
+      c.status = 'cooling';
+      c.unified = false;
+      c.salt = genSalt();
+      c.passHash = hashPass(pw, c.salt);
+      c.hint = String((opts && opts.hint) || '').slice(0, 60);
+      c.question = String((opts && opts.question) || '').slice(0, 60);
+      var legacyAns = String((opts && opts.answer) || '').trim();
+      c.answerHash = legacyAns ? hashPass(legacyAns.toLowerCase(), c.salt) : '';
+      var legacyGuest = String((opts && opts.guestCode) || '').trim();
+      c.guestHash = legacyGuest ? hashPass(legacyGuest, c.salt) : '';
+      c.recovery = { code: legacyCode, used: false, usedAt: 0 };
+      c.createdAt = now;
+      c.coolingEndsAt = now + COOLING_MS;
+      c.coolingCancelUsed = false;
+      c.activatedAt = 0;
+      c.attempts = 0; c.lockedUntil = 0;
+      c.meltdown = { start: 0, end: 0, lastDay: '' };
+      archivePush(c, 'setup', '自愿开启堡垒模式（冷静期至 ' + todayKey(now + COOLING_MS) + '）', now);
+      return { ok: true, code: legacyCode, unified: false, coolingEndsAt: c.coolingEndsAt, line: LINES.setupDone };
     }
-    var code = unified ? '' : genRecoveryCode();
-    c.status = 'cooling';
-    c.unified = unified;
-    c.salt = genSalt();
-    c.passHash = hashPass(pw, c.salt);
-    c.hint = String((opts && opts.hint) || '').slice(0, 60);
-    c.question = String((opts && opts.question) || '').slice(0, 60);
-    var ans = String((opts && opts.answer) || '').trim();
-    c.answerHash = ans ? hashPass(ans.toLowerCase(), c.salt) : '';
+    if (!pw) return { ok: false, reason: '请输入你的守护密码' };
+    if (!guardVerify(pw)) {
+      return { ok: false, reason: '这不是你现在的守护密码。堡垒和强制模式共用同一把钥匙——用你解除强制模式那个。' };
+    }
+    /* 走这里即完成合并：旧密码/旧恢复码全部作废 */
+    migrate(c, now);
     var guest = String((opts && opts.guestCode) || '').trim();
     c.guestHash = guest ? hashPass(guest, c.salt) : '';
-    /* 统一密码时不另发恢复码——用设置页那张全局恢复码，一张开所有锁 */
-    c.recovery = unified ? { code: '', used: true, usedAt: now, global: true } : { code: code, used: false, usedAt: 0 };
+    c.status = 'cooling';
     c.createdAt = now;
     c.coolingEndsAt = now + COOLING_MS;
     c.coolingCancelUsed = false;
@@ -228,10 +264,8 @@
     c.meltdown = { start: 0, end: 0, lastDay: '' };
     archivePush(c, 'setup', '自愿开启堡垒模式（冷静期至 ' + todayKey(now + COOLING_MS) + '）', now);
     return {
-      ok: true, code: code, unified: unified, coolingEndsAt: c.coolingEndsAt,
-      line: unified
-        ? '堡垒落成。钥匙就是你那把守护密码——和强制模式同一把，不用多记一个。'
-        : LINES.setupDone,
+      ok: true, code: '', unified: true, coolingEndsAt: c.coolingEndsAt,
+      line: '堡垒落成。钥匙就是你那把守护密码——和强制模式同一把，不用多记一个。',
     };
   }
 
@@ -262,18 +296,20 @@
     if (st.state === 'off') return { ok: false, reason: '堡垒未开启', state: 'off' };
     var lockUntil = locked(c, now);
     if (lockUntil) return { ok: false, locked: true, lockRemain: lockUntil - now, line: LINES.verifyLocked };
-    if (hashPass(String(password == null ? '' : password), c.salt) === c.passHash) {
-      c.attempts = 0; c.lockedUntil = 0;
-      return { ok: true };
-    }
-    /* 一把钥匙：本地哈希对不上，但全局守护密码对得上（老数据 / 改过密码）→ 认，并把哈希对齐 */
     var pwStr = String(password == null ? '' : password);
-    if (guardHasPassword() && guardVerify(pwStr)) {
-      c.salt = genSalt();
-      c.passHash = hashPass(pwStr, c.salt);
-      c.unified = true;
+    var localOK = !!(c.passHash && hashPass(pwStr, c.salt) === c.passHash);
+    /* 完全一把钥匙：只要设了全局守护密码，堡垒和强制模式就只认这一把，
+     * 旧堡垒密码一律不认（fortressData() 在每次读取时已自动 migrate 清掉）。 */
+    if (guardHasPassword()) {
+      if (guardVerify(pwStr)) {
+        migrate(c, now);
+        c.attempts = 0; c.lockedUntil = 0;
+        return { ok: true, unified: true };
+      }
+    } else if (localOK) {
+      /* 没接全局适配器（离线组件 / 老单测）的兼容分支，真实三端走不到 */
       c.attempts = 0; c.lockedUntil = 0;
-      return { ok: true, unified: true };
+      return { ok: true, line: '请尽快到「设置 → 守护」创建全局守护密码完成合并。' };
     }
     c.attempts++;
     var remain = MAX_ATTEMPTS - c.attempts;
@@ -328,7 +364,7 @@
     if (st.state === 'off') return { ok: false, reason: '堡垒未开启' };
     if (st.state === 'meltdown') return { ok: false, reason: '熔断已在等待中' };
     /* 一把钥匙：统一模式下走全局守护密码的邮箱熔断（更长、更重），不另开一条 48 小时捷径 */
-    if (c.unified) {
+    if (c.unified || (c.recovery && c.recovery.global)) {
       return { ok: false, useGlobal: true, line: '堡垒和强制模式共用一把守护密码，所以救援也走同一条路：设置 → 🔑 忘记守护密码。提示 → 恢复码 → 邮箱熔断，一张门开所有的锁。' };
     }
     if (c.answerHash) {
@@ -413,6 +449,7 @@
       hasQuestion: !!c.question,
       question: st.state !== 'off' && c.question ? c.question : '',
       unified: !!c.unified || !!(c.recovery && c.recovery.global),
+      needsMerge: needsMerge(c),
       hasRecovery: !(c.unified || (c.recovery && c.recovery.global)) && !!c.recovery.code && !c.recovery.used,
       hasGuest: !!c.guestHash,
       attemptsLeft: MAX_ATTEMPTS - c.attempts,
@@ -441,6 +478,7 @@
     COOLING_MS: COOLING_MS, MELTDOWN_MS: MELTDOWN_MS, MAX_ATTEMPTS: MAX_ATTEMPTS, LOCK_MS: LOCK_MS,
     LINES: LINES, RELEASE_LINE: RELEASE_LINE, meltdownDayMsg: meltdownDayMsg,
     ensure: ensure, status: status, setup: setup, coolingCancel: coolingCancel,
+    migrate: migrate, needsMerge: needsMerge,
     setGuardAdapter: setGuardAdapter,
     verify: verify, verifyGuest: verifyGuest, revealHint: revealHint,
     recover: recover, meltdownStart: meltdownStart, meltdownTick: meltdownTick,

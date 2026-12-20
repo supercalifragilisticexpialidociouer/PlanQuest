@@ -32,6 +32,16 @@
     quota: '每日 10 万 tokens（每账号，北京时间凌晨自动刷新，当日不用清零）',
   };
 
+  /* 智谱 BigModel：OpenAI 兼容端点以 /v4 结尾，Bearer Key 鉴权。
+   * 免费额度/计费以平台控制台为准，这里不做任何承诺。 */
+  var ZHIPU = {
+    endpoint: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4.7-flash',
+    kind: 'openai',
+    site: 'https://open.bigmodel.cn/',
+    quota: '按智谱开放平台控制台实际计费/额度为准',
+  };
+
   var probeCache = { key: '', at: 0, res: null };
 
   /* ---------------- 配置 ---------------- */
@@ -293,5 +303,6 @@
     DEFAULT_ENDPOINT: DEFAULT_ENDPOINT,
     DEFAULT_MODEL: DEFAULT_MODEL,
     LONGCAT: LONGCAT,
+    ZHIPU: ZHIPU,
   };
 });

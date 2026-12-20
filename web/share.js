@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var SHARE_URL = window.PQ_SHARE_URL || 'https://planquest-pwa.app.workbuddy.host';
+  var SHARE_URL = window.PQ_SHARE_URL || 'https://planquest-pwa-v2.app.workbuddy.host/?sharecode=HSCOLDEJ5A';
 
   /* ============================ 二维码编码器 ============================
    * byte 模式 / 纠错等级 L / version 1~6（最多 106 字节，足够放链接）

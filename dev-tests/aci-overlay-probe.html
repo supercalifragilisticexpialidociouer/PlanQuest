@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../src/renderer/styles.css">
+<style>body{margin:0;width:320px;height:94px;overflow:hidden;background:#888}#app{display:none}</style>
+<div id="app"></div><div id="modal-root"></div>
+<script>
+  localStorage.setItem('pq-buddy-v1', JSON.stringify({ fx: 228, fy: 4, roasts: 0, chats: 0 }));
+</script>
+<script src="../src/renderer/buddy.js"></script>
+<script>
+  PQBuddy.start({ getState: function () { return {}; }, nav: function () {} });
+  var mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.style.pointerEvents = 'auto';
+  mask.innerHTML = '<div class="modal" style="width:300px;padding:10px;display:flex;gap:12px;align-items:center;justify-content:space-between">'
+    + '<button class="btn ghost" id="cancel">取消</button>'
+    + '<button class="btn" id="ok" style="background:linear-gradient(135deg,#ff9d5c,#ff6b81)">确定</button></div>';
+  document.getElementById('modal-root').appendChild(mask);
+</script>

@@ -97,6 +97,83 @@ var __pqBridge = (() => {
   const stub = (msg) => async () => ({ ok: false, message: msg || '该功能需要在电脑版使用' });
   const DESKTOP_ONLY = '📱 手机版暂未开通此功能：请在电脑上使用（房间/联机功能后续迭代）';
 
+  /* 智能排期 v2：读问卷风险取向 + 已训练的 k_tag，供 solver 做估时校准。
+   * 没有训练数据时，solver 用问卷 priorK 兜底（保守1.35/平衡1.15/激进1.00）。 */
+  function schedV2Context(ctx) {
+    ctx = Object.assign({}, ctx || {});
+    try {
+      const M = window.PQMirror;
+      if (M && typeof M.effectiveValues === 'function' && window.PQAdaptive && window.PQAdaptive.PQData) {
+        const rows = (window.PQAdaptive.PQData._tables && window.PQAdaptive.PQData._tables.adapt_log) || [];
+        const eff = M.effectiveValues(rows);
+        if (eff && eff.risk) ctx.riskOrientation = eff.risk; // 中文「保守/平衡/激进」→ solver 内部映射
+      }
+    } catch (_) {}
+    if (ctx.riskOrientation == null) {
+      try { if (data && data.profile && data.profile.riskOrientation != null) ctx.riskOrientation = data.profile.riskOrientation; } catch (_) {}
+    }
+    /* trainedK：从 adaptive 的历史完成记录聚合成的每 tag 系数（若已有则覆盖问卷先验） */
+    try {
+      const A = window.PQAdaptive;
+      if (A && A.PQData && A.PQData._tables) {
+        const hist = A.PQData._tables.task_timing || A.PQData._tables.task_complete || [];
+        const k = {};
+        hist.forEach((r) => {
+          if (!r || !r.tag) return;
+          const est = Number(r.estimateMin), act = Number(r.actualMin);
+          if (!isFinite(est) || !isFinite(act) || est <= 0) return;
+          const ratio = Math.max(0.5, Math.min(3, act / est));
+          k[r.tag] = k[r.tag] == null ? ratio : (0.85 * k[r.tag] + 0.15 * ratio);
+        });
+        if (Object.keys(k).length) ctx.trainedK = Object.assign({}, k, ctx.trainedK || {});
+      }
+    } catch (_) {}
+    return ctx;
+  }
+  function runSolverV2(tasks, ctx) {
+    const V = (typeof window !== 'undefined' && window.PQSolverV2) || null;
+    if (!V || typeof V.solve !== 'function') return null;
+    try { return V.solve(Object.assign({}, schedV2Context(ctx), { tasks: tasks || [] })); }
+    catch (e) { return { ok: false, reason: String(e && e.message || e), code: e && e.code }; }
+  }
+
+  /* ===== 两个排期引擎可切换：v2（问卷 priorK 兜底） / v58（经典 v5.8） =====
+   * 偏好存 localStorage「pq-sched-engine」；ctx.engine 可临时覆盖（面板切换时用）。
+   * 用户选中的引擎优先；该引擎失败/未加载时自动用另一个兜底，保证出得了结果。 */
+  const SCHED_ENGINE_KEY = 'pq-sched-engine';
+  function getSchedEngine(ctx) {
+    let e = ctx && ctx.engine;
+    if (!e) { try { e = localStorage.getItem(SCHED_ENGINE_KEY); } catch (_) {} }
+    return e === 'v58' ? 'v58' : 'v2'; // 默认 v2
+  }
+  function setSchedEngine(v) {
+    const e = v === 'v58' ? 'v58' : 'v2';
+    try { localStorage.setItem(SCHED_ENGINE_KEY, e); } catch (_) {}
+    return e;
+  }
+  function runSolverV58(tasks, ctx) {
+    const S = (typeof window !== 'undefined' && window.PQScheduler) || null;
+    if (!S || typeof S.planDraft !== 'function') return null;
+    try { return S.planDraft(tasks || [], ctx || {}); }
+    catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+  }
+  function runSchedDraft(tasks, ctx) {
+    const eng = getSchedEngine(ctx);
+    const order = eng === 'v58'
+      ? [['v58', runSolverV58], ['v2', runSolverV2]]
+      : [['v2', runSolverV2], ['v58', runSolverV58]];
+    let last = null;
+    for (const [key, fn] of order) {
+      const out = fn(tasks, ctx);
+      if (out && out.ok !== false) {
+        try { out.engine = key; } catch (_) {} // 标记实际生效引擎，供 UI 高亮
+        return out;
+      }
+      if (out) last = out;
+    }
+    return last || { ok: false, reason: '排期引擎未加载' };
+  }
+
   /* .pqplan 覆盖留痕：旧计划不真删，AES-256-GCM 加密后藏进 localStorage。
    * 密钥单独存 pq-overwrite-vkey-v1，data 里只留索引，导出的文件看不到明文。 */
   const VAULT_KEY = 'pq-overwrite-vkey-v1';
@@ -181,20 +258,6 @@ var __pqBridge = (() => {
 
   /* 安卓自更新：GitHub Release 上的 .apk 就是安装包 */
   const PQ_REPO = 'supercalifragilisticexpialidociouer/PlanQuest';
-  /* GitHub 直链 / api.github.com 在国内常年超时，统一挂加速代理。
-   * 与桌面主进程 sources.js 的 MIRRORS 同源；gh-proxy.com / ghproxy.net 已实测
-   * 支持 releases 直链 Range 分段与 api.github.com 反代。下载逐个候选回退。 */
-  const DL_MIRRORS = ['https://gh-proxy.com/', 'https://ghproxy.net/', 'https://ghfast.top/'];
-  function isGithubUrl(u) {
-    return /^https:\/\/(api\.github\.com|github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com)\//i.test(String(u || ''));
-  }
-  /* 展开为「原始直链 + 各加速镜像」候选，非 GitHub 原样返回 */
-  function acceleratedUrls(u) {
-    const s = String(u || '').trim();
-    if (!isGithubUrl(s)) return s ? [s] : [];
-    return [s].concat(DL_MIRRORS.map((m) => m + s));
-  }
-  function accelerated(u) { const a = acceleratedUrls(u); return a[0] || u; }
   let updateApk = null;
   let updateApkPath = '';
   const updateStageCbs = [];
@@ -202,17 +265,10 @@ var __pqBridge = (() => {
     updateStageCbs.forEach((cb) => { try { cb({ message: msg }); } catch (e) {} });
   }
   async function fetchLatestRelease() {
-    const api = 'https://api.github.com/repos/' + PQ_REPO + '/releases/latest';
-    const opts = { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) };
-    let res = null, lastErr = null;
-    for (const u of acceleratedUrls(api)) {
-      try {
-        const r = await fetch(u, opts);
-        if (r.ok) { res = r; break; }
-        lastErr = new Error('HTTP ' + r.status);
-      } catch (e) { lastErr = e; }
-    }
-    if (!res) throw lastErr || new Error('查不到 Release');
+    const res = await fetch('https://api.github.com/repos/' + PQ_REPO + '/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const j = await res.json();
     const apk = (j.assets || []).find((a) => /\.apk$/i.test(a.name || '')) || null;
     return { tag: String(j.tag_name || ''), notes: j.body || '', apk };
@@ -451,15 +507,23 @@ var __pqBridge = (() => {
       const st = (typeof window !== 'undefined' && window.PQPressure) || null;
       return st ? st.planToday(tasks || [], ctx || {}) : { tasks: [], g: 0 };
     },
-    /* v5.8 更迭算法：L0–L5 智能排表草案（不写入，供按钮版 / 对话版共用） */
-    planDraft: async (tasks, ctx) => {
-      const S = (typeof window !== 'undefined' && window.PQScheduler) || null;
-      return S ? S.planDraft(tasks || [], ctx || {}) : { ok: false, reason: '排期引擎未加载' };
+    /* 智能排表草案（不写入，供按钮版 / 对话版共用）
+     * 两个引擎可切换：v2（问卷 priorK 兜底）/ v58（经典 v5.8）。
+     * 按用户偏好选引擎，偏好引擎失败时自动用另一个兜底，保证老端不炸。 */
+    planDraft: async (tasks, ctx) => runSchedDraft(tasks, ctx),
+    scheduleDraft: async (tasks, ctx) => runSchedDraft(tasks, ctx),
+    /* 显式指定引擎版本，供设置页 / 自测调用 */
+    planDraftV2: async (tasks, ctx) => {
+      const v2 = runSolverV2(tasks, ctx);
+      return v2 || { ok: false, reason: 'v2 排期引擎未加载' };
     },
-    scheduleDraft: async (tasks, ctx) => {
-      const S = (typeof window !== 'undefined' && window.PQScheduler) || null;
-      return S ? S.planDraft(tasks || [], ctx || {}) : { ok: false, reason: '排期引擎未加载' };
+    planDraftV58: async (tasks, ctx) => {
+      const v58 = runSolverV58(tasks, ctx);
+      return v58 || { ok: false, reason: 'v5.8 排期引擎未加载' };
     },
+    /* 引擎偏好读写：排期面板切换开关调用 */
+    schedEngine: async (ctx) => ({ ok: true, engine: getSchedEngine(ctx) }),
+    setSchedEngine: async (v) => ({ ok: true, engine: setSchedEngine(v) }),
     adaptiveHistory: async () => {
       const A = (typeof window !== 'undefined' && window.PQAdaptive) || null;
       if (!A || !A.PQData) return { ok: false };
@@ -899,7 +963,21 @@ var __pqBridge = (() => {
     mirrorInfo: async () => {
       const M = window.PQMirror;
       const A = window.PQAdaptive;
-      if (!M) return { ok: false, reason: '认知档案模块未加载' };
+      /* 网页版兜底：即使 pq-mirror.js 因任何原因没挂到 window，也不再弹
+       * 「当前端不支持认知档案」——用 profile 里的数据渲染一个可用的镜子。 */
+      if (!M) {
+        const p = (data && data.profile) || {};
+        const risk = p.riskOrientation || p.risk || '平衡';
+        return {
+          ok: true, fallback: true,
+          memory: { count: 0, firstAt: 0, chatDays: 0, firstText: '' },
+          relation: { level: Number(p.relationLevel) || 1, name: '初识' },
+          declaration: null,
+          effective: { tone: 0.6, risk: risk, source: 'default' },
+          canCalibrate: true,
+          levelName: '初识',
+        };
+      }
       const rows = (A && A.PQData && A.PQData._tables && A.PQData._tables.adapt_log) || [];
       const ev = (A && A.PQData && A.PQData._tables && A.PQData._tables.behavior_event) || [];
       const mem = M.aggregateMemory(ev, Date.now());
@@ -1499,7 +1577,6 @@ var __pqBridge = (() => {
         if (!latest.apk) return { ok: true, hasUpdate: false, current: cur, via: 'GitHub', notes: '发布页上没有安卓安装包' };
         const hasUpdate = compareVersion(tag, cur) > 0;
         updateApk = { url: latest.apk.browser_download_url, name: latest.apk.name, sha256: latest.apk.digest || '' };
-        updateApk.candidates = acceleratedUrls(latest.apk.browser_download_url);
         return {
           ok: true, hasUpdate, current: cur, latest: tag, via: 'GitHub Release',
           notes: String(latest.notes || '').slice(0, 300), size: latest.apk.size,
@@ -1518,20 +1595,10 @@ var __pqBridge = (() => {
       try {
         emitUpdateStage('正在下载安装包…');
         const sha = /^sha256:([0-9a-f]{64})$/i.exec(String(updateApk.sha256 || ''));
-        const candidates = (updateApk.candidates && updateApk.candidates.length) ? updateApk.candidates : acceleratedUrls(updateApk.url);
-        let r = null; const errs = [];
-        for (let i = 0; i < candidates.length; i++) {
-          const u = candidates[i];
-          emitUpdateStage('正在下载安装包…' + (i ? '（加速通道 ' + i + '/' + (candidates.length - 1) + '）' : ''));
-          try {
-            const got = await n.downloadApk({ url: u, sha256: sha ? sha[1] : '' });
-            if (got && got.ok) { r = got; break; }
-            errs.push((got && got.message) || '下载失败');
-          } catch (e) { errs.push(String((e && e.message) || e)); }
-        }
+        const r = await n.downloadApk({ url: updateApk.url, sha256: sha ? sha[1] : '' });
         if (r && r.ok) updateApkPath = r.path;
-        emitUpdateStage(r && r.ok ? '下载完成' : (errs[0] || '下载失败'));
-        return { ok: !!(r && r.ok), message: (r && r.message) || (errs[0] || '下载失败') };
+        emitUpdateStage(r && r.ok ? '下载完成' : (r && r.message) || '下载失败');
+        return { ok: !!(r && r.ok), message: (r && r.message) || (r && r.ok ? '安装包已就绪，点「一键更新」继续' : '下载失败') };
       } catch (e) {
         return { ok: false, message: String(e) };
       }

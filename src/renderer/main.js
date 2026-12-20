@@ -3145,8 +3145,8 @@ function registerIpc() {
     const idx = data.plans.findIndex((p) => p.id === clean.id);
     if (idx >= 0) data.plans[idx] = clean;
     else data.plans.push(clean);
-    // 契约任务创建/编辑一律不扣分；普通计划只在「新增非白名单普通软件」时扣 10 分
-    const deducted = !clean.contract && normalAdded.length ? PLAN_PROC_PENALTY : 0;
+    // 契约子任务与普通计划同规则：新增非白名单普通软件时扣 10 分
+    const deducted = normalAdded.length ? PLAN_PROC_PENALTY : 0;
     // 扣分可以扣成负分（负分触发名单升级）
     if (deducted) data.profile.points = (data.profile.points || 0) - deducted;
     saveNow();

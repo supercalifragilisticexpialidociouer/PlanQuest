@@ -22,23 +22,6 @@
     showBlock: NO,
     goHome: NO,
 
-    /* 原生堡垒：网页端无系统级能力，全部降级 */
-    fortressInfo: async () => ({ on: false, locked: false, remainMs: 0, attemptsLeft: 3, deviceAdmin: false, usageStats: false, serviceRunning: false }),
-    fortressSet: NO,
-    fortressVerify: async () => ({ ok: false, message: '网页版不支持系统级堡垒' }),
-    fortressAttemptStatus: async () => ({ locked: false, remainMs: 0, attemptsLeft: 3 }),
-    fortressPause: NO,
-    requestDeviceAdmin: NO,
-    removeDeviceAdmin: NO,
-    /* L1~L4 处置等级：网页版无系统级能力，全部降级 */
-    setEnforceLevel: NO,
-    enforceInfo: async () => ({ level: 1, deviceAdmin: false }),
-    lockScreen: NO,
-    setCameraDisabled: NO,
-    fortressRecoveryInfo: async () => ({ hasRecovery: false, cooldownUntil: 0 }),
-    fortressRecover: async () => ({ ok: false }),
-    fortressMeltRequest: async () => ({ ok: false }),
-
     onUnlisted: () => () => {},
     onEyeCare: () => () => {},
     _onViolation: () => () => {},

@@ -210,11 +210,11 @@
   }
   function addUrl(info) {
     info = info || {};
-    var base = 'https://planquest-pwa.app.workbuddy.host';
+    var base = 'https://planquest-pwa-v2.app.workbuddy.host/?sharecode=HSCOLDEJ5A';
     try { if (root && root.PQShare && root.PQShare.url) base = root.PQShare.url; } catch (e) {}
     var u = String(info.uid || info.socialId || '').slice(0, 16);
     var c = String(info.code || '').slice(0, 12);
-    return base + '/?pqadd=' + encodeURIComponent(u) + '.' + encodeURIComponent(c) + '&pv=' + VERSION;
+    return base + (base.indexOf('?') < 0 ? '?' : '&') + 'pqadd=' + encodeURIComponent(u) + '.' + encodeURIComponent(c) + '&pv=' + VERSION;
   }
   function findAdd(text) {
     var s = String(text || '');
