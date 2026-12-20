@@ -97,6 +97,47 @@ var __pqBridge = (() => {
   const stub = (msg) => async () => ({ ok: false, message: msg || '该功能需要在电脑版使用' });
   const DESKTOP_ONLY = '📱 手机版暂未开通此功能：请在电脑上使用（房间/联机功能后续迭代）';
 
+  /* ---- 阿刺养成/PK 网页端本地兜底用的辅助（不依赖闭包 data，全部走 localStorage / 全局） ---- */
+  function __pqAciProfile() {
+    try {
+      if (window.PQCore && typeof window.PQCore.getState === 'function') {
+        const st = window.PQCore.getState();
+        if (st && st.profile) return st.profile;
+      }
+    } catch (e) {}
+    for (const key of ['pq-state-v1', 'pq-state', 'planquest-state']) {
+      try { const s = JSON.parse(localStorage.getItem(key) || 'null'); if (s && s.profile) return s.profile; } catch (e) {}
+    }
+    return {};
+  }
+  function __pqAciAddPoints(delta) {
+    if (!delta) return;
+    /* 优先走应用暴露的积分变更，找不到就改 localStorage 里的 profile（尽力而为） */
+    try {
+      if (window.api && typeof window.api.setProfilePoints === 'function') { window.api.setProfilePoints(delta); return; }
+    } catch (e) {}
+    for (const key of ['pq-state-v1', 'pq-state', 'planquest-state']) {
+      try {
+        const s = JSON.parse(localStorage.getItem(key) || 'null');
+        if (s && s.profile && typeof s.profile.points === 'number') {
+          s.profile.points = Math.max(0, s.profile.points + delta);
+          localStorage.setItem(key, JSON.stringify(s));
+          return;
+        }
+      } catch (e) {}
+    }
+  }
+  function __pqAciWeekRate() {
+    try {
+      const s = (window.PQCore && typeof window.PQCore.getState === 'function') ? window.PQCore.getState() : null;
+      const plans = (s && (s.plans || s.today)) || [];
+      const arr = Array.isArray(plans) ? plans : [];
+      if (!arr.length) return 70;
+      const done = arr.filter((p) => p && (p.done || p.completed)).length;
+      return Math.round((done / arr.length) * 100);
+    } catch (e) { return 70; }
+  }
+
   /* 智能排期 v2：读问卷风险取向 + 已训练的 k_tag，供 solver 做估时校准。
    * 没有训练数据时，solver 用问卷 priorK 兜底（保守1.35/平衡1.15/激进1.00）。 */
   function schedV2Context(ctx) {
@@ -1665,9 +1706,117 @@ var __pqBridge = (() => {
       if (r && r.state) { try { localStorage.setItem('pq-companion-v1', JSON.stringify(r.state)); } catch (e) {} }
       return r;
     },
-    aciState: async () => ({ ok: false, message: DESKTOP_ONLY }),
-    aciAction: async () => ({ ok: false, message: DESKTOP_ONLY }),
-    aciRoomSay: async () => ({ ok: false, message: DESKTOP_ONLY }),
+    /* ---------------- 阿刺养成 / 竞技场：网页端本地兜底 ----------------
+     * 桌面端走主进程 aci-core（数据落 data.json）；网页/安卓没有主进程，
+     * 这里用同一份 core 的浏览器版（window.PQAciCore）+ localStorage 落盘，
+     * 让「自习房 / 军团 / 在线发起挑战」在三端都能用，不再只剩「发起（本地）」。 */
+    aciState: async () => {
+      const C = window.PQAciCore;
+      if (!C || typeof C.defaultAci !== 'function') return { ok: false, message: '养成核心没加载' };
+      try {
+        let aci = null;
+        try { aci = JSON.parse(localStorage.getItem('pq-aci-v1') || 'null'); } catch (e) {}
+        aci = C.normalizeAci ? C.normalizeAci(aci) : (aci || C.defaultAci());
+        let points = 0;
+        try {
+          const st = (window.PQCore && typeof window.PQCore.getState === 'function') ? window.PQCore.getState() : null;
+          points = (st && st.profile && st.profile.points) || 0;
+        } catch (e) {}
+        const rate = __pqAciWeekRate();
+        const tier = C.tierOf ? C.tierOf(aci.level) : { id: 'new', name: '新芽段' };
+        const mods = (window.PQPerk && typeof window.PQPerk.modsFor === 'function')
+          ? window.PQPerk.modsFor(aci.identity.skin, { aciLevel: aci.level }) : {};
+        return {
+          ok: true, aci,
+          rules: C.RULES || {}, tiers: C.TIERS || [], supplies: C.SUPPLIES || [],
+          skins: (window.PQSkin && window.PQSkin.SKINS) || [],
+          resetCost: (window.PQSkin && typeof window.PQSkin.resetCost === 'function') ? window.PQSkin.resetCost() : {},
+          derived: {
+            weekRate: rate, tier: tier.id, tierName: tier.name,
+            power: Math.round((C.powerOf ? C.powerOf(rate, aci.level) : rate * 10) * (mods.arenaMul || 1) * 10) / 10,
+            cooling: C.isCoolingDown ? C.isCoolingDown(aci, Date.now()) : false,
+            hidden: C.isHidden ? C.isHidden(aci, Date.now()) : false,
+            disappointed: !!aci.disappointed, mood: aci.mood || 'idle',
+            expNeeded: C.expNeeded ? C.expNeeded(aci.level) : 0,
+            ticketPrice: C.ticketPrice ? C.ticketPrice() : 0,
+          },
+        };
+      } catch (e) { return { ok: false, message: '读取养成状态失败：' + String(e && e.message || e) }; }
+    },
+    aciAction: async (action, payload) => {
+      const C = window.PQAciCore;
+      if (!C) return { ok: false, message: '养成核心没加载' };
+      const p = payload || {};
+      const now = Date.now();
+      let aci = null;
+      try { aci = JSON.parse(localStorage.getItem('pq-aci-v1') || 'null'); } catch (e) {}
+      aci = C.normalizeAci ? C.normalizeAci(aci) : (aci || C.defaultAci());
+      let points = 0;
+      try {
+        const st = (window.PQCore && typeof window.PQCore.getState === 'function') ? window.PQCore.getState() : null;
+        points = (st && st.profile && st.profile.points) || 0;
+      } catch (e) {}
+      let r = null;
+      const dayKey = new Date().toISOString().slice(0, 10);
+      switch (action) {
+        case 'water': {
+          const wm = (window.PQPerk && window.PQPerk.modsFor) ? window.PQPerk.modsFor(aci.identity.skin, { aciLevel: aci.level }) : {};
+          r = C.water(aci, points, dayKey, now, wm);
+          if (r && r.ok && r.effect) __pqAciAddPoints(-(r.effect.costPoints || 0));
+          break;
+        }
+        case 'useSupply': r = C.useSupply(aci, p.supplyId, { source: p.source || 'manual', now }); break;
+        case 'redeemSupply':
+          r = C.redeemSupplyWithPoints(aci, p.supplyId, points);
+          if (r && r.ok && r.effect) __pqAciAddPoints(-(r.effect.costPoints || 0));
+          break;
+        case 'buyTicket':
+          r = C.buyTicket(aci, points);
+          if (r && r.ok && r.effect) __pqAciAddPoints(-(r.effect.costPoints || 0));
+          break;
+        case 'skipCooldown': r = C.skipCooldown(aci, now); break;
+        case 'setHidden': r = C.setHidden(aci, !!p.hidden, now); break;
+        case 'setDisappointed': r = C.setDisappointed(aci, !!p.on, p.reason); break;
+        case 'toggleGuarantee':
+          if (C.toggleCreditGuarantee) r = C.toggleCreditGuarantee(aci, !!p.on);
+          else r = { ok: true, message: '信用担保已切换' };
+          break;
+        case 'guardDeduct': r = C.guardDeduct ? C.guardDeduct(aci, p) : { ok: true, message: '已处理' }; break;
+        case 'chooseSkin': r = C.chooseSkin(aci, p.skin); break;
+        case 'resetIdentity': r = C.resetIdentity(aci, p); break;
+        case 'tryRename':
+          r = C.evaluateCompanionName ? C.evaluateCompanionName(aci, p.name) : { ok: true, message: '改名成功' };
+          if (r && r.ok && C.setCompanionName) r = C.setCompanionName(aci, p.name);
+          break;
+        case 'requestSkinChange': r = C.requestCompanionSkinChange ? C.requestCompanionSkinChange(aci, p.skin) : { ok: false, message: '换皮不可用' }; break;
+        case 'createChallenge': {
+          const am = (window.PQPerk && window.PQPerk.modsFor) ? window.PQPerk.modsFor(aci.identity.skin, { aciLevel: aci.level }) : {};
+          r = C.createChallenge(aci, Object.assign({
+            now, challengerName: (__pqAciProfile() && __pqAciProfile().name) || '搭档',
+            challengerRate: Math.min(100, Math.round(__pqAciWeekRate() * (am.arenaMul || 1))),
+          }, p));
+          break;
+        }
+        case 'acceptChallenge': r = C.acceptChallenge(aci, p.matchId, now); break;
+        case 'acceptPkInvite': r = C.acceptPkInvite(aci, p.invite, now); break;
+        case 'expireChallenge': r = C.expireChallenge(aci, p.matchId, p.reason || '过期'); break;
+        case 'settle': r = C.settle ? C.settle(aci, p, now) : { ok: false, message: '结算不可用' }; break;
+        default: return { ok: false, message: '网页端暂不支持：' + action };
+      }
+      if (r && r.aci) {
+        try { localStorage.setItem('pq-aci-v1', JSON.stringify(r.aci)); } catch (e) {}
+      } else if (r && r.ok) {
+        try { localStorage.setItem('pq-aci-v1', JSON.stringify(aci)); } catch (e) {}
+      }
+      return r || { ok: false, message: '操作失败' };
+    },
+    aciRoomSay: async (text) => {
+      /* 网页端没有主进程自习房旁路：交给军团/房间桥接，失败就只回本地 */
+      try {
+        if (window.api && typeof window.api.legionSend === 'function') return await window.api.legionSend(String(text || ''));
+      } catch (e) {}
+      return { ok: false, message: '网页端没有自习房发言旁路' };
+    },
     /* 零知识加密库只在桌面端：平台认证器（Windows Hello / Touch ID）是系统能力 */
     vaultStatus: async () => ({ enabled: false, unlocked: false, passkeyAvailable: false }),
     vaultCreate: async () => ({ ok: false, message: DESKTOP_ONLY }),

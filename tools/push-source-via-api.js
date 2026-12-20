@@ -128,7 +128,7 @@ function collect() {
   console.log('==> tree: ' + tree.length + ' 项');
   const createdTree = await api('POST', '/git/trees', Object.assign({ tree }, baseTree ? { base_tree: baseTree } : {}));
   console.log('==> commit');
-  const commitBody = { message: 'chore: 同步桌面最新源码（链接回退重发链接 + v2 双引擎 + Tauri 同步）', tree: createdTree.sha };
+  const commitBody = { message: 'feat: 阿刺模型接管+全屏+重答 / 竞技场非本地发起 / 外派pqc / 设置页分组 / 快照模型名', tree: createdTree.sha };
   if (parentSha) commitBody.parents = [parentSha];
   const commit = await api('POST', '/git/commits', commitBody);
   console.log('    ' + commit.sha.slice(0, 8));

@@ -4559,6 +4559,7 @@ function aciCompanionPanelHTML() {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;max-width:330px">
           <button class="btn small" id="aci-export-pet">数据文件(.pqc)</button>
+          <button class="btn small" id="aci-export-dispatch" title="打包成带派遣标记的 .pqc，对方导入时会看到「外派来的阿刺」，作为访客驻扎">外派(.pqc)</button>
           <button class="btn small" id="aci-export-html">互动快照(.html)</button>
           <button class="btn small ghost" id="aci-export-img">形象图</button>
           <button class="btn small ghost" id="aci-export-personality">人格</button>
@@ -4693,6 +4694,13 @@ function bindAciCompanionPanel() {
     say(r ? '阿刺链接已复制，好友 / 军团 / 自习房都能发。' : '复制失败，手动选一下文字。');
   });
   click('aci-export-pet', async () => { const r = await S.exportPet(await snap()); say(r.message); });
+  click('aci-export-dispatch', async () => {
+    const yes = await confirmDialog('外派阿刺（出差 7 天）',
+      '打包成带派遣标记的 .pqc：对方导入时会看到「外派来的阿刺」，作为访客驻扎 7 天，到期带战报回归，不动你的本命。\n要永久传承请用「复制阿刺链接」。');
+    if (!yes) return say('没打包。');
+    const r = await S.dispatchPet({ mode: 'timed', days: 7, from: (state.profile && state.profile.name) || '刺友' });
+    say(r.message);
+  });
   click('aci-export-html', async () => { const r = S.exportStory(await snap()); say(r.ok ? '互动快照导出好了，双击就能聊。' : '导出失败。'); });
   click('aci-export-img', async () => { const r = await S.downloadCard(await snap()); say(r ? '形象图导出好了。' : '图片导出失败。'); });
   click('aci-export-personality', async () => { const r = S.exportPersonality((await snap()).skinId); say(r.ok ? '人格数据导出好了，别指望看懂就能驯服它。' : '导出失败。'); });
@@ -4737,6 +4745,26 @@ function bindAciCompanionPanel() {
           from: (r.header && r.header.from) || '刺友',
           memory: { combo: s.streak || 0, level: s.level || 0, note: s.line || '' },
         };
+        /* 外派来的阿刺：header.dispatch 标记 → 作为访客驻扎，不动本命；到期带战报走 */
+        const dispatch = (r.header && r.header.dispatch) || (r.payload && r.payload.dispatch);
+        if (dispatch && dispatch.v) {
+          const mode = dispatch.mode === 'permanent' ? '永久驻扎' : (dispatch.days + ' 天出差');
+          const yesD = await confirmDialog('收到外派来的阿刺',
+            '这只「' + (companion.name || '阿刺') + '」是 ' + (dispatch.from || '刺友') + ' 外派过来的（' + mode + '）。'
+            + '\n它会作为访客驻扎，不动你的本命；' + (dispatch.mode === 'permanent' ? '永久留下。' : '到期自动离开并留下战报。')
+            + (dispatch.note ? '\n留言：' + dispatch.note : '') + soulWarn);
+          if (!yesD) return say('没接收。外派的阿刺在门口等着。');
+          const opD = await companionOp('receiveVisitor', {
+            visitor: companion,
+            mode: dispatch.mode,
+            days: dispatch.days,
+            from: dispatch.from,
+            fromName: dispatch.from,
+          });
+          say(opD && opD.ok ? ('外派战友驻扎成功：' + (opD.message || '')) : ((opD && opD.message) || '接收失败。'));
+          refresh();
+          return;
+        }
         const yes = await confirmDialog('导入并覆盖本命？',
           '按规矩一个用户只有一只活跃战友。现有本命会进纪念馆，不会被删。'
           + (memoryDepth ? '\n记忆深度：' + memoryDepth + '。' : '') + soulWarn);
@@ -8321,6 +8349,66 @@ function renderSettings() {
   bindAiTrainPanel();
   bindAlaEnginePanel();
   if (typeof PQRulesUI !== 'undefined') PQRulesUI.bind();
+  applySettingsNav();
+}
+
+/* 设置页分组导航：把 renderSettings 输出的众多 .panel 归入左侧分组，
+ * 点击左侧项滚动定位，点击分组标题折叠/展开。不改动原面板内部逻辑。 */
+function applySettingsNav() {
+  const view = $('#view');
+  if (!view) return;
+  const panels = Array.from(view.querySelectorAll(':scope > .panel'));
+  if (!panels.length || view.querySelector('#settings-layout')) return;
+  const CAT = [
+    { name: '功能', test: /启动|提醒|专注|护眼|联机|异地|外观|自适应|节奏/ },
+    { name: 'AI 与模型', test: /引擎|模型|智能体|阿刺|自训练|战友|养成|安全/ },
+    { name: '数据与安全', test: /数据|云|备份|保险|存储|管理/ },
+  ];
+  const catOf = (title) => {
+    for (const c of CAT) if (c.test.test(title)) return c.name;
+    return '功能';
+  };
+  const navItems = [];
+  panels.forEach((pn, i) => {
+    const h3 = pn.querySelector('h3');
+    const title = h3 ? (h3.textContent || '').trim() : ('设置项 ' + (i + 1));
+    const id = 'sp-' + i;
+    pn.id = id;
+    pn.classList.add('scroll-marker', 'sp-panel');
+    if (h3) {
+      h3.classList.add('sp-head');
+      h3.setAttribute('title', '点击折叠/展开');
+      h3.onclick = (e) => { e.stopPropagation(); pn.classList.toggle('collapsed'); };
+    }
+    navItems.push({ id, title, cat: catOf(title) });
+  });
+  const nav = document.createElement('div');
+  nav.id = 'settings-nav';
+  let html = '';
+  let lastCat = '';
+  navItems.forEach((it) => {
+    if (it.cat !== lastCat) { html += '<div class="sn-group">' + it.cat + '</div>'; lastCat = it.cat; }
+    html += '<a data-target="' + it.id + '" title="' + it.title + '">' + it.title + '</a>';
+  });
+  nav.innerHTML = html;
+  const body = document.createElement('div');
+  body.id = 'settings-body';
+  panels.forEach((pn) => body.appendChild(pn));
+  const layout = document.createElement('div');
+  layout.id = 'settings-layout';
+  layout.appendChild(nav);
+  layout.appendChild(body);
+  /* 插到 view 末尾（ view-head / 消息中心提示保留在上方） */
+  view.appendChild(layout);
+  nav.querySelectorAll('a').forEach((a) => {
+    a.onclick = () => {
+      const pn = document.getElementById(a.getAttribute('data-target'));
+      if (!pn) return;
+      pn.classList.remove('collapsed');
+      nav.querySelectorAll('a').forEach((x) => x.classList.toggle('on', x === a));
+      pn.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
 }
 
 /* ================= 计划文件（.pqplan）：顶栏常驻 [新建][导入][导出] =================

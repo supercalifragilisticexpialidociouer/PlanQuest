@@ -103,8 +103,14 @@
       + 'color:var(--pqb-text);font-size:13px;line-height:1.55;overflow:hidden;'
       + 'font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif}'
       + '#pqb-panel.show{display:flex;animation:pqbIn .24s ease both}'
+      /* 全屏：铺满视口，聊天/养成/竞技场有更多空间 */
+      + '#pqb-panel.full{left:0;top:0;bottom:0;right:0;width:100vw;max-width:none;height:100vh;max-height:none;border-radius:0}'
+      + '#pqb-panel.full #pqb-head{min-height:120px}'
+      + '#pqb-panel.full #pqb-head .pqb-stage.head{width:108px;height:108px}'
+      + '#pqb-full{position:absolute;top:6px;right:8px;z-index:2;font-size:15px !important;line-height:1}'
+      + '#pqb-full:hover{color:var(--pqb-teal) !important}'
       + '@keyframes pqbIn{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}'
-      + '#pqb-head{display:flex;align-items:center;gap:10px;padding:6px 12px;border-bottom:1px solid var(--pqb-line);overflow:hidden;'
+      + '#pqb-head{position:relative;display:flex;align-items:center;gap:10px;padding:6px 12px;border-bottom:1px solid var(--pqb-line);overflow:hidden;'
       + 'background:linear-gradient(120deg,var(--pqb-chip),transparent 70%)}'
       + '#pqb-head{min-height:104px}' + '#pqb-head .pqb-stage.head{width:96px;height:96px;margin:2px 8px 2px 2px}'
       + '#pqb-head .pqb-tt{flex:1;min-width:0}'
@@ -2379,8 +2385,27 @@
           funDo(funD);
           return;
         }
+        /* 接了模型就把这句也交给模型：提示词里带「失望/冷淡但不人身攻击」的人设，
+         * 让阿刺自己用毒舌冷淡的口吻回，而不是永远复读同一句 cold 台词。
+         * 模型没接上/答不了才用固定台词兜底，保证离线也能用。 */
+        if (canAskModel()) {
+          var coldFacts = '\n\n【此刻心境】你现在很失望、蔫巴，懒得搭理他。用短句、冷淡、带点刺地回他这句；'
+            + '但要真的回应他说的话（哪怕只是损他一句），不要一字不差地复读同一句台词。';
+          var coldRule = { k: 'default', mood: 'disappointed' };
+          alaLLMAsk(text, coldFacts).then(function (t) {
+            if (t && !dontKnow(t)) {
+              pushMsg('bud', voiceOut(t, 'model'), { q: text, kind: 'cold' });
+              setMood('disappointed', 4000);
+            } else {
+              var cold = ['（阿刺瞥了你一眼，没说话）', '……（它把头别过去了）', '（蔫巴着，懒得搭理）'];
+              pushMsg('bud', cold[Math.floor(Math.random() * cold.length)], { q: text });
+              setMood('disappointed', 4000);
+            }
+          });
+          return;
+        }
         var cold = ['（阿刺瞥了你一眼，没说话）', '……（它把头别过去了）', '（蔫巴着，懒得搭理）'];
-        pushMsg('bud', cold[Math.floor(Math.random() * cold.length)]);
+        pushMsg('bud', cold[Math.floor(Math.random() * cold.length)], { q: text });
         setMood('disappointed', 4000);
         return;
       }
@@ -2457,6 +2482,9 @@
   /* ---------------- 消息区 ---------------- */
 
   var msgsEl = null;
+  /* 最近一句用户说的话：给没有 q 的回复（养成反馈/冷淡台词等）兜底，
+   * 这样每条阿刺回复都能带「重答」按钮，不用用户再手打一遍问题。 */
+  var lastUserText = '';
 
   /* 删单条：鼠标移上去每条右上角有个小 ×。
    * 删的时候顺手把它那一轮从上下文里摘掉——不然屏幕上看不见了，模型还记得。 */
@@ -2558,6 +2586,7 @@
 
   function pushMsg(who, text, opts) {
     var body = String(text == null ? '' : text);
+    if (who === 'me') lastUserText = body;
     /* 五套皮肤说话风格各异：阿刺的每句话统一在这里过一层语气壳。
      * 幂等、不改数字与事实；系统说明 / 已定型的台词可传 {raw:true} 跳过。 */
     if (who === 'bud' && !(opts && opts.raw) && window.PQPerk && typeof window.PQPerk.styleLine === 'function') {
@@ -2583,7 +2612,9 @@
     fillMsg(bubble, text);
     item.appendChild(bubble);
     if (who === 'bud') {
-      var q = opts && typeof opts.q === 'string' && opts.q ? opts.q : null;
+      /* 每条阿刺回复都带重答：没有明确 q 的（养成反馈、冷淡台词、主动搭话）
+       * 用最近一句用户输入兜底，确保重答按钮一定在。 */
+      var q = opts && typeof opts.q === 'string' && opts.q ? opts.q : (lastUserText || null);
       if (q) item.setAttribute('data-q', q);
       item.appendChild(toolsBar(text, q, item, bubble));
     } else if (who === 'me') {
@@ -3416,6 +3447,7 @@
     panel.id = 'pqb-panel';
     panel.innerHTML = ''
       + '<div id="pqb-head">'
+      + '  <button id="pqb-full" aria-label="全屏" title="全屏显示（再点一次还原）">□</button>'
       + '  <div style="flex:0 0 auto">' + cactusDOM('head') + '</div>'
       + '  <div class="pqb-tt"><b id="pqb-title">阿刺</b><div class="pqb-sub" title="带路 · 汇报 · 毒舌 · 接消息 · 排计划 · 本地语音">带路 · 毒舌 · 会动手</div>'
       + '    <div class="pqb-sub-row">'
@@ -3550,6 +3582,13 @@
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') sendIt(); });
     panel.querySelector('#pqb-mic').addEventListener('click', toggleMic);
     panel.querySelector('#pqb-speak').addEventListener('click', toggleSpeak);
+    /* 全屏切换：再点一次还原；图标 □ / ⤢ 跟着变 */
+    var fullBtn = panel.querySelector('#pqb-full');
+    if (fullBtn) fullBtn.addEventListener('click', function () {
+      var on = panel.classList.toggle('full');
+      fullBtn.textContent = on ? '⤢' : '□';
+      fullBtn.title = on ? '还原窗口' : '全屏显示（再点一次还原）';
+    });
     updateTtsUI();
 
     /* 3D 拖动旋转（两个舞台同步） */

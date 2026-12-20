@@ -490,10 +490,10 @@
       + '<div class="stats">🔥 ' + escHtml(s.streak) + ' 天 · Lv.' + escHtml(s.level) + ' · 积分 ' + escHtml(s.points) + '</div></div>'
       + '<div class="chat" id="chat"></div><div class="row"><input id="txt" placeholder="跟阿刺说点什么，做好被扎的准备"><button id="send">发送</button></div>'
       + '<details><summary>⚙️ 接入 AI 大脑（可选，留接口）</summary><div class="tip">不填也能聊，走离线规则。填 Key 后走你自己的兼容接口，Key 只存在这个 HTML 里，泄露自负。</div>'
-      + '<input id="ep" placeholder="接口地址（OpenAI 兼容）"><input id="key" type="password" placeholder="API Key"><button id="save">保存</button></details>'
+      + '<input id="ep" placeholder="接口地址（OpenAI 兼容，如 https://open.bigmodel.cn/api/paas/v4）"><input id="key" type="password" placeholder="API Key"><input id="mdl" placeholder="模型名（智谱填 glm-4.7-flash；不填默认 deepseek-chat）"><button id="save">保存</button></details>'
       + '<div class="tip">离线快照 · 聊久了会腻，高级复读机而已。</div>'
       + (inline3d ? ('<script>' + inline3d.three + '</script><script>' + inline3d.buddy3d + '</script>') : '')
-      + '<script>var E=' + cfg + ';(function(){try{if(window.THREE&&window.PQBuddy3D){var cv=document.getElementById("petc"),gl=window.PQBuddy3D.create(cv);if(gl){document.getElementById("petsvg").style.display="none";var sk=window.PQ3DInline&&window.PQ3DInline.skins&&window.PQ3DInline.skins[E.skinId];var mm={worried:"sad",sleeping:"sleep",fired:"fight"};gl.setCompanionState({skin:sk?Object.assign({id:E.skinId},sk.look):null,mood:mm[E.mood]||E.mood,level:E.level});gl.refreshTheme();var dragging=false,lastX=0;cv.addEventListener("pointerdown",function(e){dragging=true;lastX=e.clientX;if(cv.setPointerCapture)cv.setPointerCapture(e.pointerId)});cv.addEventListener("pointermove",function(e){if(!dragging)return;gl.turn((e.clientX-lastX)*0.5);lastX=e.clientX});cv.addEventListener("pointerup",function(){dragging=false});E._gl=gl}}}catch(e){}var g=document.getElementById("spikes");for(var i=0;i<24;i++){var a=i*Math.PI/12,x1=90+52*Math.cos(a),y1=96+52*Math.sin(a),x2=90+66*Math.cos(a),y2=96+66*Math.sin(a);var l=document.createElementNS("http://www.w3.org/2000/svg","line");l.setAttribute("x1",x1);l.setAttribute("y1",y1);l.setAttribute("x2",x2);l.setAttribute("y2",y2);l.setAttribute("stroke",E.color);l.setAttribute("stroke-width","3");g.appendChild(l)}var chat=document.getElementById("chat"),txt=document.getElementById("txt");function say(t,c){var d=document.createElement("div");d.className="msg "+c;d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight}say(E.skinEmoji+" "+(E.moodScore>60?E.high[0]:E.low[0]),"ai");function reply(q){for(var i=0;i<E.keyword.length;i++){var k=E.keyword[i];for(var j=0;j<k.k.length;j++)if(q.indexOf(k.k[j])>=0){var arr=k.a;return arr[Math.floor(Math.random()*arr.length)]}}var arr=E.moodScore>60?E.high:E.low;return arr[Math.floor(Math.random()*arr.length)]}function send(){var q=txt.value.trim();if(!q)return;if(E._gl)E._gl.moodFor("listen");say(q,"me");txt.value="";var ep=localStorage.getItem("pq_snap_ep"),key=localStorage.getItem("pq_snap_key");if(ep&&key){fetch(ep,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:"deepseek-chat",messages:[{role:"system",content:"你是"+E.name+"，一只毒舌傲娇的"+E.skinName+"，说话短、刻薄、有分寸，不爆粗。"},{role:"user",content:q}]})}).then(function(r){return r.json()}).then(function(d){say((d.choices&&d.choices[0]&&d.choices[0].message&&d.choices[0].message.content)||reply(q),"ai")}).catch(function(){say(reply(q),"ai");if(E._gl)E._gl.moodFor("smirk")})}else setTimeout(function(){say(reply(q),"ai");if(E._gl)E._gl.moodFor(E.moodScore>60?"happy":"smirk")},180)}document.getElementById("send").onclick=send;txt.onkeydown=function(e){if(e.key==="Enter")send()};document.getElementById("save").onclick=function(){localStorage.setItem("pq_snap_ep",document.getElementById("ep").value.trim());localStorage.setItem("pq_snap_key",document.getElementById("key").value.trim());say("存好了。别怪我没提醒你 Key 的风险。","ai")}})();<\/script>'
+      + '<script>var E=' + cfg + ';(function(){try{if(window.THREE&&window.PQBuddy3D){var cv=document.getElementById("petc"),gl=window.PQBuddy3D.create(cv);if(gl){document.getElementById("petsvg").style.display="none";var sk=window.PQ3DInline&&window.PQ3DInline.skins&&window.PQ3DInline.skins[E.skinId];var mm={worried:"sad",sleeping:"sleep",fired:"fight"};gl.setCompanionState({skin:sk?Object.assign({id:E.skinId},sk.look):null,mood:mm[E.mood]||E.mood,level:E.level});gl.refreshTheme();var dragging=false,lastX=0;cv.addEventListener("pointerdown",function(e){dragging=true;lastX=e.clientX;if(cv.setPointerCapture)cv.setPointerCapture(e.pointerId)});cv.addEventListener("pointermove",function(e){if(!dragging)return;gl.turn((e.clientX-lastX)*0.5);lastX=e.clientX});cv.addEventListener("pointerup",function(){dragging=false});E._gl=gl}}}catch(e){}var g=document.getElementById("spikes");for(var i=0;i<24;i++){var a=i*Math.PI/12,x1=90+52*Math.cos(a),y1=96+52*Math.sin(a),x2=90+66*Math.cos(a),y2=96+66*Math.sin(a);var l=document.createElementNS("http://www.w3.org/2000/svg","line");l.setAttribute("x1",x1);l.setAttribute("y1",y1);l.setAttribute("x2",x2);l.setAttribute("y2",y2);l.setAttribute("stroke",E.color);l.setAttribute("stroke-width","3");g.appendChild(l)}var chat=document.getElementById("chat"),txt=document.getElementById("txt");function say(t,c){var d=document.createElement("div");d.className="msg "+c;d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight}say(E.skinEmoji+" "+(E.moodScore>60?E.high[0]:E.low[0]),"ai");function reply(q){for(var i=0;i<E.keyword.length;i++){var k=E.keyword[i];for(var j=0;j<k.k.length;j++)if(q.indexOf(k.k[j])>=0){var arr=k.a;return arr[Math.floor(Math.random()*arr.length)]}}var arr=E.moodScore>60?E.high:E.low;return arr[Math.floor(Math.random()*arr.length)]}function send(){var q=txt.value.trim();if(!q)return;if(E._gl)E._gl.moodFor("listen");say(q,"me");txt.value="";var ep=(localStorage.getItem("pq_snap_ep")||"").trim(),key=(localStorage.getItem("pq_snap_key")||"").trim(),model=(localStorage.getItem("pq_snap_model")||"").trim();if(ep&&key){var base=ep.replace(/\/+$/,"");if(/\/v\d+$/.test(base))base=base+"/chat/completions";else if(/\/(chat\/completions|completions)$/.test(base)){}else base=base+"/v1/chat/completions";fetch(base,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:model||"deepseek-chat",messages:[{role:"system",content:"你是"+E.name+"，一只毒舌傲娇的"+E.skinName+"，说话短、刻薄、有分寸，不爆粗。直接回用户这句，别复读固定台词。"},{role:"user",content:q}]})}).then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d}})}).then(function(res){var d=res.d;var t=d&&d.choices&&d.choices[0]&&d.choices[0].message&&d.choices[0].message.content;if(t){say(t,"ai");if(E._gl)E._gl.moodFor(E.moodScore>60?"happy":"smirk");return}var er=(d&&(d.error&&(d.error.message||d.error)||d.message))||("HTTP "+(res.ok?"200":"非200"));say("接口没回正经内容（"+String(er).slice(0,80)+"）——去设置里检查模型名对不对。离线我先按老规矩说：\n"+reply(q),"ai")}).catch(function(e){say("接口调用失败（"+String(e&&e.message||e).slice(0,60)+"）——多半是跨域或地址不对。离线先按老规矩说：\n"+reply(q),"ai");if(E._gl)E._gl.moodFor("smirk")})}else setTimeout(function(){say(reply(q),"ai");if(E._gl)E._gl.moodFor(E.moodScore>60?"happy":"smirk")},180)}document.getElementById("send").onclick=send;txt.onkeydown=function(e){if(e.key==="Enter")send()};var _ep=document.getElementById("ep"),_key=document.getElementById("key"),_mdl=document.getElementById("mdl");try{_ep.value=localStorage.getItem("pq_snap_ep")||"";_key.value=localStorage.getItem("pq_snap_key")||"";_mdl.value=localStorage.getItem("pq_snap_model")||""}catch(e){}document.getElementById("save").onclick=function(){localStorage.setItem("pq_snap_ep",_ep.value.trim());localStorage.setItem("pq_snap_key",_key.value.trim());localStorage.setItem("pq_snap_model",_mdl.value.trim());say("存好了。模型名记得填对（智谱是 glm-4.7-flash），不然接口会报错。别怪我没提醒你 Key 的风险。","ai")}})();<\/script>'
       + '</body></html>';
     return downloadText(html, '阿刺-互动快照-' + dateKey() + '.html', 'text/html;charset=utf-8');
   }
@@ -515,6 +515,40 @@
     var name = '阿刺礼物-' + header.from + '-' + dateKey() + '.pqc';
     var ok = await P.download(buf, name);
     return { ok: ok, message: ok ? '礼物打包好了，寄出去吧。对方领养前得先装 PlanQuest。' : '打包失败，换个浏览器试试。' };
+  }
+
+  /* ---------------- 外派阿刺：带派遣标记的 .pqc ----------------
+   * 和礼物不同：外派是「限时出差 / 永久传承」，对方导入后是访客（第二只），
+   * 到期带战报回归，不动本命。header.dispatch 让对方一眼认出这是外派来的。 */
+  async function dispatchPet(opts) {
+    var o = opts || {};
+    var s = snapSafe();
+    var P = root.PQPet;
+    if (!P) return { ok: false, message: '宠物格式没加载，先更新到最新版。' };
+    var header = petHeader(s);
+    var mode = o.mode === 'permanent' ? 'permanent' : 'timed';
+    var days = Math.max(1, Math.min(365, Number(o.days) || 7));
+    var at = Date.now();
+    header.dispatch = {
+      v: 1,
+      from: safeText(o.from || s.name, 24),
+      to: safeText(o.to || '朋友', 24),
+      mode: mode,
+      days: mode === 'permanent' ? null : days,
+      at: at,
+      endAt: mode === 'permanent' ? null : at + days * 86400000,
+      note: safeText(o.note || '这只阿刺出差去了，替我盯着你别摆烂。', 160),
+    };
+    header.from = header.dispatch.from;
+    header.message = header.dispatch.note;
+    var payload = petPayload(s);
+    payload.dispatch = header.dispatch;
+    var buf = await P.pack(header, payload);
+    var name = '阿刺外派-' + header.dispatch.from + '-' + dateKey() + '.pqc';
+    var ok = await P.download(buf, name);
+    return { ok: ok, message: ok
+      ? '外派包好了（' + (mode === 'permanent' ? '永久传承' : days + ' 天出差') + '）。对方导入时会看到「外派来的阿刺」，作为访客驻扎。'
+      : '打包失败，换个浏览器试试。' };
   }
 
   function snapSafe() { return cached || normalize(null); }
@@ -1044,6 +1078,7 @@
       return M.reconcile({ persona_version: ver }, M.PERSONA_VERSION, { strict: !!strict });
     },
     giftPet: giftPet,
+    dispatchPet: dispatchPet,
     giftEgg: giftEgg,
     downloadCard: downloadCard,
     copyText: copyText,
