@@ -12875,7 +12875,38 @@ function renderStage() {
   });
 }
 
-const VIEWS = { today: renderToday, plans: renderPlans, stage: renderStage, goals: renderGoals, study: renderStudy, legion: renderLegion, friends: renderFriends, guard: renderGuard, stats: renderStats, me: renderMe, settings: renderSettings };
+function renderGauntlet() {
+  const root = $('#view');
+  if (!root || !window.PQGauntlet) {
+    if (root) root.innerHTML = '<div class="empty"><p>赛事模块加载失败</p></div>';
+    return;
+  }
+  /* 阿刺评说：赛事模块说过的每一句也进阿刺聊天面板，路径与阶段任务一致 */
+  function gauntletAciSay(scene, payload) {
+    try {
+      if (window.PQAlly && typeof window.PQAlly.card === 'function') {
+        window.PQAlly.card('chat', {
+          title: '阿刺', body: String((payload && payload.body) || payload || ''),
+          mood: 'calm',
+        });
+      }
+    } catch (_) {}
+  }
+  window.PQGauntlet.mount(root, {
+    toast,
+    confirmDialog,
+    esc,
+    aciSay: gauntletAciSay,
+    refresh: () => {
+      if (window.api && window.api.getState) {
+        window.api.getState().then((s) => { state = s; renderGauntlet(); updateSideCard(); });
+      } else render(true, true);
+    },
+  });
+}
+
+
+const VIEWS = { today: renderToday, plans: renderPlans, stage: renderStage, gauntlet: renderGauntlet, goals: renderGoals, study: renderStudy, legion: renderLegion, friends: renderFriends, guard: renderGuard, stats: renderStats, me: renderMe, settings: renderSettings };
 
 /* 整页重绘会重建输入框，正在打的字会丢。重绘前后把输入内容、焦点和光标位置存/取一次。
    只处理文本类输入（复选框、下拉不恢复，避免把用户刚点的操作回滚）。 */

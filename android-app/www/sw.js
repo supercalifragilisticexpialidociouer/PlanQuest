@@ -32,6 +32,8 @@ const ASSETS = [
   './api-bridge.js',
   './native-guard.js',
   './core/pq-core.js',
+  './pq-gauntlet-core.js',
+  './pq-gauntlet.js',
   './core/pq-cloud.js',
   './vendor/workbuddy-cloud.js',
   './vendor/ort/ort.wasm.min.js',

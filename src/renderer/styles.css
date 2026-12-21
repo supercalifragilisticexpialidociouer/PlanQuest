@@ -3248,3 +3248,80 @@ body.pq-modal-open .fab-add { opacity: 0; pointer-events: none; }
 .sp-panel.collapsed .sp-head::after{transform:rotate(-90deg)}
 .sp-panel.collapsed > :not(h3){display:none !important}
 @media(max-width:720px){#settings-layout{display:block}#settings-nav{position:static;width:auto;max-height:none;flex:auto;display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}#settings-nav .sn-group{display:none}#settings-nav a{padding:6px 10px;font-size:12px}}
+
+/* ===== Gauntlet 赛事面板（BestirDawn 新增 2026-12-21，六 tab / 报名 / 判定 / 分段榜 / 赛后复盘）=====
+   主题变量全部走 var(--*)，深浅色自适应。语言规则：品牌英文 Gauntlet，功能中文。 */
+.gauntlet-sub{font-size:13px;font-weight:600;color:var(--text-3);letter-spacing:1px;margin-left:6px}
+.gauntlet-lead{font-size:13px;color:var(--text-2);margin:6px 0 18px;line-height:1.7}
+.gt-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px;border-bottom:1px solid var(--border);padding-bottom:12px}
+.gt-tab{border:1px solid var(--border);background:var(--panel);color:var(--text-2);padding:7px 14px;border-radius:9px;font-size:13px;cursor:pointer;transition:all .15s;font-family:var(--font)}
+.gt-tab:hover{background:var(--panel-hover);color:var(--text)}
+.gt-tab.active{background:var(--accent-soft,var(--panel-hover));color:var(--accent);border-color:var(--accent);font-weight:700}
+.gauntlet-body{display:flex;flex-direction:column;gap:16px}
+.gt-event-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.gt-status{font-size:11px;padding:3px 9px;border-radius:20px;background:var(--chip,rgba(127,127,127,.12));color:var(--text-2);white-space:nowrap}
+.gt-status.open{background:var(--accent-soft);color:var(--accent)}
+.gt-status.running{background:rgba(245,158,11,.14);color:var(--amber)}
+.gt-status.ended{opacity:.7}
+.gt-tier-row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.gt-tier{border:1px solid var(--border);background:transparent;color:var(--text-3);padding:4px 12px;border-radius:20px;font-size:12px;cursor:pointer;font-family:var(--font)}
+.gt-tier:hover{color:var(--text-2)}
+.gt-tier.selected{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.gt-tasks{margin:10px 0}
+.gt-tasks b{font-size:12px;color:var(--text-3)}
+.gt-tasks ul{margin:6px 0 0 18px;font-size:13px;color:var(--text-2);line-height:1.9}
+.gt-progress{display:flex;align-items:center;gap:10px;margin:10px 0;font-size:12px;color:var(--text-3)}
+.gt-progress-bar{flex:1;max-width:260px;height:6px;border-radius:4px;background:var(--chip,rgba(127,127,127,.14));overflow:hidden}
+.gt-progress-bar i{display:block;height:100%;background:var(--accent-grad,var(--accent));border-radius:4px;transition:width .3s}
+.gt-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.gt-solutions{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)}
+.gt-theme-sched .gt-sched-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:12px}
+.gt-sched-item{display:flex;flex-direction:column;gap:4px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.gt-sched-item b{font-size:13px;color:var(--text)}
+.gt-sched-item span{font-size:12px;color:var(--text-2)}
+.gt-task-pool{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.gt-opt{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--text-2);cursor:pointer;line-height:1.5}
+.gt-opt input{margin-top:2px;accent-color:var(--accent)}
+.gt-mock-stat{margin-top:12px;font-size:12px;color:var(--text-3)}
+.gt-privacy{margin:10px 0;padding:8px 12px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;font-size:12px;color:var(--text-2)}
+.gt-tpls{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.gt-tpl{border:1px solid var(--border);background:var(--panel);color:var(--text);padding:6px 12px;border-radius:9px;font-size:12px;cursor:pointer;font-family:var(--font)}
+.gt-tpl:hover{border-color:var(--accent)}
+.gt-goal{margin:12px 0}
+.gt-goal label{display:block;font-size:12px;color:var(--text-3);margin-bottom:6px}
+.gt-bests{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.gt-best{display:flex;flex-direction:column;gap:2px;padding:8px 14px;border:1px solid var(--border);border-radius:9px;background:var(--panel);font-size:12px}
+.gt-best b{color:var(--text-2)}
+.gt-best span{color:var(--accent);font-weight:700}
+.gt-learn-card{padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--panel);margin-top:10px;font-size:13px}
+.gt-learn-card b{color:var(--text)}
+.gt-learn-card .sd{line-height:1.8;margin-top:4px}
+.gt-aci{color:var(--accent-2);font-size:12px;margin-top:6px}
+.gt-writeup{margin:12px 0;display:flex;flex-direction:column;gap:8px}
+.gt-writeup b{font-size:12px;color:var(--text-2)}
+.gt-writeup textarea{min-height:70px;resize:vertical}
+.gt-modal-mask{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.55);backdrop-filter:blur(3px)}
+.gt-modal{width:min(560px,100%);max-height:86vh;overflow:auto;padding:22px;border-radius:16px;background:var(--panel-solid);color:var(--text);box-shadow:var(--shadow)}
+.gt-modal h3{font-size:16px;margin-bottom:8px}
+/* Gauntlet 连胜面板（个人/共享/团队，默认私密，里程道具只收里程） */
+.gt-streak-panel{background:linear-gradient(135deg,var(--accent-soft,rgba(16,184,148,.08)),transparent)}
+.gt-streak-top h3{display:flex;align-items:center;gap:8px}
+.gt-private{font-size:11px;font-weight:500;color:var(--text-3);background:var(--chip,rgba(127,127,127,.12));padding:2px 8px;border-radius:20px}
+.gt-streak-nums{display:flex;gap:24px;margin:14px 0}
+.gt-streak-nums>div{display:flex;flex-direction:column;gap:2px}
+.gt-streak-nums b{font-size:22px;color:var(--accent)}
+.gt-streak-nums span{font-size:11px;color:var(--text-3)}
+.gt-stones{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
+.gt-stones b{font-size:12px;color:var(--text-3);margin-right:4px}
+.gt-stone{font-size:11px;padding:3px 9px;border-radius:20px;border:1px solid var(--border);color:var(--text-3)}
+.gt-stone.got{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.gt-streak-items{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0;font-size:12px;color:var(--text-2)}
+.gt-streak-items b{color:var(--text-3)}
+.gt-streak-rule{margin-top:10px;padding:8px 12px;border-left:2px solid var(--amber);background:rgba(245,158,11,.08);border-radius:0 8px 8px 0;font-size:12px;color:var(--text-2);line-height:1.6}
+/* Gauntlet 脱敏榜单 + 好友申请（只对公开者，点名次不人肉） */
+.gt-board-list{display:flex;flex-direction:column;gap:8px;margin:14px 0}
+.gt-board-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.gt-board-rank{font-size:13px;font-weight:700;color:var(--accent);min-width:32px}
+.gt-board-name{flex:1;font-size:13px;color:var(--text)}
+.gt-board-prog{font-size:12px;color:var(--text-3)}
+.gt-board-note{margin-top:12px;padding:8px 12px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;font-size:12px;color:var(--text-2);line-height:1.6}

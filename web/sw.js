@@ -2,7 +2,7 @@
    策略：导航请求走「网络优先」（保证更新能拿到），静态资源走「缓存优先」。 */
 'use strict';
 
-const CACHE = 'pq-web-v56';
+const CACHE = 'pq-web-v57';
 const ASSETS = [
   './',
   './index.html',
@@ -32,6 +32,8 @@ const ASSETS = [
   './api-bridge.js',
   './native-guard.js',
   './core/pq-core.js',
+  './pq-gauntlet-core.js',
+  './pq-gauntlet.js',
   './core/pq-cloud.js',
   './vendor/workbuddy-cloud.js',
   './vendor/ort/ort.wasm.min.js',

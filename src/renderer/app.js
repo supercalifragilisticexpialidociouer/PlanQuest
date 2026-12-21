@@ -579,7 +579,13 @@ function runFirstBootFlow(idn) {
     const afterVow = () => {
       const SET = window.PQProfileSetup;
       const doneKey = 'pq.profileSetupDone';
-      const next = () => { maybeStartGuide(500); setTimeout(resolve, 0); };
+      const next = () => {
+        (async () => {
+          try { await maybeOnboardingQuiz(true); } catch (_) {}
+          maybeStartGuide(500);
+          setTimeout(resolve, 0);
+        })();
+      };
       if (!SET || localStorage.getItem(doneKey)) { next(); return; }
       showProfileStep(SET, next);
     };
@@ -2188,7 +2194,6 @@ function openPlanForm(plan, contractId) {
     }
     if (!res.ok) return toast(res.message || '保存失败', '', true);
     mask.remove();
-    setTimeout(() => { try { maybeOnboardingQuiz(); } catch (_) {} }, 300);
     // 七球计数 / 复盘条要跟着刷新（广播那次可能先到，这里补一次不吃亏）
     refreshCognition().then(() => { try { renderToday(); } catch (_) {} });
     const deducted = Number(res.deducted) || 0;
@@ -7609,14 +7614,17 @@ function compressAvatar(file) {
   });
 }
 
-/* 入场问卷：首次完成「最小可用流程」（创建第一个计划）后弹一次，可跳过。 */
-async function maybeOnboardingQuiz() {
+/* 入场问卷：首启编排里直接弹一次（不再等创建第一个计划），可跳过。
+ * force=true 由首启流程调用，跳过计划数门槛；普通路径（建完第一个计划）仍走。 */
+async function maybeOnboardingQuiz(force) {
   const KEY = 'pq.mirror.onboardDone';
   let done = false;
   try { done = !!localStorage.getItem(KEY); } catch (_) {}
   if (done) return;
-  const planCount = (state.plans || []).length;
-  if (planCount < 1) return;
+  if (!force) {
+    const planCount = (state.plans || []).length;
+    if (planCount < 1) return;
+  }
   try { localStorage.setItem(KEY, '1'); } catch (_) {}
   const ans = await mirrorQuiz('先认识一下。', '三道题，给阿刺一个初始档位。可跳过。', '');
   if (!ans) return; // 跳过/取消：不写声明，用默认档位
@@ -12993,7 +13001,38 @@ function renderStage() {
   });
 }
 
-const VIEWS = { today: renderToday, plans: renderPlans, stage: renderStage, goals: renderGoals, study: renderStudy, legion: renderLegion, friends: renderFriends, guard: renderGuard, stats: renderStats, me: renderMe, settings: renderSettings };
+function renderGauntlet() {
+  const root = $('#view');
+  if (!root || !window.PQGauntlet) {
+    if (root) root.innerHTML = '<div class="empty"><p>赛事模块加载失败</p></div>';
+    return;
+  }
+  /* 阿刺评说：赛事模块说过的每一句也进阿刺聊天面板，路径与阶段任务一致 */
+  function gauntletAciSay(scene, payload) {
+    try {
+      if (window.PQAlly && typeof window.PQAlly.card === 'function') {
+        window.PQAlly.card('chat', {
+          title: '阿刺', body: String((payload && payload.body) || payload || ''),
+          mood: 'calm',
+        });
+      }
+    } catch (_) {}
+  }
+  window.PQGauntlet.mount(root, {
+    toast,
+    confirmDialog,
+    esc,
+    aciSay: gauntletAciSay,
+    refresh: () => {
+      if (window.api && window.api.getState) {
+        window.api.getState().then((s) => { state = s; renderGauntlet(); updateSideCard(); });
+      } else render(true, true);
+    },
+  });
+}
+
+
+const VIEWS = { today: renderToday, plans: renderPlans, stage: renderStage, gauntlet: renderGauntlet, goals: renderGoals, study: renderStudy, legion: renderLegion, friends: renderFriends, guard: renderGuard, stats: renderStats, me: renderMe, settings: renderSettings };
 
 /* 整页重绘会重建输入框，正在打的字会丢。重绘前后把输入内容、焦点和光标位置存/取一次。
    只处理文本类输入（复选框、下拉不恢复，避免把用户刚点的操作回滚）。 */
