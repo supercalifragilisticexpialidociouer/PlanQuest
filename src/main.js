@@ -2318,11 +2318,31 @@ function identityReview() {
 
 /* 退出前拦截：只有「今天有契约欠款」才拦，没排任务不烦人 */
 function identityQuitCheck() {
-  const { owe, left, st } = identityContext();
+  const { owe, left, st, tasks, allDone } = identityContext();
   /* 关窗口不是毁约：契约项目还在，明天照旧。所以这里只提醒「今天这几件没做完」，
-     不写任何「契约破裂」的账 —— 破裂只能由用户自己明说放弃。 */
+     不写任何「契约破裂」的账 —— 破裂只能由用户自己明说放弃。
+     没有契约任务时，统计今天的普通任务：只要今天还有事没做完，就拦一下问一句。 */
+  const snap = snapshot();
+  const todayPlans = snap.todayPlans || [];
+  const contractLeft = tasks.filter((p) => p.status !== 'done').length;
+  const plainLeft = todayPlans.filter((p) => !p.contract && p.status !== 'done').length;
+  const isContract = contractLeft > 0;
+  const shownLeft = isContract ? contractLeft : plainLeft;
   markDayLeft();
-  return { owe, left, pardon: st.pardon, canPardon: !!st.pardon, warn: left > 0 };
+  const lines = isContract
+    ? [`今天还有 ${shownLeft} 件契约任务没做完。现在关掉，${owe > 0 ? '这 ' + owe + ' 元记在账上。' : '账照常记。'}`,
+       '契约是你自己设的，再想想？']
+    : [`今天还有 ${shownLeft} 件任务没做完。`,
+       '关了可以，但记得回来——任务还在，阿刺在这儿盯着。明天接着来。'];
+  return {
+    owe: isContract ? owe : 0,
+    left: shownLeft,
+    kind: isContract ? 'contract' : 'plain',
+    lines: lines,
+    pardon: st.pardon,
+    canPardon: isContract && !!st.pardon,
+    warn: shownLeft > 0,
+  };
 }
 
 function identityQuitResolve(decision) {

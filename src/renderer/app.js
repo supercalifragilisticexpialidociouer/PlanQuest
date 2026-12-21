@@ -803,7 +803,7 @@ function showQuitWarn(p) {
   mask.innerHTML = `
     <div class="modal idn-modal">
       <div class="idn-aci danger">${aciMarkSvg(26)}</div>
-      <h2 class="idn-title">${esc(left > 0 ? `今天的契约任务还剩 ${left} 件` : '现在关掉？')}</h2>
+      <h2 class="idn-title">${esc(left > 0 ? ((p && p.kind === 'plain') ? `今天还剩 ${left} 件任务` : `今天的契约任务还剩 ${left} 件`) : '现在关掉？')}</h2>
       ${lines.map((l) => `<p class="idn-quit-line">${esc(l)}</p>`).join('')}
       ${fortressOn ? '<p class="idn-quit-line">堡垒守护中：这里没有「关掉」，先回去做完。</p>' : ''}
       ${owe > 0 && !fortressOn ? `<div class="idn-quit-owe">现在${p && p.closeToTray ? '收进托盘' : '关掉'}，今天计契约金 <b>¥${esc(owe)}</b></div>` : ''}
