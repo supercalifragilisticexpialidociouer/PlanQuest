@@ -7359,9 +7359,23 @@ function mirrorIcon() {
 }
 
 /* 认知档案数据：一次读齐，进页面就算（派生进页面算，不缓存）。 */
+/* 认知档案 API：桌面端 window.api 只读，纯本地方法从 window.PQBridge 回退。 */
+function mirrorApi() {
+  const B = (typeof window !== 'undefined' && window.PQBridge) || null;
+  const pick = (name) => (B && typeof B[name] === 'function') ? B[name].bind(B)
+    : (typeof api[name] === 'function' ? api[name].bind(api) : null);
+  return {
+    info: pick('mirrorInfo'),
+    html: pick('mirrorHtml'),
+    calibrate: pick('mirrorCalibrate'),
+    undo: pick('mirrorUndo'),
+  };
+}
+
 async function mirrorData() {
-  if (typeof api.mirrorInfo !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
-  try { return await api.mirrorInfo(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+  const fn = mirrorApi().info;
+  if (typeof fn !== 'function') return { ok: false, reason: '当前端不支持认知档案' };
+  try { return await fn(); } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
 }
 
 function renderMe() {
@@ -7546,7 +7560,7 @@ function bindMirrorUI(root) {
         if (kind === 'me') { const r = await api.meExport('user_profile'); toast(r && r.ok ? '已导出 .pqme' : '导出取消', (r && r.reason) || '', !(r && r.ok)); }
         else if (kind === 'plan') { await planFileExport(); }
         else if (kind === 'pqc') { toast('请在阿刺面板点「导出阿刺」拿 .pqc', '那里能导出完整可导回的配置', false); }
-        else if (kind === 'html') { const r = await api.mirrorHtml(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
+        else if (kind === 'html') { const r = await mirrorApi().html(); toast(r && r.ok ? '已导出 .html 报告' : '导出失败', (r && r.reason) || '', !(r && r.ok)); }
       } catch (e) { toast('导出失败', String(e && e.message || e), true); }
     };
   });
@@ -7580,7 +7594,7 @@ function bindMirrorUI(root) {
     }
     const ans = await mirrorQuiz('重新校准阿刺。', '三道题，改它怎么看你现在。', showCur);
     if (!ans) return;
-    const r = await api.mirrorCalibrate(ans, 'manual_recalibrate');
+    const r = await mirrorApi().calibrate(ans, 'manual_recalibrate');
     if (r && r.ok) { toast('校准好了', '档位 ' + r.scored.tone + ' · 风险 ' + r.scored.risk, false); renderMe(); }
     else toast('校准失败', (r && r.reason) || '', true);
   };
@@ -7589,7 +7603,7 @@ function bindMirrorUI(root) {
     const info = await mirrorData();
     const yes = await confirmDialog('撤销上次校准？', '会把档位和风险取向退回上一次的值。走 v5.7 撤销语义。');
     if (!yes) return;
-    const r = await api.mirrorUndo(info.declaration && info.declaration.logId);
+    const r = await mirrorApi().undo(info.declaration && info.declaration.logId);
     toast(r && r.ok ? '已撤销' : '撤销失败', (r && r.reason) || '', !(r && r.ok));
     if (r && r.ok) renderMe();
   };
@@ -7628,7 +7642,7 @@ async function maybeOnboardingQuiz(force) {
   try { localStorage.setItem(KEY, '1'); } catch (_) {}
   const ans = await mirrorQuiz('先认识一下。', '三道题，给阿刺一个初始档位。可跳过。', '');
   if (!ans) return; // 跳过/取消：不写声明，用默认档位
-  try { await api.mirrorCalibrate(ans, 'onboarding'); } catch (_) {}
+  try { await mirrorApi().calibrate(ans, 'onboarding'); } catch (_) {}
 }
 
 /* 自适应节奏面板：显示当前负荷档 / 最近变更，重算与撤销走真实接口。

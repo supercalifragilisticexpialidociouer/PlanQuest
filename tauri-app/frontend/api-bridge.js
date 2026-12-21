@@ -1907,6 +1907,9 @@ if (typeof window !== 'undefined') {
 }
 
 
+/* 桌面端 window.api 只读：把渲染层纯本地方法集挂到 PQBridge，供 app.js 回退。 */
+try { if (typeof window !== 'undefined') window.PQBridge = __pqBridge; } catch (_) {}
+
 /* BOOTGUARD: 桌面 preload api 为只读，只补缺方法，不整体覆盖 */
 if (window.api && typeof window.api.getState === "function") {
   try { Object.keys(__pqBridge).forEach(function (k) { if (window.api[k] === undefined) window.api[k] = __pqBridge[k]; }); } catch (_) {}
