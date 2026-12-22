@@ -3092,17 +3092,11 @@ function renderStudy() {
         <h3 style="margin:0">多人自习房（局域网）</h3>${roomJoined ? '<button class="btn small ghost" id="room-leave">退出房间</button>' : ''}
       </div>
 
-      <div class="id-row">
-        <div class="id-avatar" id="id-avatar">${esc(p.avatar || '')}</div>
-        <input class="input" id="id-name" maxlength="12" value="${esc(p.name || '我')}" style="width:150px"/>
-        <button class="btn small ghost" id="id-save">保存身份</button>
-        <div class="avatar-row" id="avatar-row">${AVATARS.map((a) => `<button class="emoji-opt ${a === (p.avatar || '') ? 'sel' : ''}" data-v="${a}">${a}</button>`).join('')}
-        </div>
-      </div>
+
       <div class="pq-social-id pq-mycard-brief">
         <div class="pq-sid-title">我的名片和 ID <span class="sd">· 军团 / 自习房 / 海报里显示它，加好友也用它</span></div>
         <div class="pq-mycard-line">
-          <span class="pq-mycard-avatar">${esc(p.avatarImg ? '图' : (p.avatar || '我'))}</span>
+          <span class="pq-mycard-avatar">${esc(p.avatarImg ? '图' : ((p.avatar || '我').match(/[\u4e00-\u9fa5A-Za-z0-9]/) ? p.avatar : '我'))}</span>
           <span class="pq-mycard-name">${esc(p.name || '我')}</span>
           <span class="pq-mycard-id">${esc(p.socialId || '未设置')}</span>
           <button type="button" class="btn small" id="pq-mycard-edit">修改名片和 ID</button>
@@ -3355,7 +3349,7 @@ function bindStudyView(room) {
     toast('身份已保存', '军团 / 自习房 / 海报里现在显示这个 ID');
   });
   $('#pq-mycard-edit') && ($('#pq-mycard-edit').onclick = () => openCardEditor());
-  $('#avatar-row .emoji-opt').forEach((b) => {
+  $('#avatar-row .emoji-opt') && $('#avatar-row .emoji-opt').forEach((b) => {
     b.onclick = () => {
       $('#avatar-row .sel').forEach((x) => x.classList.remove('sel'));
       b.classList.add('sel');
@@ -3367,13 +3361,13 @@ function bindStudyView(room) {
   $('#room-create') && ($('#room-create').onclick = async () => {
     const self = $('#room-create');
     if (!self) return;
+    if (typeof api.roomOpenWindow === 'function') return api.roomOpenWindow('study');
     self.disabled = true;
     const res = await api.roomCreate({ type: 'study' });
     const self2 = $('#room-create');
     if (self2) self2.disabled = false;
     if (res.ok) {
       roomJoined = true;
-      // 立刻拉一次最新状态，房主马上进入房间界面（不等广播）
       state = await api.getState();
       renderStudy();
       toast('房间已创建', `房间码 ${res.code} · 把 IP ${res.ip} 和房间码告诉朋友`);
@@ -3398,6 +3392,7 @@ function bindStudyView(room) {
     $('#fun-create').onclick = async () => {
       const minutes = Number($('#fun-min').value);
       const cost = Math.ceil(minutes / 10) * 15;
+      if (typeof api.roomOpenWindow === 'function') return api.roomOpenWindow('fun');
       if ((state.profile.points || 0) < cost) return toast('里程不足', `需要 ${cost} 分`, true);
       const ok = await confirmDialog(`花 ${cost} 里程开 ${minutes} 分钟娱乐房？`, '房间内灰名单应用放行，黑名单仍会被强制关闭；时间到自动结束。');
       if (!ok) return;

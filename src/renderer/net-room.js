@@ -210,7 +210,7 @@ const PQ_NET = (() => {
     }
     broadcast({ t: 'state', st: myState() });
     render();
-    toast('🎤 麦克风已开启', '语音点对点直传，不经过服务器');
+    toast('麦克风已开启', '语音点对点直传，不经过服务器');
   }
 
   /* 本地麦克风音量：自己格子高亮 + 语音状态同步给房间 */
@@ -299,12 +299,12 @@ const PQ_NET = (() => {
     if (m.t === 'hello') {
       if (p) {
         p.name = String(m.name || '同学').slice(0, 20);
-        p.avatar = String(m.avatar || '🙂').slice(0, 4);
+        p.avatar = String(m.avatar || '我').slice(0, 4);
         p.roomType = m.roomType || st.roomType;
       }
       if (st.mode === 'host') {
         try {
-          p.dc.send(JSON.stringify({ t: 'hello', name: myProfile().name || '房主', avatar: myProfile().avatar || '👑', roomType: st.roomType }));
+          p.dc.send(JSON.stringify({ t: 'hello', name: myProfile().name || '房主', avatar: myProfile().avatar || '主', roomType: st.roomType }));
         } catch (_) {}
         try {
           p.dc.send(JSON.stringify({ t: 'state', st: myState() }));
@@ -403,7 +403,7 @@ const PQ_NET = (() => {
     dc.onopen = () => {
       const prof = myProfile();
       try {
-        dc.send(JSON.stringify({ t: 'hello', name: prof.name || '我', avatar: prof.avatar || '🙂', roomType: st.roomType }));
+        dc.send(JSON.stringify({ t: 'hello', name: prof.name || '我', avatar: prof.avatar || '我', roomType: st.roomType }));
       } catch (_) {}
       if (isHost) {
         try {
@@ -411,7 +411,7 @@ const PQ_NET = (() => {
         } catch (_) {}
       }
       render();
-      toast('🌐 已连上', st.entered ? '新成员已加入房间' : '点「进入房间」开始一起学');
+      toast('已连上', st.entered ? '新成员已加入房间' : '点「进入房间」开始一起学');
     };
     dc.onmessage = (e) => handleMessage(pid, e.data);
     dc.onclose = () => dropPeer(pid, '连接已断开');
@@ -523,7 +523,7 @@ const PQ_NET = (() => {
     await loadNetPrefs();
     const pid = 'host';
     const pc = new RTCPeerConnection(pcConfig());
-    const entry = { pid, pc, dc: null, name: '房主', avatar: '👑', st: {}, level: 0 };
+    const entry = { pid, pc, dc: null, name: '房主', avatar: '主', st: {}, level: 0 };
     st.peers.set(pid, entry);
     preparePc(pc, pid, false);
     pc.ondatachannel = (e) => bindDc(pid, e.channel, false);
@@ -575,7 +575,7 @@ const PQ_NET = (() => {
     frames.clear();
     render();
     if (roomType === 'fun') {
-      toast('🎉 娱乐房已创建', `已扣 ${r.cost || 0} 积分 · ${mins} 分钟 · 灰名单已放行`);
+      toast('娱乐房已创建', `已扣 ${r.cost || 0} 积分 · ${mins} 分钟 · 灰名单已放行`);
     } else {
       toast('会议已创建', '房间号 ' + r.code + ' · 点「＋邀请」生成连接码');
     }
@@ -623,7 +623,7 @@ const PQ_NET = (() => {
       try {
         await toggleMic();
       } catch (_) {
-        toast('🎤 麦克风没开', '想说话请点上方 🎤 按钮', true);
+        toast('麦克风没开', '想说话请点上方麦克风按钮', true);
       }
     } else {
       toast('已进入房间', '麦克风开启中 · 点右上角 □ 可以全屏');
@@ -645,7 +645,7 @@ const PQ_NET = (() => {
       if (st.funEndsAt && left <= 0) {
         clearInterval(funTimer);
         funTimer = null;
-        toast('⏰ 娱乐房时间到', '已自动退出房间', true);
+        toast('娱乐房时间到', '已自动退出房间', true);
         leave();
       }
     }, 1000);
@@ -842,9 +842,9 @@ const PQ_NET = (() => {
   function netBadge(m) {
     if (!m || !m.ai) return '';
     if (m.ai.label === 'fish')
-      return `<span class="chat-badge fish" data-fix="${esc(m.id || '')}" title="判错了？点一下改判并存成训练样本">🐟 闲聊 ${Math.round(m.ai.p * 100)}%</span>`;
+      return `<span class="chat-badge fish" data-fix="${esc(m.id || '')}" title="判错了？点一下改判并存成训练样本"> 闲聊 ${Math.round(m.ai.p * 100)}%</span>`;
     if (m.ai.label === 'work')
-      return `<span class="chat-badge work" data-fix="${esc(m.id || '')}" title="判错了？点一下改判并存成训练样本">📖 正经事 ${Math.round((1 - m.ai.p) * 100)}%</span>`;
+      return `<span class="chat-badge work" data-fix="${esc(m.id || '')}" title="判错了？点一下改判并存成训练样本"> 正经事 ${Math.round((1 - m.ai.p) * 100)}%</span>`;
     return '';
   }
 
@@ -880,11 +880,11 @@ const PQ_NET = (() => {
     aiMine.push(now);
     if (aiMine.length < AI_LIMIT) {
       const left = AI_LIMIT - aiMine.length;
-      if (left <= 2) toast('🤖 闲聊雷达', `再聊 ${left} 条无关内容就要扣 ${AI_PENALTY} 积分`, false);
+      if (left <= 2) toast('闲聊雷达', `再聊 ${left} 条无关内容就要扣 ${AI_PENALTY} 积分`, false);
       return;
     }
     aiMine = [];
-    toast(`🤖 闲聊被抓包：${AI_LIMIT} 条`, `扣除 ${AI_PENALTY} 积分 · 回来自习吧！`, true);
+    toast(`闲聊被抓包：${AI_LIMIT} 条`, `扣除 ${AI_PENALTY} 积分 · 回来自习吧！`, true);
     try {
       if (window.api && typeof window.api.aiPenalty === 'function') window.api.aiPenalty(-AI_PENALTY).catch(() => {});
     } catch (_) {}
@@ -906,7 +906,7 @@ const PQ_NET = (() => {
           aiStat.fish += 1;
           refreshAiStat();
           noteNetFish();
-          toast('🎙 语音闲聊', `「${text.slice(0, 24)}」闲聊 ${Math.round(r.p * 100)}%`, false);
+          toast('语音闲聊', `「${text.slice(0, 24)}」闲聊 ${Math.round(r.p * 100)}%`, false);
         } else {
           refreshAiStat();
         }
@@ -980,15 +980,15 @@ const PQ_NET = (() => {
           ${
             img
               ? `<img class="mtile-img" src="${img.url}" alt=""/>`
-              : `<div class="mtile-ph"><span class="mtile-av">${esc(o.avatar || '🙂')}</span></div>`
+              : `<div class="mtile-ph"><span class="mtile-av">${esc(o.avatar || '我')}</span></div>`
           }
         </div>
         <div class="mtile-bar">
-          <span class="mtile-mic">${o.mic ? '🎤' : '🔇'}</span>
+          <span class="mtile-mic">${o.mic ? '开' : '关'}</span>
           <span class="mtile-name">${esc(o.name || '成员')}</span>
           <span class="mtile-st">${esc(o.st || '')}</span>
         </div>
-        ${wide ? '<span class="mtile-tag">🖥 共享中</span>' : ''}
+        ${wide ? '<span class="mtile-tag"> 共享中</span>' : ''}
       </div>`;
   }
 
@@ -997,19 +997,20 @@ const PQ_NET = (() => {
     const parts = [
       tileHtml('self', {
         name: (prof.name || '我') + '（我）',
-        avatar: prof.avatar || '🙂',
+        avatar: prof.avatar || '我',
         mic: st.micOn,
         speaking: st.micOn && st.micLevel > 0.02,
         st: st.selfScr ? '共享屏幕' : st.selfCam ? '摄像头' : '',
       }),
     ];
     for (const [pid, p] of st.peers) {
+      if (!(p.dc && p.dc.readyState === 'open')) continue;
       const s = p.st || {};
       const label = s.status === 'studying' ? '专注中' : s.status === 'rest' ? '休息中' : '在场';
       parts.push(
         tileHtml(pid, {
           name: p.name || '连接中…',
-          avatar: p.avatar || '🙂',
+          avatar: p.avatar || '成员',
           mic: !!s.mic,
           speaking: !!p.speaking || (p.level || 0) > 0.02,
           st: label + (s.focus ? ' · ' + s.focus + 'min' : ''),
@@ -1017,7 +1018,7 @@ const PQ_NET = (() => {
       );
     }
     // 房主先自己进房间时，给一个"等人"的空格子，避免画面只有自己
-    if (!st.peers.size && st.mode === 'host') {
+    if (![...st.peers.values()].some((p) => p.dc && p.dc.readyState === 'open') && st.mode === 'host') {
       parts.push(`
         <div class="mtile" style="opacity:.6">
           <div class="mtile-body"><div class="mtile-ph"><span class="mtile-av">＋</span></div></div>
@@ -1059,7 +1060,7 @@ const PQ_NET = (() => {
       <img id="tv-img" style="width:100%;height:100%;object-fit:cover;display:block" alt=""/>
       <div id="tv-tip" style="position:fixed;top:14px;left:18px;color:#cfe0f2;font-size:13px;
         background:rgba(10,14,22,.72);padding:7px 15px;border-radius:99px;transition:opacity .4s;
-        border:1px solid rgba(120,150,190,.35)">🖥 ${isScr ? '共享屏幕' : '摄像头画面'} · 已铺满整屏 · 双击切换 完整显示/原始像素 · 点击或 Esc 退出</div>`;
+        border:1px solid rgba(120,150,190,.35)"> ${isScr ? '共享屏幕' : '摄像头画面'} · 已铺满整屏 · 双击切换 完整显示/原始像素 · 点击或 Esc 退出</div>`;
     const img = mask.querySelector('#tv-img');
     const tip = mask.querySelector('#tv-tip');
     /* 三态：cover 铺满（默认）→ contain 完整显示 → none 原始像素 */
@@ -1073,10 +1074,10 @@ const PQ_NET = (() => {
       mask.style.cursor = m === 'none' ? 'zoom-in' : 'zoom-out';
       tip.textContent =
         m === 'cover'
-          ? '🖥 已铺满整屏（双击切完整显示）'
+          ? '已铺满整屏（双击切完整显示）'
           : m === 'contain'
-            ? '🖥 完整显示（双击切原始像素）'
-            : '🔍 原始像素，可拖动查看细节（双击还原铺满）';
+            ? '完整显示（双击切原始像素）'
+            : '原始像素，可拖动查看细节（双击还原铺满）';
       tip.style.opacity = '1';
       clearTimeout(tip._t);
       tip._t = setTimeout(() => (tip.style.opacity = '0'), 2600);
@@ -1171,11 +1172,11 @@ const PQ_NET = (() => {
         <div class="nbox-t">开始一场异地自习</div>
         <div class="lobby-cards">
           <div class="lobby-card">
-            <div class="lobby-t">👑 我来主持</div>
+            <div class="lobby-t"> 我来主持</div>
             <p class="lobby-d">创建房间，生成连接码发给朋友。</p>
             <div class="lobby-types">
-              <button class="seg ${st.roomType === 'study' ? 'on' : ''}" data-net="type" data-type="study">📚 自习房</button>
-              <button class="seg ${st.roomType === 'fun' ? 'on' : ''}" data-net="type" data-type="fun">🎉 娱乐房</button>
+              <button class="seg ${st.roomType === 'study' ? 'on' : ''}" data-net="type" data-type="study">自习房</button>
+              <button class="seg ${st.roomType === 'fun' ? 'on' : ''}" data-net="type" data-type="fun">娱乐房</button>
             </div>
             <div class="lobby-fun" id="lobby-fun" style="display:${st.roomType === 'fun' ? '' : 'none'}">
               <input type="range" id="lobby-min" min="10" max="120" step="10" value="30" class="range"/>
@@ -1184,7 +1185,7 @@ const PQ_NET = (() => {
             <button class="btn" data-net="create">创建会议</button>
           </div>
           <div class="lobby-card">
-            <div class="lobby-t">🙋 我要加入</div>
+            <div class="lobby-t"> 我要加入</div>
             <p class="lobby-d">粘贴房主的邀请码，生成回执码发回去。</p>
             <button class="btn ghost" data-net="join">粘贴邀请码</button>
           </div>
@@ -1208,7 +1209,7 @@ const PQ_NET = (() => {
       <div class="nbox">
         <div class="pair-head" style="border-bottom:none;padding-bottom:0">
           <span class="pair-room">房间 <b>${esc(st.code || '—')}</b></span>
-          <span class="pair-badge ${st.roomType === 'fun' ? 'fun' : ''}">${st.roomType === 'fun' ? '🎉 娱乐房' : '📚 自习房'}</span>
+          <span class="pair-badge ${st.roomType === 'fun' ? 'fun' : ''}">${st.roomType === 'fun' ? '娱乐房' : '自习房'}</span>
           <span class="pair-n">已连接 <b>${ready}</b> 人</span>
           <button class="mbtn danger" data-net="leave" style="margin-left:auto">退出</button>
         </div>
@@ -1256,14 +1257,21 @@ const PQ_NET = (() => {
       <div class="nbox" style="padding:10px 12px">
         <div class="meet-head" style="border-bottom:none;padding-bottom:0">
           <span class="meet-room">房间 <b>${esc(st.code || '—')}</b></span>
-          <span class="pair-badge ${st.roomType === 'fun' ? 'fun' : ''}">${st.roomType === 'fun' ? '🎉 娱乐房' : '📚 自习房'}</span>
-          <span class="meet-count">${st.peers.size + 1} 人</span>
+          <span class="pair-badge ${st.roomType === 'fun' ? 'fun' : ''}">${st.roomType === 'fun' ? '娱乐房' : '自习房'}</span>
+          <span class="meet-count">${[...st.peers.values()].filter((p) => p.dc && p.dc.readyState === 'open').length + 1} 人</span>
           ${st.roomType === 'fun' ? '<span class="meet-fun" id="meet-fun-left">⏳ --:--</span>' : ''}
           <div class="meet-actions">
             ${isHost ? '<button class="mbtn" data-net="invite" title="邀请成员">＋邀请</button>' : ''}
-            <button class="mbtn ${st.micOn ? 'on mic' : ''}" data-net="mic" title="${st.micOn ? '关闭麦克风' : '开启麦克风'}">${st.micOn ? '🎤' : '🔇'}</button>
-            <button class="mbtn ${st.selfCam ? 'on' : ''}" data-net="cam" title="摄像头">📷</button>
-            <button class="mbtn ${st.selfScr ? 'on' : ''}" data-net="scr" title="共享屏幕">🖥</button>
+            ${isHost ? `<button class="mbtn" data-net="companion" title="拉阿刺陪聊">${[...st.peers.values()].some((p) => p.ai) ? '阿刺已在房' : '拉阿刺陪聊'}</button>` : ''}
+            ${isHost ? `<button class="mbtn" data-net="companion" title="拉阿刺陪聊">${[...st.peers.values()].some((p) => p.ai) ? '阿刺已在房' : '拉阿刺陪聊'}</button>` : ''}
+            ${isHost ? `<button class="mbtn" data-net="companion" title="拉阿刺陪聊">${[...st.peers.values()].some((p) => p.ai) ? '阿刺已在房' : '拉阿刺陪聊'}</button>` : ''}
+            ${isHost ? `<button class="mbtn" data-net="companion" title="拉阿刺陪聊">${[...st.peers.values()].some((p) => p.ai) ? '阿刺已在房' : '拉阿刺陪聊'}</button>` : ''}
+            ${isHost ? `<button class="mbtn" data-net="companion" title="拉阿刺陪聊">${[...st.peers.values()].some((p) => p.ai) ? '阿刺已在房' : '拉阿刺陪聊'}</button>` : ''}
+            ${isHost ? `<button class="mbtn" data-net="companion" title="拉阿刺陪聊">${[...st.peers.values()].some((p) => p.ai) ? '阿刺已在房' : '拉阿刺陪聊'}</button>` : ''}
+            ${isHost ? `<button class="mbtn" data-net="companion" title="拉阿刺陪聊">${[...st.peers.values()].some((p) => p.ai) ? '阿刺已在房' : '拉阿刺陪聊'}</button>` : ''}
+            <button class="mbtn ${st.micOn ? 'on mic' : ''}" data-net="mic" title="${st.micOn ? '关闭麦克风' : '开启麦克风'}">${st.micOn ? '开' : '关'}</button>
+            <button class="mbtn ${st.selfCam ? 'on' : ''}" data-net="cam" title="摄像头">摄像头</button>
+            <button class="mbtn ${st.selfScr ? 'on' : ''}" data-net="scr" title="共享屏幕">共享</button>
             <button class="mbtn" data-net="full" title="全屏">□</button>
             <button class="mbtn danger" data-net="leave" title="离开">✕</button>
           </div>
@@ -1283,13 +1291,13 @@ const PQ_NET = (() => {
       <div class="nbox">
         <div class="nbox-t">房间聊天</div>
         <div class="meet-ai" id="net-ai-bar">
-          <span class="ai-force">🟢 闲聊雷达 · 强制开启</span>
+          <span class="ai-force"> 闲聊雷达 · 强制开启</span>
           <span class="ai-chat-stat" id="net-ai-stat">等第一条消息</span>
           <span class="ai-chat-pen">闲聊攒到 3 条强制扣 2 分</span>
           <span class="ai-status" id="ai-status"></span>
         </div>
         <div class="ai-fb" id="ai-fb" hidden>
-          <span class="ai-fb-t">🤖 刚才那帧真的是摸鱼吗？</span>
+          <span class="ai-fb-t"> 刚才那帧真的是摸鱼吗？</span>
           <button class="btn small ghost" id="ai-fb-yes">确实是摸鱼</button>
           <button class="btn small ghost" id="ai-fb-no">我在学习（误判）</button>
         </div>
@@ -1374,6 +1382,125 @@ const PQ_NET = (() => {
           return clientAcceptInvite(code);
         }
         if (act === 'invite') return hostInvite();
+        if (act === 'companion') {
+          const existing = [...st.peers.values()].find((p) => p.ai);
+          if (existing) return toast('阿刺已经在房间里了');
+          const pid = 'aci';
+          st.peers.set(pid, {
+            pid,
+            name: '阿刺',
+            avatar: '刺',
+            ai: true,
+            dc: { readyState: 'open', send: () => {} },
+            st: { status: 'studying' },
+            level: 0,
+          });
+          toast('阿刺进房了', '陪你一起自习，不会占连接人数');
+          render();
+          return;
+        }
+        if (act === 'companion') {
+          const existing = [...st.peers.values()].find((p) => p.ai);
+          if (existing) return toast('阿刺已经在房间里了');
+          const pid = 'aci';
+          st.peers.set(pid, {
+            pid,
+            name: '阿刺',
+            avatar: '刺',
+            ai: true,
+            dc: { readyState: 'open', send: () => {} },
+            st: { status: 'studying' },
+            level: 0,
+          });
+          toast('阿刺进房了', '陪你一起自习，不会占连接人数');
+          render();
+          return;
+        }
+        if (act === 'companion') {
+          const existing = [...st.peers.values()].find((p) => p.ai);
+          if (existing) return toast('阿刺已经在房间里了');
+          const pid = 'aci';
+          st.peers.set(pid, {
+            pid,
+            name: '阿刺',
+            avatar: '刺',
+            ai: true,
+            dc: { readyState: 'open', send: () => {} },
+            st: { status: 'studying' },
+            level: 0,
+          });
+          toast('阿刺进房了', '陪你一起自习，不会占连接人数');
+          render();
+          return;
+        }
+        if (act === 'companion') {
+          const existing = [...st.peers.values()].find((p) => p.ai);
+          if (existing) return toast('阿刺已经在房间里了');
+          const pid = 'aci';
+          st.peers.set(pid, {
+            pid,
+            name: '阿刺',
+            avatar: '刺',
+            ai: true,
+            dc: { readyState: 'open', send: () => {} },
+            st: { status: 'studying' },
+            level: 0,
+          });
+          toast('阿刺进房了', '陪你一起自习，不会占连接人数');
+          render();
+          return;
+        }
+        if (act === 'companion') {
+          const existing = [...st.peers.values()].find((p) => p.ai);
+          if (existing) return toast('阿刺已经在房间里了');
+          const pid = 'aci';
+          st.peers.set(pid, {
+            pid,
+            name: '阿刺',
+            avatar: '刺',
+            ai: true,
+            dc: { readyState: 'open', send: () => {} },
+            st: { status: 'studying' },
+            level: 0,
+          });
+          toast('阿刺进房了', '陪你一起自习，不会占连接人数');
+          render();
+          return;
+        }
+        if (act === 'companion') {
+          const existing = [...st.peers.values()].find((p) => p.ai);
+          if (existing) return toast('阿刺已经在房间里了');
+          const pid = 'aci';
+          st.peers.set(pid, {
+            pid,
+            name: '阿刺',
+            avatar: '刺',
+            ai: true,
+            dc: { readyState: 'open', send: () => {} },
+            st: { status: 'studying' },
+            level: 0,
+          });
+          toast('阿刺进房了', '陪你一起自习，不会占连接人数');
+          render();
+          return;
+        }
+        if (act === 'companion') {
+          const existing = [...st.peers.values()].find((p) => p.ai);
+          if (existing) return toast('阿刺已经在房间里了');
+          const pid = 'aci';
+          st.peers.set(pid, {
+            pid,
+            name: '阿刺',
+            avatar: '刺',
+            ai: true,
+            dc: { readyState: 'open', send: () => {} },
+            st: { status: 'studying' },
+            level: 0,
+          });
+          toast('阿刺进房了', '陪你一起自习，不会占连接人数');
+          render();
+          return;
+        }
         if (act === 'apply') {
           const code = await askCode('粘贴对方发回来的回执码', 'zH4sIA…');
           if (!code) return;
@@ -1455,7 +1582,7 @@ const PQ_NET = (() => {
     mask.innerHTML = `
       <div class="modal meet-modal">
         <div class="meet-top">
-          <h2>🌐 异地联机 · 点对点</h2>
+          <h2> 异地联机 · 点对点</h2>
           <button class="mbtn" id="meet-close" title="关闭">✕</button>
         </div>
         <p class="meet-sub">不经服务器 · 用微信传连接码 · 数据与语音直连加密</p>

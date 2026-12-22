@@ -455,6 +455,8 @@ function loadData() {
 }
 
 function seedDemoPlans() {
+  /* 不再播种示例计划（晨间阅读 / 核心训练等）：用户没有的任务绝不提醒 */
+  return;
   const today = new Date();
   const stamp = today.toISOString();
   data.plans = [
@@ -2334,6 +2336,11 @@ function identityQuitCheck() {
        '契约是你自己设的，再想想？']
     : [`今天还有 ${shownLeft} 件任务没做完。`,
        '关了可以，但记得回来——任务还在，阿刺在这儿盯着。明天接着来。'];
+  if (!shownLeft) {
+    lines.length = 0;
+    lines.push('今天的任务都做完了，确定现在关掉吗？');
+    lines.push('随时回来，阿刺在这儿盯着。');
+  }
   return {
     owe: isContract ? owe : 0,
     left: shownLeft,
@@ -2341,7 +2348,7 @@ function identityQuitCheck() {
     lines: lines,
     pardon: st.pardon,
     canPardon: isContract && !!st.pardon,
-    warn: shownLeft > 0,
+    warn: true,
   };
 }
 
@@ -3292,7 +3299,7 @@ function presentReminder(attempt = 0) {
 /* 窗口                                                                */
 /* ------------------------------------------------------------------ */
 
-/* 局域网房间独立窗口：同一套界面，?view=study&standalone=1 隐藏侧栏 */
+/* 局域网房间独立窗口：和异地联机一样的标准独立窗口（带原生标题栏，可正常关闭） */
 function openRoomWindow(type) {
   const t = type === 'fun' ? 'fun' : 'study';
   if (roomWindow && !roomWindow.isDestroyed()) {
@@ -3301,16 +3308,14 @@ function openRoomWindow(type) {
     return roomWindow;
   }
   roomWindow = new BrowserWindow({
-    width: 1120,
-    height: 780,
+    width: 1180,
+    height: 820,
     minWidth: 860,
     minHeight: 600,
     show: false,
-    frame: false,
-    titleBarStyle: 'hidden',
     autoHideMenuBar: true,
     backgroundColor: data && data.settings && data.settings.theme === 'light' ? '#f4f5f9' : '#0e1020',
-    title: 'PlanQuest · 房间',
+    title: 'BestirDawn · 局域网联机',
     icon: path.join(ROOT, 'assets', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -3319,9 +3324,7 @@ function openRoomWindow(type) {
       spellcheck: false,
     },
   });
-  roomWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'), {
-    query: { view: 'study', standalone: '1', roomtype: t },
-  });
+  roomWindow.loadFile(path.join(__dirname, 'renderer', 'lan.html'), { query: { type: t } });
   roomWindow.once('ready-to-show', () => {
     if (roomWindow && !roomWindow.isDestroyed()) roomWindow.show();
   });
@@ -8598,10 +8601,11 @@ function startWakeServer() {
     // 专注模式没开却残留着"隐藏图标"状态 → 延迟自检并恢复
     if (!data.focusMode) setTimeout(() => restoreIconsFn && restoreIconsFn(), 2000);
 
-    // 自习房事件转发到主窗口
+    // 自习房事件转发到所有窗口（含局域网独立窗口）
     let lastRoomSig = '';
     room.setEmitter((evt) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
+      for (const win of BrowserWindow.getAllWindows()) {
+      if (win && !win.isDestroyed()) {
         // 成员快照每秒都会来一次（房主心跳）——成员没变就不要触发整页重绘，
         // 否则用户正在输入框里打的字会被重建的 DOM 冲掉
         let membersChanged = true;
@@ -8610,11 +8614,11 @@ function startWakeServer() {
           membersChanged = sig !== lastRoomSig;
           lastRoomSig = sig;
         }
-        mainWindow.webContents.send('room:event', evt);
+        try { win.webContents.send('room:event', evt); } catch (_) {}
         if (evt.type === 'snapshot' && membersChanged) broadcast();
         if (evt.type === 'mute' && evt.id !== 'host') {
-          mainWindow.webContents.send('app:toast', {
-            msg: `🔇 ${evt.name} 被禁言 ${Math.round(evt.seconds / 60)} 分钟`,
+          win.webContents.send('app:toast', {
+            msg: `${evt.name} 被禁言 ${Math.round(evt.seconds / 60)} 分钟`,
             sub: evt.reason,
           });
         }
@@ -8622,19 +8626,22 @@ function startWakeServer() {
           guardian.setAllowUntil(0);
           funAllowUntil = 0;
           discovery.update({ room: null });
-          mainWindow.webContents.send('app:toast', {
-            msg: '🎉 娱乐房时间到',
+          win.webContents.send('app:toast', {
+            msg: '娱乐房时间到',
             sub: evt.reason || '兑换时长已用完，房间已结束',
           });
           broadcast();
         }
       }
+      }
     });
 
     // 局域网发现 / 拉人
     discovery.setEmitter((inv) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('room:event', { type: 'invite', ...inv });
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (win && !win.isDestroyed()) {
+          try { win.webContents.send('room:event', { type: 'invite', ...inv }); } catch (_) {}
+        }
       }
     });
     discovery.start({

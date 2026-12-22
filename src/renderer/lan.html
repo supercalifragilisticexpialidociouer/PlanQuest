@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' file:; script-src 'self' file: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' file: blob:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; media-src 'self' file: blob: data:; connect-src 'self' file: blob: https:;"
+    />
+    <title>BestirDawn · 局域网联机</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="net-page" data-theme="dark">
+    <div class="net-page-wrap">
+      <header class="net-page-head">
+        <div>
+          <h1>局域网联机</h1>
+          <p class="net-page-sub">同一 WiFi 直连 · 房主 IP + 房间码加入 · 自习房与娱乐房</p>
+        </div>
+        <div class="net-page-tools">
+          <button class="mbtn" id="page-full" title="全屏 / 退出全屏">□</button>
+        </div>
+      </header>
+      <div id="lan-body"></div>
+    </div>
+    <div id="modal-root"></div>
+    <div id="toast-root"></div>
+    <script src="lan-win.js"></script>
+  </body>
+</html>
