@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>阿刺 · 探头抓取</title>
+  <style>
+    html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;pointer-events:none;user-select:none;-webkit-user-select:none}
+    #stage{position:absolute;inset:0;pointer-events:none}
+    #glow{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;transition:opacity .5s ease;pointer-events:none}
+    #glow.on{opacity:1}
+    #char{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:fill;pointer-events:auto;cursor:grab;-webkit-user-drag:none}
+    body.down #char{cursor:grabbing}
+    /* 非参考视频皮肤：用同一只 3D 头按同样轨迹从图标右缘后慢慢侧身探出 */
+    #head{position:absolute;left:-48%;top:16%;width:132%;height:72%;object-fit:contain;opacity:0;pointer-events:auto;cursor:grab;
+          transform-origin:38% 55%;transform:translateX(-18%) rotate(-6deg) scale(.68);-webkit-user-drag:none}
+    #head.on{animation:acsiPeek 1.9s cubic-bezier(.22,.62,.28,1) forwards, acsiBreathe 3.2s ease-in-out 1.9s infinite}
+    body.down #head{cursor:grabbing}
+    @keyframes acsiPeek{
+      0%{opacity:0;transform:translateX(-26%) rotate(-8deg) scale(.62)}
+      18%{opacity:1}
+      100%{opacity:1;transform:translateX(4%) rotate(14deg) scale(1)}
+    }
+    @keyframes acsiBreathe{
+      0%,100%{transform:translateX(4%) rotate(14deg) scale(1)}
+      50%{transform:translateX(5%) rotate(15deg) scale(1.025)}
+    }
+  </style>
+</head>
+<body>
+<div id="stage">
+  <img id="glow" alt="" draggable="false" onerror="document.title='ERR glow '+this.src" />
+  <img id="char" alt="" draggable="false" onerror="document.title='ERR char '+this.src" />
+  <img id="head" alt="" draggable="false" onerror="document.title='ERR head '+this.src" />
+</div>
+<script>
+(function () {
+  'use strict';
+  var A = window.assistant || {}, down = false, sx = 0, sy = 0;
+  var q = new URLSearchParams(location.search);
+  var base = (q.get('base') || '').replace(/\\/g, '/');
+  var mode = q.get('mode') || 'video';
+  var phase = q.get('phase') || 'peek';
+  var count = Math.max(1, Number(q.get('count')) || 50);
+  var glow = document.getElementById('glow');
+  var char = document.getElementById('char');
+  var head = document.getElementById('head');
+  var url = function (name) { return 'file:///' + base.replace(/^\/+/, '') + '/' + name; };
+  var order = [], i = 0, timer = null;
+
+  if (phase === 'enter') {
+    /* 钻进图标：暖光门打开 → 阿刺侧身缓慢缩回图标右缘后面 → 门合上 */
+    for (var k = count - 1; k >= 0; k -= 2) order.push(k);
+  } else {
+    /* 探头 / 钻出图标：与参考视频逐帧一致，从右缘后面慢慢侧身探出 */
+    var end = phase === 'exit' ? Math.min(count, 26) : count;
+    for (var j = 0; j < end; j++) order.push(j);
+  }
+
+  function startAnim() {
+    glow.src = url('glow.png');
+    glow.classList.add('on');
+    if (phase === 'enter') {
+      setTimeout(function () { glow.classList.remove('on'); }, 1450);
+    }
+    if (mode === 'video') {
+      char.style.display = 'block';
+      head.style.display = 'none';
+      var tick = function () {
+        if (i >= order.length) return;
+        char.src = url('f' + String(order[i]).padStart(3, '0') + '.png');
+        i++;
+        if (i < order.length) timer = setTimeout(tick, 1000 / 12);
+      };
+      tick();
+    } else {
+      char.style.display = 'none';
+      head.style.display = 'block';
+      head.src = q.get('head') || '';
+      head.classList.add('on');
+      if (phase === 'enter') {
+        head.style.animation = 'acsiPeek 1.85s cubic-bezier(.22,.62,.28,1) forwards';
+        head.style.animationDirection = 'reverse';
+      }
+    }
+  }
+  /* 探头前 1.0s 图标静止；钻进/钻出立即开始 */
+  setTimeout(startAnim, q.has('delay') ? Number(q.get('delay')) : (phase === 'peek' ? 1000 : 0));
+
+  function onDown(e) {
+    if (e.button !== 0) return;
+    down = true; document.body.classList.add('down');
+    sx = e.screenX; sy = e.screenY;
+    try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
+    A.grabStart && A.grabStart();
+  }
+  function onMove(e) {
+    if (!down) return;
+    A.grabMove && A.grabMove(e.screenX - sx, e.screenY - sy);
+  }
+  function onUp() {
+    if (!down) return;
+    down = false; document.body.classList.remove('down');
+    A.grabEnd && A.grabEnd();
+  }
+  document.addEventListener('pointerdown', onDown);
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onUp);
+  /* 指着探头（还没按下）就让探头别缩回去：悬停即续期，移开即放行 */
+  char.addEventListener('mouseenter', function () { A.grabHover && A.grabHover(true); });
+  char.addEventListener('mouseleave', function () { if (!down) A.grabHover && A.grabHover(false); });
+  head.addEventListener('mouseenter', function () { A.grabHover && A.grabHover(true); });
+  head.addEventListener('mouseleave', function () { if (!down) A.grabHover && A.grabHover(false); });
+})();
+</script>
+</body>
+</html>
